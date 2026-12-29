@@ -4,6 +4,8 @@ import ReactDOM from 'react-dom';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
+import { ColumnFilterHead } from './ColumnFilterHead.jsx';
+import { useColumnPlace } from './ColumnOrder.jsx';
 import { ColumnHeading, ariaSort, useColumnFilterState } from './ColumnHeading.jsx';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
@@ -11,14 +13,15 @@ import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { Icons } from './icons';
 
 /** `presets`: gösterilecek hazır seçimler; verilmezse hepsi. */
-export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style, presets }) {
+export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style, presets, columnId }) {
   const { open, mounted, toggle, close } = useColumnFilterState(filter);
   const anchorRef = useRef(null);
   const active = !!filter;
+  const { shortcuts } = useColumnPlace(columnId);
 
   return (
-    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
-      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} />
+    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-column={columnId} data-align={align} aria-sort={ariaSort(sortKey)}>
+      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} shortcuts={shortcuts} />
       {mounted && (
         <DateColumnFilter
           label={title || label}
@@ -29,13 +32,15 @@ export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSo
           sort={sortKey}
           onSort={onSort}
           presets={presets}
+          columnId={columnId}
         />
       )}
     </th>
   );
 }
 
-function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSort, presets }) {
+function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSort, presets, columnId }) {
+  const { sequence } = useColumnPlace(columnId);
   const initial = value && typeof value === 'object' ? value : {};
   const [mode, setMode] = useState(initial.mode || 'preset');
   const [preset, setPreset] = useState(initial.preset || '');
@@ -75,7 +80,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [anchor, mode]);
+  }, [anchor, mode, sequence]);
 
   useEffect(() => {
     if (!anchor) return undefined;
@@ -137,19 +142,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
         maxHeight: pos.maxHeight ?? undefined
       }}
     >
-      <div className="col-filter-head">
-        <strong>{label}</strong>
-      </div>
-      {onSort && (
-        <div className="col-filter-sort">
-          <button className={sort === 'asc' ? 'active' : ''} onClick={() => { onSort('asc'); closeAndRestoreFocus(); }}>
-            <Icons.ChevronUp size={12} /> Eskiden yeniye
-          </button>
-          <button className={sort === 'desc' ? 'active' : ''} onClick={() => { onSort('desc'); closeAndRestoreFocus(); }}>
-            <Icons.ChevronDown size={12} /> Yeniden eskiye
-          </button>
-        </div>
-      )}
+      <ColumnFilterHead label={label} type="date" sort={sort} columnId={columnId} onSort={onSort && ((dir) => { onSort(dir); closeAndRestoreFocus(); })} />
       <div className="col-filter-body">
         <div className="col" style={{ gap: 8, minWidth: 280 }}>
           <div className="date-filter-mode">

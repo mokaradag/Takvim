@@ -33,24 +33,25 @@ const SPEC = Object.freeze({ version: 1, type: 'bar', locale: 'tr', title: 'Geci
   items: [{ label: 'Haftalık durum toplantısı', value: 23 }, { label: 'Radar test planı', value: 10 }, { label: 'Kısmi kendi görevim', value: 1 }] });
 const answer = (spec = SPEC) => `Şu anda **3** gecikmiş göreviniz var. 【R1】\n\n${answerChartFence(spec)}\n\n_Kaynak:_ 【R1】`;
 const chartBlock = (text) => parseAssistantMarkdown(text).find((block) => block.type === 'code');
+const kanit = (...ids) => new Map(ids.map((id) => [id, { id, kind: 'task-list' }]));
 const named = (name) => (node) => typeof node?.type === 'function' && node.type.name === name;
 
 test('grafik yalnızca geçerli tanım ve bu yanıtın kanıtıyla çizilir; aksi hâlde ham tanım dâhil hiç gösterilmez', () => {
   const block = chartBlock(answer());
-  const drawn = renderBlock(block, 'b1', new Set(['R1']));
+  const drawn = renderBlock(block, 'b1', kanit('R1'));
   assert.equal(drawn.type, AnswerChart);
   assert.deepEqual(drawn.props.spec.items.map((item) => item.value), [23, 10, 1]);
-  assert.equal(renderBlock(block, 'b1', new Set(['R2'])), null, 'başka yanıtın kanıtına dayanan grafik çizilmez');
-  assert.equal(renderBlock(chartBlock(answer({ ...SPEC, evidence: ['R1', 'R2'] })), 'b1', new Set(['R1'])), null, 'kanıtlardan biri eksikse çizilmez');
+  assert.equal(renderBlock(block, 'b1', kanit('R2')), null, 'başka yanıtın kanıtına dayanan grafik çizilmez');
+  assert.equal(renderBlock(chartBlock(answer({ ...SPEC, evidence: ['R1', 'R2'] })), 'b1', kanit('R1')), null, 'kanıtlardan biri eksikse çizilmez');
   const tampered = chartBlock(answer().replace('"version":1', '"version":1,"color":"red"'));
-  assert.equal(renderBlock(tampered, 'b1', new Set(['R1'])), null, 'kapalı tanım dışındaki alan grafiği düşürür');
+  assert.equal(renderBlock(tampered, 'b1', kanit('R1')), null, 'kapalı tanım dışındaki alan grafiği düşürür');
   const html = chartBlock(answer().replace('Radar test planı', '<img src=x onerror=alert(1)>'));
-  const escaped = renderBlock(html, 'b1', new Set(['R1']));
+  const escaped = renderBlock(html, 'b1', kanit('R1'));
   assert.equal(escaped.type, AnswerChart, 'etiket yalnızca metin düğümüdür');
   assert.equal(escaped.props.spec.items[1].label, '<img src=x onerror=alert(1)>');
   assert.equal(renderBlock(block, 'b1', new Set()), null, 'kanıtsız yanıtta grafik tanımı kod olarak da görünmez');
   assert.equal(renderBlock(block, 'b1'), null, 'genel sohbette grafik tanımı kod olarak da görünmez');
-  assert.equal(renderBlock(chartBlock('```rota-chart\n{bozuk\n```'), 'b1', new Set(['R1'])), null, 'çözülemeyen tanım kod olarak görünmez');
+  assert.equal(renderBlock(chartBlock('```rota-chart\n{bozuk\n```'), 'b1', kanit('R1')), null, 'çözülemeyen tanım kod olarak görünmez');
   assert.equal(renderBlock(chartBlock('```js\nconst a = 1;\n```'), 'b1').type.name, 'CodeBlock', 'diğer kod blokları değişmez');
 });
 

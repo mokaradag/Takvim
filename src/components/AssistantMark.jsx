@@ -1,14 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { STONE_SIDES, stoneFacets } from './assistantStone.js';
+import { STONE_SIDES, STONE_TONES, stoneFacets } from './assistantStone.js';
 
 const SMALL = { facets: stoneFacets({ outer: 11.6, inner: 3.6, gap: .7, corner: .5, node: 8.7 }), nodeRadius: 2.15 };
 const LARGE = { facets: stoneFacets({ outer: 11.4, inner: 3.9, gap: .4, corner: .32, node: 8.2 }), nodeRadius: 1.9 };
 const SMALL_LIMIT = 30;
 /* assistant-mark kuralları (components.css) bu adı kullanır; bir tekrarı bir köşelik adımdır. */
 const STEP_ANIMATION = 'assistant-mark-gather';
-/* Işık sabittir, taş döner: yüzün tonu taştaki sırasına değil, durduğu yere bağlıdır. */
-const TONES = [1, .9, .76, .62, .5, .42, .58];
 
 /**
  * Bilgin'in işareti: yedi yüzlü kesme taş; bir yüzü turuncudur.
@@ -69,7 +67,7 @@ export function AssistantMark({ size = 20, working = false, className = '' }) {
             <g
               key={path}
               className={`assistant-mark-facet${index ? '' : ' is-node'}`}
-              style={{ '--i': index, '--tone': TONES[(index + turn) % STONE_SIDES], '--x': `${dx}px`, '--y': `${dy}px`, '--cx': `${x}px`, '--cy': `${y}px` }}
+              style={{ '--i': index, '--tone': STONE_TONES[(index + turn) % STONE_SIDES], '--x': `${dx}px`, '--y': `${dy}px`, '--cx': `${x}px`, '--cy': `${y}px` }}
             >
               <path d={path} onAnimationEnd={phase === 'done' && index === facets.length - 1
                 ? event => { if (event.animationName === 'assistant-mark-grow') settle('idle'); } : undefined} />

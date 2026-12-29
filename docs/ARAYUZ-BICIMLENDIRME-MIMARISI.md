@@ -109,6 +109,8 @@ Tablonun ana öğe olduğu sayfalar olağan yükseklikte `.content` öğesini do
 
 `position: sticky`, en yakın kaydırma kapsayıcısına göre çözümlenir; bu nedenle başlık satırı gerçekten kaydırılan öğenin içinde olmalıdır. Yükseklik kısıtı olmayan `overflow-x: auto` sarmalayıcısı yapışkan başlıkları sessizce bozar. Yapışkan başlık hücrelerinin opak arka plana da ihtiyacı vardır; aksi durumda yatay kaydırmada alttaki satırlar görünür.
 
+**Tek dikey kaydırma.** Her sayfada ana içerik tek bir yüzeyde dikey kayar. Rehber konu listesi, makaleden bağımsız gezilebilir. İki yüzey kardeştir ve belgenin kendisi kaymaz. Kaydıran yüzey `position: relative` taşır: taşımazsa içindeki mutlak öğeler (ekran okuyucu metni, gizli girdi) yüzeyin dışından konum alır, kırpılmaz ve belgeyi uzatarak ikinci bir kaydırma çubuğu doğurur. Çözüm sayfaya `overflow: hidden` vermek değildir. Kural bütün sayfa ve yerleşimlerde `node scripts/kurumsal-arayuz-kabul.mjs <çıktı> kaydirma` ile ölçülür.
+
 Raporlar ve Talepler ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar'ın sekmeleri ile süzgeçleri tek yapışkan şerittedir (`.report-bar`); dar ekranda şerit sarılır ve çalışma alanında okumaya yetecek yer bırakmıyorsa normal akışa döner.
 
 Sistem Yönetimi her sekmede dikey kaydırmayı `.sysadmin-panel` öğesine devreder. Sağlık şeridi ve sekme listesi bu kaydırma alanının dışında, küçülmeyen kardeş öğeler olarak kalır. Panel odaklanabilir ve sekme değişiminde yeniden kurulur; önceki sekmenin kaydırma konumu yeni sekmenin başlığını gizlemez.
@@ -151,18 +153,21 @@ Bilgin (`assistant.css`, `features/ai/assistant/`) uygulamanın bir sayfasıdır
 
 - **İşaret** (`components/AssistantMark.jsx`, `assistantStone.js`): kurumsal yedigenin geometrisinden kesilmiş yedi yüzlü taş. Altı yüz mavinin tonlarındadır, bir yüz marka turuncusudur; zemininden en az 3:1 ayrılır. Turuncu metinde kullanılmaz.
 - **Hareket:** yalnız Bilgin gerçekten çalışırken sürer. Yüzler yedi noktaya iner ve noktalar adım adım döner; yanıt bitince süren adım tamamlanır, noktalar kaldıkları yönde yeniden taşa açılır. Boştayken hiçbir öğe hareket etmez ve zamanlayıcı kurulmaz. Yalnız CSS kullanılır. Hareketi azaltma tercihinde çalışma durumu durağan yedi noktadır.
-- **Açılış:** kurumsal yedigenin beş çizgisi (`HEPT_PATHS`) çizilir, taşın dış kenarına büyürken döner ve yüzler dış kenardan içeri dolar; sayılar en son gelir. Bir kez oynar (`emblemOpened`), bitince sınıfı, çizgileri ve maskeleri kaldırılır.
+- **Açılış:** kurumsal yedigenin beş çizgisi (`HEPT_PATHS`) çizilir, taşın dış kenarına büyürken döner ve yüzler dış kenardan içeri dolar; sayılar en son gelir. Her karşılamada bir kez oynar (`useOpening`), bitince sınıfı, çizgileri ve maskeleri kaldırılır; yeniden çizim, tema ve kaynak değişimi onu başlatmaz.
 - **Kenar çubuğu:** **Ara** ve **Bilgin** yan yanadır; ayrı gezinme satırı yoktur. Daralmış çubukta alt alta iki simge olur. Yanıt sayfa kapalıyken biterse düğme "Yanıt hazır" der.
 - **Karşılama** (`AssistantWelcome.jsx`): selam, bir cümle ve yedi yüzü yedi dönemi taşıyan taş (`.rota-week`). Turuncu yüz bugün ya da bu haftadır; mavi yüzlerin tonu sayıyla koyulaşır, sayı ayrıca yüzde yazılıdır. Altında yazma alanı ve üç soru durur.
 - **Geçmiş:** sayfada konuşmanın solunda 272 px sütundur, gün gruplarına ayrılır. Bilgin'e kalan genişlik 880 pikselin altındaysa ya da sütun kapatıldıysa aynı liste konuşmanın adından açılır.
-- **Konuşma:** okuma sütunu 760 pikseldir. Soru başlık gibi, yanıt belge gibi dizilir; baloncuk ve yanıt kartı yoktur. Künye (dayanak, veri zamanı, kaynaklar, kopyalama) yanıtın altında tek satırdır.
+- **Görünüm tercihleri** (`assistantAppearance.js`): seçenekler, adları ve varsayılanları tek yerdedir. Kök düğüm `data-layout`, `data-messages` ve `data-navigation` taşır; biçim yalnız bu özniteliklere bakar, ayrı bileşen ağacı yoktur. Bekleme görünümleri aynı `progress` verisini çizer (`AnswerProgress.jsx`).
+- **Gezinme** (`ConversationGuide.jsx`): üç görünümün listesi, klavyesi ve okunan yer hesabı ortaktır; yalnız açan denetim değişir. Okunan yer değişince konuşma yeniden çizilmez. Katmanlar `z-index` ile değil DOM sırasıyla dizilir.
+- **Kişi fotoğrafı** (`yanitKisileri.jsx`): ortak `Avatar` ve kişi rehberi kullanılır; kişi yalnız kesinse çözülür. Ad yanında yazdığı için fotoğraf yardımcı teknolojiden gizlidir.
+- **Konuşma:** okuma sütunu 760 pikseldir. Soru zeminiyle, yanıt belge gibi dizilir; yanıt kartı yoktur. Künye (dayanak, veri zamanı, kaynaklar, kopyalama) yanıtın altında tek satırdır.
 - **Yazma alanı:** tek kutu. Bilgi kaynağı, serbest metin onayı ve derin düşünme tek etiketin menüsündedir; menüde yalnız kullanılabilen seçenekler bulunur. Gönder ve Durdur aynı 34 px yuvayı paylaşır.
 - **Tablo sayfası** (`AnswerSheet.jsx`, `yanitTablosu.js`): ölçüt ve görünüm seçimi üstte, tablo her zaman altta, kaynak en sondadır. Hücre anlamıyla çizilir: durum ve öncelik simgesi, kişi, gecikme süresi, oran çubuğu. Sütunlar sunucunun yazdığı başlıklarla **tam eşitlikle** tanınır (`domain/ai/answerLabels.js`); soru ya da yanıt metninde sözcük aranmaz. Tanınmayan sütun düz metindir.
 - **Kart başlığı** (`CardTitle.jsx`): simge, üst satırdaki tür adıyla aynı hizada 15 pikseldir; başlığın önüne geçmez.
 - **Grafikler** (`AnswerChart.jsx`, `grafik/`, `grafikGeometrisi.js`): değer işaretin yanında, seri adı çizginin ucunda yazar; aynı sayı ikinci kez yazılmaz. Turuncu kesik çizgi yalnız bugünü gösterir. Kırmızı tonu yalnız gecikme taşır. Eksik değer sıfır gibi çizilmez.
 - **Kap sorgusu:** yerleşim pencereye değil `.rota-assistant-main` kabının genişliğine bakar. Yazma alanı da bu sütundadır. Her tuşta yeniden hesaplamayı önlemek için okuma payı yüzdeyle tanımlanır.
 - **Dok payı** (`useDockClearance.js`): dar pencerede dok içeriğin üstünde durur. Klavye odağı dokun altındaki bir denetime gelince dok çekilir, odak dışarı çıkınca ya da Bilgin'e dönünce yerine gelir.
-- **Baskı:** PDF, yalnız yazdırma sırasında var olan `.conversation-print` kopyasından ve `konusma` adlı `@page` kuralından çıkar. Kopya her temada `theme-light` taşır, ekranda görünmez ve `inert`tir; yazdırma bitince kaldırılır.
+- **Baskı:** PDF, yalnız yazdırma sırasında var olan `.conversation-print` kopyasından ve `konusma` adlı `@page` kuralından çıkar. Kopya her temada `theme-light` taşır, ekranda görünmez ve `inert`tir; yazdırma bitince kaldırılır. Sayfa sonu kuralları da oradadır: soru yanıtından, kısa tablo (8 satıra kadar; grafiksizse 12) onu tanıtan paragraftan ayrılmaz. Daha uzun tabloda bu bağ kurulmaz, yoksa neredeyse boş sayfa kalırdı. Word'de aynı işi `keepNext` yapar.
 - Zorlanmış renk kipinde işaret, taş ve grafikler sistem renklerine iner; yorum kutusu kenarlık alır. Yüksek karşıtlıkta kenarlar `--border-strong` olur.
 
 ## 3. Biçim ekleme kuralları
@@ -315,11 +320,15 @@ Sayfa başlıkları düz `var(--text)` dolgusu ve altında kısa vurgu çizgisi 
 İki sözleşme de `test/module-binding-and-recurrence-editing.test.mjs` ile kapsanır.
 
 
+Gerçek Sistem'de son başarılı yüklemenin zamanı hesap menüsündedir. On beş dakika dolunca
+durum bölgesi verinin eskidiğini nazikçe duyurur. Bekleyen veya atlanan denemede hata gösterilmez.
+Yenileme başarısızlığı ayrı bir ileti ve yeniden deneme sunar. Başarı yaş uyarısını kaldırır.
+
 ## Açılış ekranı ve kurum logosu
 
-Uygulama amblemi (`components/shell/AppLogo.jsx`) kutusuz bir pusuladır: gövde çemberi, kuzeyi (yukarıyı) gösteren iğne ve merkez noktası. İğnenin kuzey yarısı turuncudur. Amblem ürün adından ince bir dikey ayraçla ayrılır (imza düzeni; ayraç ürün adının yazı renginden türer). Renkler zemine göredir: tema yüzeyinde `--selection-ink`, mavi adalarda (kenar çubuğu, açılış perdesi) beyaz. Açılışta iğne bir kez gerçek bir pusula gibi sönümlü salınımla kuzeye oturur (~1,8 sn) ve sonra durağan kalır; kabukta sürekli dekoratif hareket yoktur. Veri yenilenirken kenar çubuğundaki iğne bir durum göstergesi olarak salınır. İki canlandırma ayrı öğelerdedir: dış grup (`.brand-mark-needle`) tek seferlik açılışı, iç grup (`.brand-mark-needle-seek`) yenileme salınımını taşır; yenileme bitince iç grubun canlandırması kalkar ve tamamlanmış açılış canlandırması yeniden başlamaz.
+Uygulama amblemi (`components/shell/AppLogo.jsx`) kutusuz bir pusuladır: gövde çemberi, kuzeyi (yukarıyı) gösteren iğne ve merkez noktası. İğnenin kuzey yarısı turuncudur. Amblem ürün adından ince bir dikey ayraçla ayrılır (imza düzeni; ayraç ürün adının yazı renginden türer). Renkler zemine göredir: tema yüzeyinde `--selection-ink`, mavi adalarda (kenar çubuğu, açılış perdesi) beyaz. Açılışta iğne bir kez gerçek bir pusula gibi sönümlü salınımla kuzeye oturur (~1,8 sn) ve sonra durağan kalır; kabukta sürekli dekoratif hareket yoktur.
 
-**Yenileme durumu canlandırmaya bağlı değildir.** Üst çubuktaki yenileme düğmesi geniş görünümde son başarılı güncelleme zamanını görünür etiketle gösterir (≥ 1180 px "Son güncelleme 12:00", daha dar alanda yalnız saat; önek görsel olarak gizlenir ama erişilebilir adda kalır). İstek sürerken etiket "Yenileniyor…" olur. ≤ 760 px'de düğme yalnız simgedir; kullanıcının başlattığı yenileme altında durağan bir balonla bildirilir ("Yenileniyor…", ardından altı saniye "Güncellendi 12:00" veya hata). Durum bölgesi her genişlikte `role="status"` ile duyurulur; bu yüzden "hareketi azalt" açıkken de ilerleme ve sonuç görünür. Canlandırma yalnız `prefers-reduced-motion: no-preference` ve `body:not(.reduce-motion)` altında tanımlanır, bu nedenle `!important` gerektirmez.
+Canlandırma yalnız `prefers-reduced-motion: no-preference` ve `body:not(.reduce-motion)` altında tanımlanır, bu nedenle `!important` gerektirmez.
 
 Sekme simgesi `src/lib/appFavicon.js` içinde aynı pusulanın sadeleştirilmiş biçimidir: gövde çemberi, kuzeyi gösteren iki renkli iğne ve merkez korunur; 16 ve 32 pikselde okunaklı olması için derece çizgileri ve gölge kullanılmaz. Sekme çubuğunun rengi bilinmediğinden kendi kurumsal mavi zemini vardır. `src/app/layout.js`, SVG simgesini ve PNG `alternate icon` / `apple-touch-icon` yedeğini veri URI'si olarak gömer; ek ağ isteği, ayrı simge dosyası veya derleme adımı gerekmez.
 
@@ -342,3 +351,17 @@ Stüdyo pencereye değil, kenar çubuğu ve yazı ölçeğinden sonra kalan yere
 Aşama geçişleri `transform` ve `opacity` ile çalışır; `data-animations="off"` ve işletim sisteminin hareketi azalt tercihi süreyi sıfırlar.
 
 Raporlar iki küçük sekmeyle aynı modül içinde kalır. Hareket filtreleri ortak SearchableSelect/DateInput ve kurumsal yol denetimlerini, tablo mevcut tema değişkenlerini kullanır. Paylaşılan modal odak kancası yalnızca en üst pencerenin Escape olayını işler; tarih/seçim portalları ait oldukları pencerenin odak kapsamını taşır.
+
+## Sütun taşıma ve Stüdyo düzenleri
+
+- **Sütun taşıma** tek yerdedir (`ColumnOrder.jsx`, `columnDrag.js`): sürükleme, `Alt` + ok ve süzgeç kutusundaki düğmeler aynı işlevi
+  çağırır. Sürüklerken yalnız `.column-ghost` ve `.column-drop-line` çizilir (`components.css`); tablo bırakılınca bir kez dizilir.
+- **Rapor hazırlanırken** ve **Bölüm onayı** düzenleri aynı veriyi başka yerleşimle çizer (`executive-report.css`, `.ers-generating*`,
+  `.ers-genstrip`, `.ers-gencover`, `.ers-review*`). Göstergeler kabın genişliğine göre dizilir; dört gösterge sığmazsa ikişerli olur.
+
+## Kabuk görünümleri ve Rehber
+
+- **Odak görünümü** `.app.is-focus-view` sınıfıyla kurulur (`shell.css`). Üst çubuk aynı öğedir; mavi adanın belirteçleri bu
+  sınıfta uygulanmaz, tema yüzeyi kullanılır. Kenar çubuğu sökülmez, gizlenir; çıkışta açılış hareketi yinelenmez.
+- **Rehber** stilleri `experience.css` içindeki `.guide*` ve `.page-help-card` kurallarıdır. Ayarlar gibi tek yüzeydir: solda
+  yerinde duran konular, sağda kayan yazı.

@@ -1,11 +1,13 @@
 'use client';
-import { useRef, useState } from 'react';
+import { watchLayoutFallback } from '../../lib/zoom.js';
+import { useEffect, useRef, useState } from 'react';
 import { AccentDots } from '../../components/AccentDots.jsx';
 import { DENSITIES, FONT_SCALES, THEMES } from '../../components/appearanceOptions.js';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
 import { ASSISTANT_PLACES, resolveAssistantPlace } from '../../components/shell/assistantPlace.js';
 import { initialLandingView, landingItems } from '../../components/shell/navigation';
 import { Icons } from '../../components/icons';
+import { RangeInput } from '../../components/RangeInput.jsx';
 import { Segmented } from '../../components/Segmented.jsx';
 import { Switch } from '../../components/Switch.jsx';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
@@ -13,9 +15,10 @@ import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
+import { AssistantAppearanceSettings } from '../ai/AssistantAppearanceSettings.jsx';
 import { HOME_FOCUSES } from '../dashboard/homeFocus.js';
 import { TASK_FORM_VIEWS } from '../task-detail/taskFormViews.js';
-import { LayoutOptions, LayoutSettings } from './LayoutSettings.jsx';
+import { COMPOSER_CHOICES, ChoiceRows, LayoutOptions, LayoutSettings } from './LayoutSettings.jsx';
 import { SettingsRow } from './SettingsRow.jsx';
 
 // Yanıt uzadıkça satır sayısı artar.
@@ -34,10 +37,31 @@ const SECTIONS = [
 /** Bölüm adları: ok tuşlarıyla gezilen sekme listesi; dar ekranda yatay kayar. */
 function SectionTabs({ active, onSelect }) {
   const listRef = useRef(null);
+  const [horizontal, setHorizontal] = useState(false);
+  useEffect(() => {
+    const tabs = listRef.current;
+    const measure = () => {
+      setHorizontal(getComputedStyle(tabs).flexDirection === 'row');
+      tabs.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') {
+      return watchLayoutFallback(tabs, measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, []);
+  // Dar şeritte yarısı görünen bölüm seçilince bütünüyle görünür.
+  useEffect(() => {
+    listRef.current.querySelector('[aria-selected="true"]').scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
   const onKeyDown = (event) => {
     const index = SECTIONS.findIndex(([id]) => id === active);
     const next = {
-      ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: SECTIONS.length - 1
+      [horizontal ? 'ArrowRight' : 'ArrowDown']: index + 1,
+      [horizontal ? 'ArrowLeft' : 'ArrowUp']: index - 1,
+      Home: 0, End: SECTIONS.length - 1
     }[event.key];
     if (next == null) return;
     event.preventDefault();
@@ -46,7 +70,7 @@ function SectionTabs({ active, onSelect }) {
     listRef.current?.children[target]?.focus();
   };
   return (
-    <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation="vertical" ref={listRef}>
+    <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation={horizontal ? 'horizontal' : 'vertical'} ref={listRef}>
       {SECTIONS.map(([id, label, Icon]) => (
         <button
           key={id}
@@ -97,6 +121,13 @@ export function SettingsView({
   t, setTweak, access, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange, onOpenWelcome
 }) {
   const [section, setSection] = useState(initialSection);
+  const bodyRef = useRef(null);
+  const openSection = (id) => {
+    if (id === section) return;
+    setSection(id);
+    // Yeni bölüm başından açılır; öncekinin kaydırdığı yerde kalmaz.
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  };
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
   const fontPreset = FONT_SCALES.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
@@ -111,11 +142,11 @@ export function SettingsView({
   return (
     <div className="settings">
       <div className="settings-index">
-        <SectionTabs active={section} onSelect={setSection} />
-        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" onClick={resetDefaults}><Icons.Undo size={13} aria-hidden="true" /> Varsayılanlara dön</button>
+        <SectionTabs active={section} onSelect={openSection} />
+        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" aria-label="Varsayılanlara dön" onClick={resetDefaults}><Icons.Undo size={13} aria-hidden="true" /> <span>Varsayılanlara dön</span></button>
       </div>
 
-      <div className="settings-body">
+      <div className="settings-body" ref={bodyRef}>
         <Section id="gorunum" active={section}>
           <SettingsRow icon={Icons.Sun} tone="amber" title="Tema">
             <Segmented label="Tema" value={t.theme} onChange={(v) => setTweak('theme', v)}
@@ -129,7 +160,7 @@ export function SettingsView({
               <Segmented label="Yazı tipi boyutu önayarları" options={FONT_SCALES} value={fontPreset}
                 onChange={(value) => setTweak('fontScale', value)} />
               <label>
-                <input type="range" min="0.8" max="1.4" step="0.05" value={fontScale} aria-label="Yazı tipi ölçeği"
+                <RangeInput min={0.8} max={1.4} step={0.05} value={fontScale} aria-label="Yazı tipi ölçeği"
                   onChange={(e) => setTweak('fontScale', parseFloat(e.target.value))} />
                 <span className="tabular">%{Math.round(fontScale * 100)}</span>
               </label>
@@ -160,14 +191,17 @@ export function SettingsView({
               {landingOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </SettingsRow>
-          <SettingsRow icon={Icons.Target} tone="teal" title="Ana sayfa odağı" desc="Ana sayfanın önce kimin işini özetleyeceği. Yetkinizi değiştirmez.">
+          <SettingsRow icon={Icons.Target} tone="teal" title="Ana sayfa odağı" desc="Ana sayfanın önce kimin işini özetleyeceği. Varsayılan: yöneticilerde ekip, diğer kullanıcılarda kendi işleri. Yetkinizi değiştirmez.">
             <select className="set-select" aria-label="Ana sayfa odağı" value={t.homeFocus} onChange={(e) => setTweak('homeFocus', e.target.value)}>
-              <option value="auto">Kurum kaydıma göre</option>
+              <option value="auto">Varsayılan</option>
               {HOME_FOCUSES.map((focus) => <option key={focus.id} value={focus.id}>{focus.label}</option>)}
             </select>
           </SettingsRow>
           <SettingsRow icon={Icons.Sun} tone="amber" title="Günün özeti" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
+          </SettingsRow>
+          <SettingsRow icon={Icons.Maximize} tone="blue" title="Açılışta tam ekran" desc="Tarayıcılar tam ekranı kendiliğinden başlatmaz; sayfa açıldıktan sonraki ilk tıklamada ya da tuşta başlar.">
+            <Switch label="Açılışta tam ekran" checked={!!t.fullscreenOnOpen} onChange={(value) => setTweak('fullscreenOnOpen', value)} />
           </SettingsRow>
           <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
             <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}><Icons.Play size={13} aria-hidden="true" /> Aç</button>
@@ -190,6 +224,7 @@ export function SettingsView({
             <LayoutOptions className="is-pair" options={TASK_FORM_VIEWS.map(([id, label]) => ({ id, label }))} preview={{ false: 'sade', true: 'ayrintili' }}
               value={!!t.planDetails} onSelect={(value) => setTweak('planDetails', value)} />
           </SettingsRow>
+          <ChoiceRows choices={COMPOSER_CHOICES} t={t} setTweak={setTweak} />
           {/* Biçim, düzenlenebilir tarih alanlarını da kapsar; ayrıştırma iki
               yazımı da kabul eder (bkz. components/dateInputFormat.js). Grafik
               eksenleri her zaman kısa biçimdedir (bkz. fmtAxisDate). */}
@@ -214,6 +249,7 @@ export function SettingsView({
           )}
           {assistantEnabled && <AssistantAnswerSettings value={t.assistantDetail} onChange={(v) => setTweak('assistantDetail', v)} />}
           <AiAccessSettings />
+          {assistantEnabled && <AssistantAppearanceSettings t={t} setTweak={setTweak} />}
         </Section>
 
         <Section id="veri" active={section}>

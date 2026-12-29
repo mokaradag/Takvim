@@ -2,7 +2,8 @@ import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, 
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
-import { reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { reportCompositionCaptions, staleCaptionMentions, reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { elapsedLabel } from '../../../../lib/elapsed.js';
 import { appZoom } from '../../../../lib/zoom.js';
 
 export const EMPTY_STUDIO_SOURCES = Object.freeze({ oturum: null, ekBilgi: '', belgeSayisi: 0, yukleniyor: false });
@@ -113,12 +114,46 @@ export const STUDIO_STAGES = Object.freeze([
 export const SOURCE_FILE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
 
 export const GENERATION_STAGES = Object.freeze([
-  Object.freeze({ kimlik: 'yapilandirma', etiket: 'Rapor yapılandırması doğrulanıyor' }),
-  Object.freeze({ kimlik: 'kanit', etiket: 'Yetkili kanıtlar hazırlanıyor' }),
-  Object.freeze({ kimlik: 'plan', etiket: 'Raporun bölüm planı oluşturuluyor' }),
-  Object.freeze({ kimlik: 'yazim', etiket: 'Yönetici anlatısı yazılıyor' }),
-  Object.freeze({ kimlik: 'taslak', etiket: 'Taslak hazırlanıyor' })
+  Object.freeze({ kimlik: 'yapilandirma', etiket: 'Yapılandırma doğrulanıyor', bitti: 'Yapılandırma doğrulandı' }),
+  Object.freeze({ kimlik: 'kanit', etiket: 'Yetkili kanıtlar hazırlanıyor', bitti: 'Yetkili kanıtlar hazırlandı' }),
+  Object.freeze({ kimlik: 'plan', etiket: 'Bölüm planı oluşturuluyor', bitti: 'Bölüm planı oluşturuldu' }),
+  Object.freeze({ kimlik: 'yazim', etiket: 'Yönetici anlatısı yazılıyor', bitti: 'Yönetici anlatısı yazıldı' }),
+  Object.freeze({ kimlik: 'taslak', etiket: 'Taslak hazırlanıyor', bitti: 'Taslak hazırlandı' })
 ]);
+
+/**
+ * Sunucunun bildirdiği evreyi üretimin göstergesine işler. Biten evrenin süresi sunucunun kendi saatindeki iki bildirimin
+ * farkıdır; süren evrenin süresi tarayıcıda, bildirimin geldiği andan sayılır.
+ */
+export function recordGenerationStage(generation, { asama, durum, gecenMs }, at) {
+  const previous = generation.times?.[asama];
+  const time = durum === 'basladi' ? { at, from: gecenMs }
+    : { ...previous, ms: Number.isFinite(gecenMs) && Number.isFinite(previous?.from) ? Math.max(0, gecenMs - previous.from) : null };
+  // Uykuda duran tarayıcı saatini sunucunun ölçümüyle ileri taşı, gecikmiş bildirimde geri alma.
+  const elapsed = Math.max(generationElapsed(generation, at), Number.isFinite(gecenMs) ? gecenMs : 0);
+  return { ...generation, elapsed, receivedAt: at, stages: { ...generation.stages, [asama]: durum }, times: { ...generation.times, [asama]: time } };
+}
+
+export function generationElapsed(generation, now) {
+  const { elapsed = 0, receivedAt = generation.startedAt } = generation;
+  return elapsed + Math.max(0, now - receivedAt);
+}
+
+/** Üretim ekranının satırları: her evrenin adı, durumu ve ölçülen süresi. Ölçülmeyen süre boş kalır. */
+export function generationSteps(generation, now) {
+  return GENERATION_STAGES.map(({ kimlik, etiket, bitti }) => {
+    const state = generation.stages?.[kimlik];
+    const time = generation.times?.[kimlik];
+    const status = state === 'tamamlandi' ? 'done' : state === 'basladi' ? 'active' : 'pending';
+    return { id: kimlik, status, label: status === 'done' ? bitti : etiket,
+      time: status === 'done' ? formatStageTime(time?.ms) : status === 'active' && time ? formatElapsed(now - time.at) : '' };
+  });
+}
+
+function formatStageTime(ms) {
+  if (!Number.isFinite(ms)) return '';
+  return ms < 500 ? '1 sn’den kısa' : elapsedLabel(Math.round(ms / 1000) * 1000);
+}
 
 /**
  * Hangi aşamaya geçilebileceği: yapılandırma her zaman açık; düzenleme ve inceleme geçerli bir taslak ister;
@@ -137,11 +172,16 @@ export function stageAvailability({ draft = null, generating = false, blocked = 
 
 function hasStudioEdits(draft) {
   return draft.duzen?.duzenlendi || draft.bolumler?.some((section) => section.duzenlendi)
-    || (draft.belge && draft.ozgun && studioPendingSections(draft.belge, draft.ozgun).size > 0);
+    || (draft.belge && draft.ozgun && (studioPendingSections(draft.belge, draft.ozgun).size > 0
+      || draft.belge.bolumler.some(({ kimlik }, index) => draft.ozgun.bolumler[index]?.kimlik !== kimlik)));
 }
 
-/** Aşama göstergesinde tamamlanmış sayılan aşamalar. */
-export function completedStages({ draft = null, stage, invalid = null }) {
+/**
+ * Aşama göstergesinde tamamlanmış sayılan aşamalar. Üretim sürerken gösterge yeni raporundur: önceki taslağın
+ * düzenleme ve inceleme işaretleri gösterilmez.
+ */
+export function completedStages({ draft = null, stage, invalid = null, generating = false }) {
+  if (generating) return new Set(['yapilandir']);
   const done = new Set();
   if (draft) {
     done.add('yapilandir');
@@ -235,16 +275,29 @@ export function findStudioScrollContainer(element) {
   return parent;
 }
 
-export function revealStudioElement(element) {
+export function revealStudioElement(element, { alignStart = false, behavior = 'instant' } = {}) {
   const scroller = findStudioScrollContainer(element);
   if (!scroller) return;
   const viewport = scroller.getBoundingClientRect();
   const target = element.getBoundingClientRect();
   const zoom = appZoom();
   const scrollPadding = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
-  const visibleTop = viewport.top + scrollPadding * zoom;
+  const tabs = element.closest?.('.ers-side')?.querySelector('.ers-panel-tabs');
+  const cover = tabs && !tabs.contains(element) && getComputedStyle(tabs).position === 'sticky'
+    ? tabs.getBoundingClientRect().bottom : viewport.top;
+  const visibleTop = Math.max(cover, viewport.top + scrollPadding * zoom);
   const topOffset = target.top - visibleTop;
-  const bottomOffset = target.bottom - viewport.bottom;
+  if (alignStart) {
+    const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+    const top = scroller.scrollTop + topOffset / zoom - margin;
+    if (scroller.scrollTo) scroller.scrollTo({ top, behavior });
+    else scroller.scrollTop = top;
+    return;
+  }
+  const bar = element.closest?.('.ers-review')?.querySelector('.ers-review-bar');
+  const bottom = bar && !bar.contains(element) && getComputedStyle(bar).position === 'sticky'
+    ? Math.min(viewport.bottom, bar.getBoundingClientRect().top) : viewport.bottom;
+  const bottomOffset = target.bottom - bottom;
   // Görünüm ölçüleri yakınlaştırılmış, scrollTop ise yerleşim pikselidir.
   if (topOffset < 0 || bottomOffset > 0) {
     const offset = topOffset < 0 ? topOffset : Math.min(topOffset, bottomOffset);
@@ -272,16 +325,30 @@ export function limitStudioText(text, max, fallback) {
   return characters.length <= max ? normalized : fallback === undefined ? characters.slice(0, max).join('') : fallback;
 }
 
-export function studioPendingSections(doc, savedDoc) {
+/** İçeriği, numarası veya gönderme hedefi değişen bölümler. Salt taşıma incelemeyi düşürmez. */
+export function studioPendingSections(doc, savedDoc, composition = null, preview = null) {
   if (doc === savedDoc) return new Set();
   const savedSections = new Map((savedDoc?.bolumler ?? []).map((section) => [section.kimlik, section]));
-  // 4I-E4A: yeri değişen bölüm de kaydedilmemiş değişikliktir.
-  return new Set(doc.bolumler.filter((section, index) => {
+  const pending = new Set(doc.bolumler.filter((section) => {
     const saved = savedSections.get(section.kimlik);
     const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
-    return saved && (richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight })
-      || savedDoc.bolumler[index]?.kimlik !== section.kimlik);
+    return saved && richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight });
   }).map(({ kimlik }) => kimlik));
+  if (!composition?.bolumler?.length || !savedDoc) return pending;
+  const moved = doc.bolumler.some(({ kimlik }, index) => savedDoc.bolumler[index]?.kimlik !== kimlik);
+  if (!moved && !preview) return pending;
+  const before = reportCompositionCaptions(composition);
+  if (!preview) {
+    const sections = new Map(composition.bolumler.map(section => [section.kimlik, section]));
+    const ordered = [];
+    for (const { kimlik } of doc.bolumler) {
+      if (sections.has(kimlik)) ordered.push(sections.get(kimlik));
+      sections.delete(kimlik);
+    }
+    preview = reportCompositionCaptions({ bolumler: [...ordered, ...sections.values()] });
+  }
+  for (const id of staleCaptionMentions(doc.bolumler, before, preview, composition)) pending.add(id);
+  return pending;
 }
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];

@@ -1,5 +1,6 @@
 'use client';
-import { useId, useMemo, useRef, useState } from 'react';
+import { watchLayoutFallback } from '../../lib/zoom.js';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { matchesTaskDeletionTarget, taskDeletionAccessIssue, taskDeletionTarget } from '../../state/taskDeletion.js';
 import { BulkReminderAction } from '../reminders/BulkReminderAction.jsx';
@@ -46,45 +47,65 @@ function BulkDeleteDialog({ confirmation, actualDataMode, restoreFocusRef, cance
   );
 }
 
-function SelectedTaskActions({ selectedTasks, actualDataMode, clear, clearIfUnchanged, blocked, open }) {
+/** Seçim sürdükçe görünen işlem çubuğu. Uyarılar düğmelerden sonra, aynı satırda durur. */
+function SelectedTaskActions({ selectedTasks, placement, actualDataMode, clear, clearIfUnchanged, blocked, open }) {
   const reasonId = useId();
+  const barRef = useRef(null);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const page = bar?.closest('.tasks-page');
+    if (!page || placement === 'suzgec') return undefined;
+    const measure = () => page.style.setProperty('--bulk-size', bar.offsetHeight + 'px');
+    measure();
+    const fallback = typeof ResizeObserver !== 'function';
+    const observer = fallback ? new MutationObserver(measure) : new ResizeObserver(measure);
+    const stop = fallback ? watchLayoutFallback(bar, measure) : null;
+    observer.observe(bar, fallback ? { subtree: true, childList: true, characterData: true } : undefined);
+    return () => {
+      observer.disconnect();
+      stop?.();
+      page.style.removeProperty('--bulk-size');
+    };
+  }, [placement]);
   return (
-    <div className="tasks-bulk-bar" role="region" aria-label="Seçili görev işlemleri">
+    <div ref={barRef} className="tasks-bulk-bar" data-placement={placement} role="region" aria-label="Seçili görev işlemleri">
+      <button type="button" className="icon-btn" aria-label="Seçimi temizle" title="Seçimi temizle" onClick={clear}><Icons.Close size={15} aria-hidden="true" /></button>
       <span className="tasks-bulk-count tabular" role="status">{selectedTasks.length} görev seçildi</span>
-      <div className="tasks-bulk-actions">
-        {actualDataMode && <BulkReminderAction tasks={selectedTasks} />}
-        {actualDataMode && <OutlookBulkAction tasks={selectedTasks} onCompleted={clearIfUnchanged} />}
-        <button
-          type="button"
-          className="btn sm task-delete-action"
-          disabled={Boolean(blocked)}
-          aria-describedby={blocked ? reasonId : undefined}
-          onClick={open}
-        >
-          <Icons.Trash size={14} aria-hidden="true" /> Seçilenleri Sil
-        </button>
-        <button type="button" className="btn ghost sm" onClick={clear}>
-          <Icons.Close size={13} aria-hidden="true" /> Seçimi temizle
-        </button>
-      </div>
-      {blocked && <p id={reasonId} className="tasks-bulk-hint">{blocked}</p>}
+      {actualDataMode && <BulkReminderAction tasks={selectedTasks} />}
+      {actualDataMode && <OutlookBulkAction tasks={selectedTasks} onCompleted={clearIfUnchanged} />}
+      <button
+        type="button"
+        className="btn ghost sm task-delete-action"
+        disabled={Boolean(blocked)}
+        aria-describedby={blocked ? reasonId : undefined}
+        title={blocked || 'Seçili görevleri sil'}
+        aria-label="Seçili görevleri sil"
+        onClick={open}
+      >
+        <Icons.Trash size={14} aria-hidden="true" /> <span>Sil</span>
+      </button>
+      {blocked && <p id={reasonId} className="tasks-bulk-hint" title={blocked}>{blocked}</p>}
     </div>
   );
 }
 
-export function TaskBulkActions({ selection, projects, onDelete, actualDataMode, restoreFocusRef }) {
+/**
+ * Seçili görevlerin toplu işlemleri. Çubuğun yeri kişinin seçimidir (bkz.
+ * `bulkPlacement.js`); silme onayı, yetki ve sonuç her yerde aynı yoldan geçer.
+ *
+ * @param {(notice: {scope: string, message: string}) => void} props.onDeleted silinen görevlerin duyurusu
+ * @param {() => void} props.onCleared seçim düğmeyle temizlendi; çubuk kalkarken odağa yer verir
+ */
+export function TaskBulkActions({ selection, projects, onDelete, onDeleted, onCleared, placement, actualDataMode, restoreFocusRef }) {
   const { selectedTasks, scope, clear, clearIfUnchanged } = selection;
   const [confirmation, setConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
   const busyRef = useRef(false);
   const blocked = useMemo(() => taskDeletionAccessIssue(selectedTasks, projects), [selectedTasks, projects]);
   const selectionChanged = deletionSelectionChanged(confirmation, selectedTasks, scope);
   const submissionBlocked = Boolean(selectionChanged || blocked || error?.code === 'CONFLICT');
   const hasSelection = selectedTasks.length > 0;
-
-  if (notice && (hasSelection || notice.scope !== scope)) setNotice(null);
 
   const open = () => {
     if (!hasSelection || blocked) return;
@@ -112,9 +133,9 @@ export function TaskBulkActions({ selection, projects, onDelete, actualDataMode,
       }
       clearIfUnchanged();
       setConfirmation(null);
-      setNotice({ scope, message: `${confirmation.targets.length} görev silindi.` });
+      onDeleted({ scope, message: `${confirmation.targets.length} görev silindi.` });
     } catch {
-      setError({ message: 'Silme işleminin sonucu alınamadı. Yeniden denemeden önce listeyi yenileyin.' });
+      setError({ message: 'Silme işleminin sonucu alınamadı. Yeniden denemeden önce sayfayı yenileyin.' });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -127,10 +148,7 @@ export function TaskBulkActions({ selection, projects, onDelete, actualDataMode,
   return (
     <>
       {hasSelection && (
-        <SelectedTaskActions {...{ selectedTasks, actualDataMode, clear, clearIfUnchanged, blocked, open }} />
-      )}
-      {notice && (
-        <div className="tasks-bulk-result" role="status"><Icons.Check size={15} aria-hidden="true" />{notice.message}</div>
+        <SelectedTaskActions {...{ selectedTasks, placement, actualDataMode, clearIfUnchanged, blocked, open }} clear={() => { clear(); onCleared(); }} />
       )}
       {confirmation && (
         <BulkDeleteDialog

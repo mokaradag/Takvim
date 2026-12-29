@@ -104,7 +104,7 @@ test('silme onayı güvenli odağa döner ve yanıt gelene kadar ikinci istek g�
   const view = mountTasks(TasksView, state);
   t.after(() => view.unmount());
   click(checkbox('Sayfadaki görevleri seç'));
-  const opener = button('Seçilenleri Sil');
+  const opener = button('Seçili görevleri sil');
   click(opener);
   assert.ok(document.activeElement === button('Vazgeç', dialog()), 'Odağın ilgili denetime dönmesi gerekir.');
   assert.equal(key('Tab', document.activeElement, { shiftKey: true }).defaultPrevented, true);
@@ -146,7 +146,7 @@ test('silme onayı açıkken sürüm veya yetki değişirse hiçbir görev silin
   const view = mountTasks(TasksView, state);
   t.after(() => view.unmount());
   click(checkbox('Sayfadaki görevleri seç'));
-  click(button('Seçilenleri Sil'));
+  click(button('Seçili görevleri sil'));
   state.workspace = { ...state.workspace, tasks: [{ ...task, version: 'sürüm-2' }] };
   view.render();
   assert.equal(button('1 Görevi Sil', dialog()).disabled, true);
@@ -154,7 +154,7 @@ test('silme onayı açıkken sürüm veya yetki değişirse hiçbir görev silin
   click(button('Vazgeç', dialog()));
   state.workspace = { ...state.workspace, projects: [{ ...project, accessLevel: 'PARTIAL' }, other] };
   view.render();
-  assert.equal(button('Seçilenleri Sil').disabled, true);
+  assert.equal(button('Seçili görevleri sil').disabled, true);
   assert.match(view.host.querySelector('.tasks-bulk-hint').textContent, /tam proje yetkiniz yok/);
 });
 

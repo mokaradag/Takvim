@@ -1,16 +1,21 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { DATA_STALE_AFTER_MS, refreshAge } from '../../state/automaticDataRefresh.js';
 import { Icons } from '../icons';
 import { Spinner } from '../Loader';
 import { useDataLifecycle } from '../../state/hooks';
+import { dataRefreshTime } from './dataRefreshLabel.js';
 import { describeSaveError } from './persistenceStatusMessage.js';
 
-export function PersistenceStatus() {
+export function PersistenceStatus({ actual = false }) {
   const {
     isSaving,
     saveError,
     lastSavedAt,
+    lastRefreshedAt,
+    refreshMark,
     dataStatus,
+    loadError,
     hasLoadedOnce,
     clearPersistenceError,
     hasPendingChanges,
@@ -28,12 +33,22 @@ export function PersistenceStatus() {
     return () => clearTimeout(timer);
   }, [lastSavedAt]);
 
+  const [expired, setExpired] = useState(null);
+  useEffect(() => {
+    if (!actual || !lastRefreshedAt || !hasLoadedOnce) return undefined;
+    const remaining = DATA_STALE_AFTER_MS - refreshAge(lastRefreshedAt, refreshMark?.current);
+    if (!Number.isFinite(remaining)) return undefined;
+    const timer = setTimeout(() => setExpired(lastRefreshedAt), Math.max(0, remaining));
+    return () => clearTimeout(timer);
+  }, [actual, lastRefreshedAt, hasLoadedOnce, refreshMark]);
+  const stale = actual && hasLoadedOnce && lastRefreshedAt && expired === lastRefreshedAt;
   const details = describeSaveError(saveError);
   // Veri zaten yüklüyse başarısız bir tazeleme uygulamayı kapatmaz; kullanıcı
   // mevcut verilerle çalışmayı sürdürür ve yenilemeyi buradan tekrar dener.
   const refreshFailed = dataStatus === 'error' && hasLoadedOnce;
+  const refreshedAt = dataRefreshTime(lastRefreshedAt);
 
-  if (!isSaving && !details && !showSaved && !refreshFailed) return null;
+  if (!isSaving && !details && !showSaved && !refreshFailed && !stale) return null;
 
   const reload = async ({ allowDiscard = false } = {}) => {
     setReloading(true);
@@ -111,8 +126,9 @@ export function PersistenceStatus() {
             <Icons.Alert size={14} />
             <strong>Veriler yenilenemedi</strong>
           </div>
+          {loadError?.message && <p className="persistence-status-message">{loadError.message}</p>}
           <p className="persistence-status-message">
-            Görüntülenen veriler son başarılı yüklemeden geliyor. Bağlantı kurulduğunda yeniden deneyin.
+            Görüntülenen veriler son başarılı yüklemeden{refreshedAt && ` (${refreshedAt})`} geliyor. Bağlantı kurulduğunda yeniden deneyin.
           </p>
           <div className="row" style={{ gap: 7, justifyContent: 'flex-end' }}>
             <button type="button" className="btn primary sm" onClick={() => reload({ allowDiscard: true })} disabled={reloading}>
@@ -122,7 +138,10 @@ export function PersistenceStatus() {
         </div>
       )}
 
-      {!isSaving && !details && !refreshFailed && showSaved && (
+      {!isSaving && !details && !refreshFailed && stale && (
+        <p className="persistence-status-message">Veriler güncel olmayabilir. Son güncelleme {refreshedAt}.</p>
+      )}
+      {!isSaving && !details && showSaved && (
         <span className="persistence-status-line"><Icons.Check size={13} /> Kaydedildi</span>
       )}
     </div>

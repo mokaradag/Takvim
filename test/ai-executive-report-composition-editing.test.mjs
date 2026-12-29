@@ -384,7 +384,8 @@ test('özel yapıda bölüm sırası: kayıt maddi değişikliktir; kompozisyon,
     assert.equal(restored.onay, null, 'sıra değişikliği onayı düşürür');
     const reviews = (state) => [a, b, ids[0]].map((id) => state.bolumler.find(({ kimlik }) => kimlik === id).incelendi);
     assert.deepEqual(reviews(current), [true, true, true]);
-    assert.deepEqual(reviews(restored), [false, false, true]);
+    assert.deepEqual(reviews(restored), [true, true, true], 'yalnızca yeri değişen bölüm yeniden incelenmez');
+    assert.deepEqual(restored.revizyonlar.at(-1).bolumler.sort(), [a, b].sort(), 'geçmiş, yeri değişen bölümleri gösterir');
     assert.equal(gateway.calls.length, 1, 'sıralama ve dışa aktarma model çağırmaz');
   });
   await withStudioStack({ gateway: componentGateway() }, async ({ deps }) => {
@@ -726,7 +727,7 @@ test('kartın üretilen dönem etiketi başka projeyle çakışınca dayanakla a
   }
 });
 
-test('önceki grafik kalkınca numarası değişen bölümün incelemesi düşer, ilgisiz inceleme kalır', async () => {
+test('önceki grafik kalkınca numarası değişen şeklin ve ona gönderme yapan bölümün incelemesi düşer', async () => {
   // İki ardışık şekil: biri dönem hareketini, öteki tamamlanma kaydını gösterir; ikisi de kartları ve birbirini yinelemez.
   const gateway = studioGateway((request) => {
     const response = JSON.parse(writerResponseFor(request.messages));
@@ -738,11 +739,13 @@ test('önceki grafik kalkınca numarası değişen bölümün incelemesi düşer
       chart('Dönem hareketi', [['Hareket gören', 'hareket'], ['Tamamlanan', 'tamamlanan'], ['Açık', 'acik']])];
     response.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [
       chart('Tamamlanma kaydı', [['Tarihsiz tamamlanan', 'history.undatedDone'], ['Tamamlanan', 'tamamlanan'], ['Yaklaşan', 'yaklasan_7_gun']])];
+    response.bolumler.find((section) => section.kimlik === 'yonetici_degerlendirmesi').paragraflar[0].metin += ' Ayrıntılar için bkz. Şekil 1 ve 2. Her iki şekil birlikte değerlendirilmiştir.';
     return { text: JSON.stringify(response) };
   });
   await withStudioStack({ gateway }, async ({ deps }) => {
     const view = await generate(deps, config());
-    // Önce gelen bölümdeki grafik kalkınca sonraki bölümün şekil numarası değişir; o bölümün incelemesi düşer.
+    // Önce gelen bölümdeki grafik kalkınca sonraki şekil 2 yerine 1 olur: şeklin gösterilen numarası değişmiştir, metninde
+    // "Şekil 2" diyen bölümün göndergesi ise boşa düşer.
     const review = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
       surum: view.surum, incelemeSurumu: view.incelemeSurumu, inceleme: ['faaliyetler', 'yonetici_degerlendirmesi'].map((bolum) => ({ bolum, incelendi: true }))
     } });
@@ -755,8 +758,28 @@ test('önceki grafik kalkınca numarası değişen bölümün incelemesi düşer
     const reviewed = (status, key) => status.bolumler.find((s) => s.kimlik === key).incelendi;
     assert.ok(reviewed(titled, 'faaliyetler'));
     const removed = await save(deps, titled, withLayout(view, 'one_cikan_gelismeler', layout.filter((entry) => entry.kimlik !== id)));
-    assert.ok(!reviewed(removed, 'faaliyetler'));
-    assert.ok(reviewed(removed, 'yonetici_degerlendirmesi'));
+    assert.ok(reviewed(titled, 'yonetici_degerlendirmesi'), 'başlık değişikliği numarayı ve göndergeyi değiştirmez');
+    assert.ok(!reviewed(removed, 'faaliyetler'), 'bölümde gösterilen şeklin numarası değişti');
+    assert.ok(!reviewed(removed, 'yonetici_degerlendirmesi'));
+    const second = freeOf(view, 'faaliyetler');
+    const secondLayout = editing.defaultLayoutEntries(second, view.belge.bolumler.find(item => item.kimlik === 'faaliyetler').bloklar.length);
+    const secondId = second.find(item => item.tur === 'grafik').kimlik;
+    const restored = await save(deps, removed, view.belge);
+    const reviewedAgain = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: restored.surum, incelemeSurumu: restored.incelemeSurumu,
+      inceleme: view.belge.bolumler.map(item => ({ bolum: item.kimlik, incelendi: true }))
+    } });
+    assert.ok(reviewed(reviewedAgain, 'yonetici_degerlendirmesi'));
+    const withoutSecond = await save(deps, reviewedAgain, withLayout(view, 'faaliyetler', secondLayout.filter(entry => entry.kimlik !== secondId)));
+    assert.ok(!reviewed(withoutSecond, 'yonetici_degerlendirmesi'));
+    const decided = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: withoutSecond.surum, incelemeSurumu: withoutSecond.incelemeSurumu,
+      inceleme: view.belge.bolumler.filter(item => item.kimlik !== 'yonetici_degerlendirmesi')
+        .map(item => ({ bolum: item.kimlik, incelendi: true }))
+    } });
+    await assert.rejects(svc.approveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: decided.surum, incelemeSurumu: decided.incelemeSurumu, beyan: true
+    } }), { code: 'STUDIO_REVIEW_INCOMPLETE', details: { bolumler: ['yonetici_degerlendirmesi'] } });
   });
 });
 

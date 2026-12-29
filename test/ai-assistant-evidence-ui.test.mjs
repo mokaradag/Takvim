@@ -356,7 +356,7 @@ function footView(output) {
   const foot = findElement(output, (node) => node.type?.name === 'AnswerFoot');
   if (!foot) return null;
   const view = mountComponent(foot.type, foot.props);
-  return { render: () => view.render(), get output() { return expandComponents(view.output, ['AnswerLine', 'PendingLine', 'SourceList']); } };
+  return { render: () => view.render(), get output() { return expandComponents(view.output, ['AnswerLine', 'PhaseLine', 'SourceList']); } };
 }
 const answerFoot = (output) => footView(output)?.output ?? null;
 
@@ -417,10 +417,10 @@ test('künye kaynak sayısını ve veri zamanını yazar; kaynak listesi tür, k
   assert.equal(text.includes('rota_'), false, 'araç adı gösterilmez');
 });
 
-test('doğrulanamayan yanıt: kopyalama yok, açıklayıcı not var; kanıtsız yanıtta kaynak düğmesi çizilmez', () => {
+test('doğrulanamayan yanıt: kopyalama yok, neden yalnız metinde bir kez yazar; kanıtsız yanıtta kaynak düğmesi çizilmez', () => {
   const failed = answerFoot(renderTurn({ status: 'complete', content: GROUNDING_FAILURE_TEXT, mode: 'standard', finishReason: 'grounding_failed', error: null, evidence: [] }));
   assert.equal(findElement(failed, (node) => typeof node.type === 'function' && node.type.name === 'CopyAnswerButton'), null);
-  assert.match(textOf(failed), /Rota verisiyle doğrulanamadığı/);
+  assert.doesNotMatch(textOf(failed), /doğrulanama/, 'metin nedeni zaten söyler');
   assert.equal(findElement(failed, (node) => node.type === 'button'), null);
   const streaming = answerFoot(renderTurn({ status: 'streaming', content: 'Akan', mode: 'standard', finishReason: null, error: null, evidence: [evidence('R1')] }));
   assert.equal(findElement(streaming, (node) => node.type === 'button'), null, 'kanıt yalnızca tamamlanan yanıtta');
@@ -428,7 +428,7 @@ test('doğrulanamayan yanıt: kopyalama yok, açıklayıcı not var; kanıtsız 
 });
 
 test('bekleme evresi veri alanını söyler; araç adı, bağımsız değişken ya da SQL göstermez', () => {
-  const waiting = (phase, topic) => textOf(answerFoot(renderTurn({ status: 'waiting', content: '', mode: 'standard', finishReason: null, error: null }, { phase, topic })));
+  const waiting = (phase, topic) => textOf(answerFoot(renderTurn({ status: 'waiting', content: '', mode: 'standard', finishReason: null, error: null }, { progress: { phase, topic } })));
   assert.equal(waiting('tools', 'tasks'), 'Görevler inceleniyor…');
   assert.equal(waiting('tools', 'baseline'), 'Baz plan karşılaştırılıyor…');
   assert.equal(waiting('tools', 'bilinmeyen'), 'Rota verisi okunuyor…');
@@ -437,7 +437,7 @@ test('bekleme evresi veri alanını söyler; araç adı, bağımsız değişken 
 
 test('geçen süre akış boyunca görünür, yanıt bitince kalkar', () => {
   const elapsed = (status, startedAt, content = '') => {
-    const foot = answerFoot(renderTurn({ status, content, mode: 'standard', finishReason: null, error: null }, { phase: 'tools', topic: 'tasks', startedAt }));
+    const foot = answerFoot(renderTurn({ status, content, mode: 'standard', finishReason: null, error: null }, { progress: { phase: 'tools', topic: 'tasks', startedAt } }));
     const node = findElement(foot, (item) => item.type?.name === 'Elapsed');
     if (!node) return null;
     const view = mountComponent(node.type, node.props);
@@ -466,4 +466,5 @@ test('sunum: kanıt özet ve not metinleri', () => {
   assert.equal(presentation.isGroundingFailure('grounding_failed'), true);
   assert.equal(presentation.isGroundingFailure('stop'), false);
   assert.match(presentation.finishReasonNote('grounding_failed'), /doğrulanamadığı/);
+  assert.deepEqual([presentation.shownFinishNote('grounding_failed'), presentation.shownFinishNote('length')], [null, presentation.finishReasonNote('length')]);
 });

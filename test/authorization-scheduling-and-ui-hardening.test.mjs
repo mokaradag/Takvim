@@ -755,14 +755,3 @@ test('kesilen gövde BAŞARILI boş yanıt olarak raporlanmaz', () => {
     assert.match(source, /from '\.\.\/shared\/jsonRequest\.js'/, file);
   }
 });
-
-test('yardım sekmeleri klavyeyle gezilebilir', () => {
-  const source = read('src/features/help/HelpView.jsx');
-  // Gezinen sekme durağı tek başına eklenirse seçili olmayan bölümler klavyeyle
-  // TÜMÜYLE ulaşılamaz olur; WAI-ARIA sekme kalıbı odağı ok tuşlarıyla taşır.
-  assert.match(source, /tabIndex=\{selected \? 0 : -1\}/);
-  assert.match(source, /onKeyDown=\{onTabKeyDown\}/);
-  assert.match(source, /event\.key === 'ArrowRight' \|\| event\.key === 'ArrowDown'/);
-  assert.match(source, /event\.key === 'Home'/);
-  assert.match(source, /event\.key === 'End'/);
-});

@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useContext } from 'react';
-import { Avatar, StatusIcon } from '../../../components/ui';
+import { StatusIcon } from '../../../components/ui';
 import { Icons } from '../../../components/icons';
 import { HoverListCard } from '../../../components/ui-extras';
 import { evidenceCardsExpired } from '../../../domain/ai/evidenceCards.js';
@@ -8,6 +8,7 @@ import { projectColorVar } from '../../../lib/colors';
 import { fmt } from '../../../scheduling/dates';
 import { evidenceTime } from './assistantPresentation.js';
 import { CardTitle } from './CardTitle.jsx';
+import { CardPerson } from './yanitKisileri.jsx';
 
 /**
  * Bilgin etkileşimli kanıt kartı (ICE-1, ICE-2, ICE-3).
@@ -195,8 +196,8 @@ function PeopleSection({ card }) {
       {hasChips && <ul className={`ice-chips${card.people.length > 6 ? ' is-long' : ''}`} tabIndex={0} aria-label="Sorumlular">
         {card.people.map((person, index) => (
           <li key={`${person.name}-${index}`} className="ice-chip" title={`${person.name} · ${partial ? 'en az ' : ''}${person.tasks} görev`}>
-            {/* Baş harfler hemen yanındaki adın görsel tekrarıdır: yardımcı teknolojiye ikinci kez okunmaz. */}
-            <span className="ice-chip-avatar" aria-hidden="true"><Avatar lookupPerson={false} name={person.name} size="sm" /></span>
+            {/* Fotoğraf hemen yanındaki adın görsel tekrarıdır: yardımcı teknolojiye ikinci kez okunmaz. */}
+            <span className="ice-chip-avatar" aria-hidden="true"><CardPerson label={person.name} /></span>
             <span className="ice-chip-name">{person.name}</span>
             {exact && <span className="ice-chip-bar" aria-hidden="true"><span style={{ width: barWidth(person.tasks, card.total) }} /></span>}
             <span className="ice-chip-count">{partial ? '≥' : ''}{person.tasks}</span>
@@ -341,7 +342,7 @@ function CollectionTable({ card }) {
           <tbody>
             {card.rows.map((row, index) => (
               <tr key={`${row.name}-${index}`}>
-                <th scope="row" title={row.name}>{row.name}</th>
+                <th scope="row" title={row.name}>{card.kind === 'people' ? <span className="answer-person"><span className="answer-person-mark" aria-hidden="true"><CardPerson label={row.name} /></span>{row.name}</span> : row.name}</th>
                 {row.values.map((value, position) => (
                   <td key={card.columns[position]} className={position === 0 ? 'is-lead' : undefined}>
                     {position === 0 && lead > 0 && value != null && <span className="ice-cell-bar" aria-hidden="true"><span style={{ width: barWidth(value, lead) }} /></span>}
@@ -427,7 +428,7 @@ const HEAD_ICONS = Object.freeze({ ...ENTITY_ICONS, calc: Icons.Percent, compare
 
 /** Kartın işareti: kişide kişinin kendisi, ötekilerde türün simgesi. Başlık aynı bilgiyi yazdığı için gizlidir. */
 function CardMark({ card, tone }) {
-  if (card.kind === 'person') return <Avatar lookupPerson={false} name={card.title} size="sm" />;
+  if (card.kind === 'person') return <CardPerson label={card.title} />;
   const Glyph = HEAD_ICONS[card.kind] || tone.icon;
   return <Glyph size={15} />;
 }

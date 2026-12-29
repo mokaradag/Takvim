@@ -362,6 +362,7 @@ function interpretChunk(payload, state) {
   if (delta?.role != null && delta.role !== 'assistant') throw invalid('INVALID_ROLE');
   if (choice.finish_reason != null && typeof choice.finish_reason !== 'string') throw invalid('STREAM_EVENT_MALFORMED');
   const { content, reasoning } = completionContent(delta);
+  if (state.strictDocument && Array.isArray(delta?.content)) throw invalid('INVALID_CONTENT');
   const toolFragments = state.collectTools && delta?.tool_calls != null ? delta.tool_calls : null;
   // Bitiş nedeni bildirildikten sonra gelen yanıt metni kabul edilmez (yalnızca kullanım gibi kuyruk olayları).
   if (state.finishReason && (content || reasoning || (Array.isArray(toolFragments) && toolFragments.length))) {
@@ -394,8 +395,10 @@ function interpretChunk(payload, state) {
  * parçasında içerik taşımayan `{ type: 'tool_call_started' }` olayı verilir,
  * birleştirilmiş çağrılar yalnızca akış TAMAMLANDIĞINDA `done.toolCalls` içinde
  * döner. Kesilen akışın yarım çağrısı hiçbir zaman dışarı verilmez.
+ *
+ * `strictDocument: true` içeriği olduğu gibi verir: baştaki `<think>` bloğu ayıklanmaz, dizi biçimli içerik reddedilir.
  */
-export async function* readChatCompletionStream(body, { signal = null, limits = AI_STREAM_LIMITS, toolCalls = false } = {}) {
+export async function* readChatCompletionStream(body, { signal = null, limits = AI_STREAM_LIMITS, toolCalls = false, strictDocument = false } = {}) {
   const reader = body?.getReader?.();
   if (!reader) throw invalid('EMPTY_RESPONSE');
   // Bozuk UTF-8 sessizce U+FFFD'ye çevrilip yanıt olarak saklanmaz.
@@ -410,8 +413,8 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
   const parser = createSseEventParser({ maxEventChars: limits.maxEventChars });
   const think = createLeadingThinkFilter();
   const state = {
-    model: null, usage: null, finishReason: null, roleSeen: false, bytes: 0, textChars: 0,
-    collectTools: toolCalls === true, toolCalls: [], limits: { ...AI_STREAM_LIMITS, ...limits }
+    model: null, usage: null, finishReason: null, roleSeen: false, bytes: 0, textBytes: 0, textChars: 0,
+    collectTools: toolCalls === true, toolCalls: [], strictDocument, limits: { ...AI_STREAM_LIMITS, ...limits }
   };
   let completed = false;
   let reasoningSent = false;
@@ -422,6 +425,13 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
       yield { type: 'reasoning' };
     }
     if (!text) return;
+    if (limits.maxTextBytes != null) {
+      // İki olay arasına bölünen çift UTF-8'de iki ikame karakteri değil tek karakterdir.
+      const joined = state.highSurrogate && /^[\uDC00-\uDFFF]/u.test(text);
+      state.textBytes += Buffer.byteLength(text) - (joined ? 2 : 0);
+      state.highSurrogate = /[\uD800-\uDBFF]$/u.test(text);
+      if (state.textBytes > limits.maxTextBytes) throw invalid('STREAM_TEXT_TOO_LARGE');
+    }
     state.textChars += text.length;
     if (state.textChars > limits.maxTextChars) throw invalid('STREAM_TEXT_TOO_LARGE');
     yield { type: 'text', text };
@@ -443,7 +453,7 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
       }
       const { content, reasoning, started, progress } = interpretChunk(payload, state);
       let yielded = false;
-      for (const item of emit(content == null ? '' : think.push(content), reasoning)) {
+      for (const item of emit(content == null || strictDocument ? content ?? '' : think.push(content), reasoning)) {
         yielded = true;
         yield item;
       }

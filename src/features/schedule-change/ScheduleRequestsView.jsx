@@ -142,6 +142,7 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
           label="Talepler ve bildirimler"
           items={data.items}
           columns={columns}
+          tableId="talepler"
           grouped={activeTab === 'pending'}
           refresh={refresh}
           markRead={markRead}

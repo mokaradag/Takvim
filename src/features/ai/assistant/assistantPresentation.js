@@ -176,7 +176,9 @@ export function assistantFailureView(result, now = Date.now()) {
         title: result?.reason === 'CONVERSATION_FULL' ? 'Konuşma çok uzadı' : 'İşlem şu anda yapılamıyor',
         message: result?.reason === 'GENERATION_IN_PROGRESS'
           ? 'Bu konuşmada başka bir pencerede yanıt üretiliyor. Tamamlanmasını bekleyip yeniden deneyin.'
-          : serverMessage(result, 'İşlem şu anda yapılamıyor.'),
+          : serverMessage(result, result?.reason === 'CONVERSATION_FULL'
+            ? 'Bu konuşma ulaşabileceği uzunluğa geldi. Yeni sorularınız için yeni bir konuşma başlatın; bu konuşma geçmişinizde kalır.'
+            : 'İşlem şu anda yapılamıyor.'),
         retryable: result?.reason === 'GENERATION_IN_PROGRESS',
         action: result?.reason === 'CONVERSATION_STALE' ? 'refresh-conversation' : ['CONVERSATION_FULL', 'TURN_UNANSWERED'].includes(result?.reason) ? 'new-conversation' : null
       };
@@ -289,6 +291,34 @@ export function generationPhaseLabel(phase, topic = null) {
   }
 }
 
+/** Geride kalan adımların kısa metni. İşin yapıldığını söyler, sonucunun başarılı olduğunu değil: bunu yanıtın künyesi yazar. */
+const PASSED_TOPIC_LABELS = Object.freeze({
+  tasks: 'Görevlere bakıldı',
+  projects: 'Proje bilgilerine bakıldı',
+  portfolio: 'Portföy özetine bakıldı',
+  wbs: 'İş dağılım yapısına bakıldı',
+  workload: 'İş yükü dağılımına bakıldı',
+  people: 'Personel kayıtlarına bakıldı',
+  activity: 'Hareket geçmişine bakıldı',
+  requests: 'Taleplere bakıldı',
+  notifications: 'Bildirimlere bakıldı',
+  baseline: 'Baz planla karşılaştırıldı',
+  dependencies: 'Bağımlılıklara bakıldı',
+  recurrence: 'Tekrar serilerine bakıldı',
+  calendar: 'Çalışma takvimine bakıldı',
+  outlook: 'Outlook durumuna bakıldı',
+  quality: 'Plan veri kalitesi denetlendi'
+});
+
+/** Bilgin'in geride bıraktığı, okurun bilmesi gereken adımlar; hazırlık ve yazım evreleri ayrı satır almaz. */
+export function passedStepLabels(steps) {
+  return (steps || []).flatMap(({ phase, topic }) => {
+    if (phase === ASSISTANT_STREAM_PHASES.TOOLS) return PASSED_TOPIC_LABELS[topic] || 'Rota verisine bakıldı';
+    if (phase === ASSISTANT_STREAM_PHASES.VERIFYING) return 'Kaynaklarla karşılaştırıldı';
+    return phase === ASSISTANT_STREAM_PHASES.THINKING ? 'Derin düşünüldü' : [];
+  });
+}
+
 /** Kısa soru başlık olur; uzun ya da çok satırlı ileti okuma metni olarak kalır. */
 export const HEADING_QUESTION_CHARS = 180;
 export const isHeadingQuestion = (text) => text.length <= HEADING_QUESTION_CHARS && !text.includes('\n');
@@ -326,12 +356,6 @@ export function evidenceValue(value, label, kind) {
   return parts.map((day) => day.toLocaleDateString('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })).join(' – ');
 }
 
-/** Geçen süre: "8 sn", "1 dk 5 sn". */
-export function elapsedLabel(milliseconds) {
-  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
-  return seconds < 60 ? `${seconds} sn` : `${Math.floor(seconds / 60)} dk ${seconds % 60} sn`;
-}
-
 /** Kanıtın kapsam ve tamlık notları (kısmi erişim, kısaltma). */
 export function evidenceNotes(item) {
   const notes = [];
@@ -360,6 +384,9 @@ export function finishReasonNote(finishReason) {
   return 'Yanıt olağan dışı bir nedenle sonlandı; sonu eksik olabilir.';
 }
 
+/** Yanıtın altında ve belgede gösterilen bitiş notu. Doğrulanamayan yanıtın metni nedeni kendisi söyler; not onu yinelemez. */
+export const shownFinishNote = (finishReason) => (isGroundingFailure(finishReason) ? null : finishReasonNote(finishReason));
+
 /** Konuşma listesi için göreli zaman ("şimdi", "5 dk önce", "dün", tarih). */
 export function relativeTimeLabel(value, now = Date.now()) {
   const at = value ? Date.parse(value) : NaN;
@@ -384,6 +411,18 @@ export function conversationAge(value, now = Date.now()) {
   if (days <= 0) return 'Bugün';
   if (days === 1) return 'Dün';
   return days <= 7 ? 'Son 7 gün' : 'Daha eski';
+}
+
+/** Aynı adlı konuşmaları ayıran kısa zaman. Gün grubunun söylediğini yinelemez: "14:32", "Çarşamba 14:32", "12 Kasım 14:32". */
+export function conversationStamp(value, now = Date.now()) {
+  const at = new Date(value ?? NaN);
+  if (Number.isNaN(at.getTime())) return '';
+  const age = conversationAge(value, now);
+  const day = {
+    'Son 7 gün': { weekday: 'long' },
+    'Daha eski': { day: 'numeric', month: 'long', ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) }
+  }[age];
+  return [day && at.toLocaleDateString('tr-TR', day), at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' ');
 }
 
 /** Sayaç metni: sınıra yaklaşınca görünür. */

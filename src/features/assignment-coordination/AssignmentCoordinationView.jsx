@@ -66,6 +66,7 @@ export function AssignmentCoordinationView({ notes, decisions, view = 'kutu', on
       view={view}
       label="Atama koordinasyonu kayıtları"
       items={data.items}
+      tableId="koordinasyon"
       columns={COLUMNS.map(([key, label, field]) => fieldColumn(key, label, fields.find((item) => item.key === field), query, change))}
       refresh={refresh}
       markRead={markRead}

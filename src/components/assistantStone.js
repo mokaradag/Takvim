@@ -3,6 +3,8 @@
  * ekranı aynı yüzleri kullanır; ölçüler 24 birimlik çizim alanındadır.
  */
 export const STONE_SIDES = 7;
+/* Işık sabittir, taş döner: yüzün tonu taştaki sırasına değil, durduğu yere bağlıdır. */
+export const STONE_TONES = Object.freeze([1, .9, .76, .62, .5, .42, .58]);
 const CENTER = 12;
 /* Yüzün iç kenarı dış kenara göre bu kadar köşe döner: taşa kesme görünümü veren eğim. */
 const TWIST = 0.62;

@@ -345,7 +345,7 @@ function Scorecard({ model }) {
   ];
   return (
     <div className="widget-scroll" role="region" tabIndex={0} aria-label="Proje karnesi tablosu">
-      <DataTable className="widget-table is-scorecard" rows={model.rows} columns={columns} rowKey={(row) => row.id} referenceDay={today} />
+      <DataTable tableId="karne" className="widget-table is-scorecard" rows={model.rows} columns={columns} rowKey={(row) => row.id} referenceDay={today} />
     </div>
   );
 }

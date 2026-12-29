@@ -18,8 +18,16 @@ export const TWEAK_DEFAULTS = {
   activityView: 'akis',
   // Yönetici Raporu: belge | atolye (bkz. features/reports/studioViews.js).
   studioView: 'belge',
+  // Rapor hazırlanırken: yanda | ustte | kapak. Bölüm onayı: yanyana | belge | kart (aynı dosya).
+  studioProgress: 'yanda',
+  studioReview: 'yanyana',
   // Bileşen biçimi: levha | karo | sayfa.
   widgetStyle: 'levha',
+  // Tam ekran komutunun açtığı görünüm: tarayici | odak | ikisi (bkz. components/shell/screenView.js) ve açılışta denenmesi.
+  fullscreenView: 'tarayici',
+  fullscreenOnOpen: false,
+  // Kullanım Rehberi: konular | sorular | yanda (bkz. features/help/guideLayouts.js).
+  guideLayout: 'konular',
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).
   taskWindow: 'yan',
   // Gantt ve Proje Yapısı: cizelge | cetvel | odak (bkz. features/gantt/planViews.js).
@@ -46,9 +54,17 @@ export const TWEAK_DEFAULTS = {
   // görünüm plan alanlarını gizler, değerlerini tek satırlık özetiyle korur
   // (bkz. features/task-detail/taskFormViews.js).
   planDetails: true,
+  // Ayrıntılı yeni görev penceresinin düzeni: genis | bolumlu | akilli (bkz. features/task-detail/composerLayout.js).
+  composerLayout: 'genis',
   // Listede gizlenen sütunlar: virgülle ayrılmış sütun kimlikleri
   // (bkz. features/tasks/taskColumns.js).
   hiddenTaskColumns: '',
+  // Tabloların sütun sırası, tablo başına kararlı kimliklerle: `liste=task,proje;ekip=…`.
+  // Taşımanın nereden yapılacağı ayrıdır: ikisi | baslik | menu (bkz. components/columnOrder.js).
+  columnOrders: '',
+  columnOrdering: 'ikisi',
+  // Seçili görevlerin işlem çubuğu: baslik | suzgec | alt (bkz. features/tasks/bulkPlacement.js).
+  bulkActions: 'baslik',
   calLarge: false,
   // Kısa ve amaçlı geçişler. İşletim sisteminin "hareketi azalt" tercihi her
   // zaman önceliklidir.
@@ -63,6 +79,14 @@ export const TWEAK_DEFAULTS = {
   assistantDetail: 'balanced',
   // Bilgin'in yeri: sayfa | yan. Dar ekranda her zaman sayfadır (bkz. components/shell/assistantPlace.js).
   assistantPlace: 'sayfa',
+  // Bilgin'in görünümü (bkz. features/ai/assistant/assistantAppearance.js): tam sayfa düzeni, soru ve yanıtın ayrımı,
+  // konuşma içinde gezinme ve yanıt hazırlanırken gösterilen.
+  assistantLayout: 'masa',
+  assistantMessages: 'zemin',
+  assistantNavigation: 'serit',
+  assistantWaiting: 'iz',
+  // Kullanıcının fotoğrafı Bilgin'deki sorularının solunda görünür.
+  assistantPhoto: true,
 };
 
 /**

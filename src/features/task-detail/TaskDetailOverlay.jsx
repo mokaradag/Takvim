@@ -12,6 +12,7 @@ import {
 } from '../../state/hooks';
 import { projectWriteFailure, resolveTaskMutationAccess, taskCreationScopeInProject } from '../../state/projectWritePolicy.js';
 import { resolveTaskEditorAccess, taskEditorPatch } from '../../state/taskEditorCommit.js';
+import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { ReadOnlyTaskDrawer } from './ReadOnlyTaskDrawer';
 import { TaskComposer } from './TaskComposer';
 import { TaskDrawer } from './TaskDrawer';
@@ -20,14 +21,20 @@ import { normalizeTaskAssigneePatch } from './taskAssigneePatch.js';
 
 function TaskEditor({
   task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-  planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
+  planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef, newTask, composerLayout, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
 }) {
   const { openTask, closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
   // Pencerenin içinden başka göreve geçildiğinde kapanış odağı ilk açan öğede kalır.
   const [restoreFocusRef] = useState(() => {
     const active = typeof document === 'undefined' ? null : document.activeElement;
     if (!active?.closest?.('.task-window')) openerRef.current = commandOpener?.current || active;
-    return openerRef;
+    return {
+      get current() {
+        const opener = openerRef.current;
+        if (opener?.isConnected && !opener.closest?.('[hidden], [inert]') && opener !== document.body) return opener;
+        return document.querySelector('.app.is-focus-view .hero-title') ?? opener;
+      }
+    };
   });
   const [displayTask, setDisplayTask] = useState(task);
   const [saving, setSaving] = useState(false);
@@ -253,7 +260,7 @@ function TaskEditor({
       const result = await pending;
       if (!result?.ok) setSaveError(result?.error?.message || 'Görev silinemedi.');
     } catch {
-      setSaveError('Görevin silinme sonucu alınamadı. Listeyi yenileyin.');
+      setSaveError('Görevin silinme sonucu alınamadı. Sayfayı yenileyin.');
     } finally {
       saveRef.current = null;
       if (mountedRef.current) setSaving(false);
@@ -291,7 +298,7 @@ function TaskEditor({
         successorCount={successorCount}
         generateSeries={generateSeries}
         onClose={close(cancelTaskDraft)}
-        newTask={newTask}
+        layout={composerLayout}
         creator={{ ...currentUser, createdAt: creationDraft?.createdAt }}
         selfOnly={creationScope === 'ASSIGNEE_CREATE'}
         canManageAssignees={canManageDraft}
@@ -329,7 +336,7 @@ function TaskEditor({
       if (!result?.ok) stepFocusRef.current = null;
     }
   };
-  if (!resolveTaskMutationAccess(writeState, task.id, {}).ok) return <ReadOnlyTaskDrawer task={task} onClose={closeTask} restoreFocusRef={restoreFocusRef} {...windowProps} />;
+  if (!resolveTaskMutationAccess(writeState, task.id, {}).ok) return <ReadOnlyTaskDrawer task={task} calendar={resolveTaskCalendar(task, projects, calendars)} onClose={closeTask} restoreFocusRef={restoreFocusRef} {...windowProps} />;
   const draftAccess = resolveTaskEditorAccess(writeState, task.id, pendingRef.current.get(task.id)?.patch);
   return (
     <TaskDrawer
@@ -372,12 +379,13 @@ function TaskEditor({
  * @param {boolean} [props.planDetailsOpen] plan alanları varsayılan olarak açık mı (kalıcı tercih)
  * @param {(open: boolean) => void} [props.onPlanDetailsChange] varsayılanı kaydeder
  * @param {object} [props.newTask] bkz. useNewTask.jsx
+ * @param {string} [props.composerLayout] genis | bolumlu | akilli (bkz. composerLayout.js)
  * @param {string} [props.windowPreference] yan | orta | bolunmus (bkz. taskWindowLayout.js)
  * @param {{plan: boolean, wide: boolean}} [props.windowPlace] bölünmüş biçime yer var mı
  * @param {object} [props.sequence] açık listedeki görev sırası (bkz. taskSequence.js)
  */
 export function TaskDetailOverlay({
-  planDetailsOpen = true, onPlanDetailsChange = null, newTask = null, windowPreference = 'yan', windowPlace, sequence = null, commandOpener = null
+  planDetailsOpen = true, onPlanDetailsChange = null, newTask = null, composerLayout, windowPreference = 'yan', windowPlace, sequence = null, commandOpener = null
 }) {
   const openerRef = useRef(null);
   const stepFocusRef = useRef(null);
@@ -408,6 +416,6 @@ export function TaskDetailOverlay({
   return <TaskEditor key={task.id} {...{
     task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
     planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef,
-    newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
+    newTask, composerLayout, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
   }} />;
 }

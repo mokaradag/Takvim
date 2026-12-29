@@ -70,28 +70,36 @@ export function implicitCallbackHeaders(nonce) {
   };
 }
 
+/**
+ * Açılış ekranının (styles/stage.css) zemini, ölçüleri ve ilerleme çubuğu. Sayfa
+ * uygulamanın stil dosyasını yüklemez; değerler, Keycloak'tan uygulamaya
+ * geçerken ekran değişmiş gibi görünmesin diye orayla aynı tutulur.
+ */
 const STYLES = `
   :root { color-scheme: dark; }
   body {
     margin: 0;
     min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #12151c;
-    color: #e6e9f0;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: grid;
+    grid-template-rows: auto minmax(min-content, 1fr);
+    background: rgb(13 31 76);
+    color: #fff;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   }
-  .kutu {
-    max-width: 32rem;
-    padding: 2rem;
-    text-align: center;
-  }
-  h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 0.75rem; }
-  p { margin: 0.5rem 0; line-height: 1.5; }
-  .ipucu { color: #9aa3b5; font-size: 0.875rem; }
-  .hata-basligi { color: #ff9d8a; font-weight: 600; }
-  a { color: #7db2ff; }
+  header, main { padding-inline: clamp(24px, 7vw, 112px); }
+  header { display: flex; align-items: center; gap: 10px; min-height: 84px; font-size: 15px; font-weight: 650; }
+  header span { padding-left: 11px; border-left: 1px solid rgb(255 255 255 / 28%); }
+  main { display: grid; align-content: safe center; padding-block: 24px; }
+  main > div { max-width: 400px; }
+  h1 { margin: 0; font-size: clamp(26px, 3vw, 36px); font-weight: 650; line-height: 1.2; letter-spacing: -.015em; text-wrap: balance; }
+  p { margin: 18px 0 0; color: rgb(198 209 234); font-size: 16px; line-height: 1.6; }
+  a { color: #fff; }
+  .ilerleme { position: relative; width: min(260px, 100%); height: 3px; margin-top: 28px; overflow: hidden; background: rgb(255 255 255 / 16%); }
+  .ilerleme span { position: absolute; inset: 0 auto 0 0; width: 40%; background: rgb(255 112 58); animation: ilerleme 1.35s cubic-bezier(.65, 0, .35, 1) infinite; }
+  @keyframes ilerleme { 0% { transform: translateX(-110%); } 100% { transform: translateX(275%); } }
+  @media (width <= 640px) { main { align-content: start; } }
+  @media (prefers-reduced-motion: reduce) { .ilerleme span { left: 30%; animation: none; } }
+  @media (forced-colors: active) { .ilerleme span { background: Highlight; } }
   [hidden] { display: none; }
 `.trim();
 
@@ -238,15 +246,21 @@ ${STYLES}
 </style>
 </head>
 <body>
-<main class="kutu">
-<h1>MERGEN Rota</h1>
-<p id="rota-yukleniyor">Kurumsal oturumunuz doğrulanıyor, lütfen bekleyin…</p>
-<div id="rota-hata" hidden>
-<p class="hata-basligi">Kurumsal oturum açılamadı.</p>
+<header>
+<svg viewBox="0 0 24 24" width="26" height="26" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="#fff" stroke-width="1.8"/><path d="M12 5.78 14.12 12H9.88Z" fill="#ff7a4d"/><path d="M12 18.22 9.88 12h4.24Z" fill="#fff"/><circle cx="12" cy="12" r="1.15" fill="rgb(13 31 76)"/></svg>
+<span>MERGEN Rota</span>
+</header>
+<main>
+<div id="rota-yukleniyor" role="status">
+<h1>Kurumsal oturum hazırlanıyor</h1>
+<p>Kurumsal oturumunuz doğrulanıyor. Lütfen bekleyin.</p>
+<div class="ilerleme" aria-hidden="true"><span></span></div>
+</div>
+<div id="rota-hata" role="alert" hidden>
+<h1>Kurumsal oturum açılamadı</h1>
 <p id="rota-hata-metni"></p>
 <p><a id="rota-yeniden" href="${escapeHtml(loginPath)}">Yeniden oturum aç</a></p>
 </div>
-<p class="ipucu">Bu sayfa yalnızca oturum açma sırasında görünür.</p>
 </main>
 <script nonce="${safeNonce}">
 ${callbackScript({ sessionEndpoint })}

@@ -158,7 +158,7 @@ export function AssignmentCoordinationDialog({
     // sunulmaz. Pencere sunucunun döndürdüğü kayıtla açık kalır.
     if (result.refreshError) {
       setNotice(`${result.value?.message || 'Karar kaydedildi.'} Ancak görünüm yenilenemedi: `
-        + `${result.refreshError.message || 'bilinmeyen hata'}. Verileri yenileyin.`);
+        + `${result.refreshError.message || 'bilinmeyen hata'}. Sayfayı yenileyin.`);
       return;
     }
     if (!inline) onClose();

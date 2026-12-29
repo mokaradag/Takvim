@@ -57,3 +57,17 @@ export function SourceReference({ sources, text = '', className, children }) {
     </HoverListCard>
   );
 }
+
+/** Yanıtın kaynakları; numara yanıttaki numaranın aynısıdır. */
+export function SourceList({ id, evidence }) {
+  return (
+    <ul id={id} className="rota-assistant-sources" aria-label="Yanıtın kaynakları">
+      {evidence.map((item) => (
+        <li key={item.id}>
+          <strong><span className="sr-only">Kaynak </span><span className="assistant-md-cite">{evidenceOrdinal(item.id)}</span> {item.label}</strong>
+          <SourceFacts source={item} />
+        </li>
+      ))}
+    </ul>
+  );
+}

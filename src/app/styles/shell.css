@@ -625,7 +625,7 @@ body.reduce-motion .sidebar .nav-run.is-running svg { animation: none; }
    Kenar çubuğu gibi yerel bir koyu yüzey "ada"sıdır; içindeki denetimler
    (bildirim, yenileme, dışa aktarma, Bilgin) bu belirteçlerle okunur kalır.
    İçinde açılan açılır pencereler `.chrome-popover` ile tema yüzeyine döner. */
-.topbar {
+:where(.app:not(.is-focus-view)) .topbar {
   --bg-elev: color-mix(in oklab, white 9%, var(--topbar-bg));
   --bg-elev-2: color-mix(in oklab, white 12%, var(--topbar-bg));
   --bg-hover: color-mix(in oklab, white 17%, var(--topbar-bg));
@@ -639,9 +639,12 @@ body.reduce-motion .sidebar .nav-run.is-running svg { animation: none; }
   --text-dim: color-mix(in oklab, white 76%, var(--topbar-bg));
   --accent-ink: #fff;
   --focus-ring: #fff;
-  --topbar-error-ink: color-mix(in oklab, var(--status-overdue) 35%, white);
-  --topbar-motif-w: 116px;
   color-scheme: dark;
+}
+
+.topbar {
+  --topbar-motif-w: 116px;
+
   min-height: var(--topbar-h);
   padding: 6px 20px 6px calc(var(--topbar-motif-w) + 12px);
   display: flex;
@@ -681,6 +684,32 @@ body.reduce-motion .sidebar .nav-run.is-running svg { animation: none; }
   text-overflow: ellipsis;
 }
 .topbar h1.hero-title { letter-spacing: -0.01em; }
+
+.topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.topbar .page-help {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.topbar .page-help:is(:hover, [aria-expanded="true"]) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
 
 .topbar .sub {
   font-size: 12px;
@@ -834,13 +863,13 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   border-color: var(--control-border-hover);
 }
 
-/* Üst çubuk araçları (Bilgin, bildirimler, yenileme, dışa aktarma) tek ve
+/* Üst çubuk araçları (yeni görev, bildirimler, dışa aktarma) tek ve
    sakin bir simge dilini paylaşır: dinlenmede çerçeve, zemin ve gölge yoktur;
    üzerine gelince yarı saydam beyaz yüzey, basılı/açıkken biraz daha belirgin
    yüzey, klavye odağında beyaz halka. Görsel simge 18px / 1.6px çizgidir;
    dokunma hedefi 36px'tir. Metin etiketleri yalnız ekran okuyucuya kalır;
    tam açıklama araç ipucundadır. */
-.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control) {
+.topbar :is(.topbar-tool, .schedule-request-toggle) {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -866,7 +895,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   transition: background-color .12s ease, color .12s ease;
 }
 
-.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):hover:not(:disabled) {
+.topbar :is(.topbar-tool, .schedule-request-toggle):hover:not(:disabled) {
   background: rgb(255 255 255 / 0.12);
   color: #fff;
   border-color: transparent;
@@ -874,19 +903,19 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   transform: none;
 }
 
-.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):active:not(:disabled),
+.topbar :is(.topbar-tool, .schedule-request-toggle):active:not(:disabled),
 .topbar :is(.schedule-request-toggle, .topbar-tool)[aria-expanded="true"],
 .topbar .export-menu[open] > .topbar-tool {
   background: rgb(255 255 255 / 0.18);
   color: #fff;
 }
 
-.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):focus-visible {
+.topbar :is(.topbar-tool, .schedule-request-toggle):focus-visible {
   outline: 2px solid #fff;
   outline-offset: 1px;
 }
 
-.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control) svg {
+.topbar :is(.topbar-tool, .schedule-request-toggle) svg {
   flex: 0 0 auto;
   width: 18px;
   height: 18px;
@@ -938,59 +967,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   white-space: normal;
 }
 
-/* Yenileme denetimi: veri güncelken yalnız simgedir. Veri eskidiğinde, istek
-   sürerken ya da hata olduğunda etiket görünür. Canlandırmaya bağlı değildir. */
-.topbar .data-refresh {
-  position: relative;
-  display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.topbar .data-refresh-control .data-refresh-label {
-  position: static;
-  width: auto;
-  height: auto;
-  max-width: 11.5rem;
-  overflow: hidden;
-  clip-path: none;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  color: rgb(255 255 255 / 0.86);
-}
-
-.topbar .data-refresh-control.is-quiet .data-refresh-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-}
-
-/* Orta genişliklerde (büyük yazı ve açık kenar çubuğuyla da) eylem satırı
-   ikinci kez kırılmasın diye "Son güncelleme" öneki yalnız görsel olarak
-   gizlenir; saat görünür kalır, erişilebilir ad tam metni taşır (WCAG 2.5.3). */
-@media (max-width: 1179.98px) {
-  .topbar .data-refresh-label-prefix {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
-/* Durum bölgesi her zaman erişilebilir duyurudur; görsel balon yalnız dar
-   görünümde, kullanıcının başlattığı yenilemede belirir. */
-.data-refresh-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .topbar .schedule-request-badge {
   top: 3px;
   right: 2px;
@@ -1001,13 +977,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   bottom: 7px;
   right: 7px;
   background: #fff;
-}
-
-.topbar .data-refresh-control.is-error { color: var(--topbar-error-ink); }
-
-.topbar .data-refresh-control:disabled {
-  cursor: wait;
-  opacity: 1;
 }
 
 .topbar .icon-btn { color: var(--text-muted); }
@@ -1036,59 +1005,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   max-width: 172px;
   object-fit: contain;
 }
-
-.data-refresh-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 5px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-pill);
-  background: var(--bg-elev);
-  color: var(--text-muted);
-  font-size: 11px;
-  max-width: 100%;
-  min-width: 0;
-  white-space: nowrap;
-}
-.data-refresh-control svg { flex: 0 0 auto; }
-
-.data-refresh-control span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.data-refresh-control:hover:not(:disabled) {
-  border-color: var(--control-border-hover);
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.data-refresh-control:disabled {
-  cursor: wait;
-  opacity: .72;
-}
-
-.data-refresh-control.is-error {
-  /* Lacivert şerit üzerinde okunabilir kalması için durum rengi beyaza doğru açılır. */
-  border-color: color-mix(in oklab, var(--status-overdue) 60%, white);
-  color: color-mix(in oklab, var(--status-overdue) 35%, white);
-}
-
-.data-refresh-control .is-spinning {
-  transform-box: view-box;
-  transform-origin: center;
-  animation: data-refresh-spin .8s linear infinite;
-  will-change: transform;
-}
-
-@keyframes data-refresh-spin { to { transform: rotate(360deg); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .data-refresh-control .is-spinning { animation: none; }
-}
-.reduce-motion .data-refresh-control .is-spinning { animation: none; }
 
 /* ── Plan görünümleri ─────────────────────────────────────────
    Üst çubuğun hemen altında, içerikle aynı sol hizada durur. Etkin görünüm
@@ -1210,50 +1126,15 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 
 @media (max-width: 760px) {
-  .topbar .data-refresh-control .data-refresh-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
-  /* Durum balonu yalnız burada görünür; üst çubuk da yalnız o sırada açılır
-     panel katmanına çıkar (geniş görünümde Rota AI panelini örtmez). */
-  .topbar:has(.data-refresh-status.is-visible) { z-index: var(--z-popover); }
-  .topbar .data-refresh { position: static; }
-
-  .data-refresh-status.is-visible {
-    top: calc(100% + 8px);
-    right: 8px;
-    width: max-content;
-    max-width: min(18rem, calc(100% - 16px));
-    pointer-events: none;
-    height: auto;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    padding: 6px 10px;
-    overflow: visible;
-    clip-path: none;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-md);
-    background: var(--bg-elev);
-    box-shadow: var(--shadow-lg);
-    color: var(--text);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.3;
-  }
-
-  .data-refresh-status.is-visible.is-error {
-    border-color: color-mix(in oklab, var(--status-overdue) 55%, var(--border));
-    color: var(--topbar-error-ink);
-  }
   .topbar-copy { flex-basis: 6rem; }
+  .screen-exit :is(span, kbd) { display: none; }
   :is(.sidebar-is-expanded .sidebar, .sidebar-is-unpinned .sidebar:is(:hover, [data-keyboard-open="true"])) .sidebar-company-logo { display: block; }
 }
 
 /* Kalıcılaştırma bildirimi: sağ alt köşenin tek sahibi. */
 .persistence-status {
+  overflow-y: auto;
+  max-height: calc(var(--app-viewport-h, 100vh) - 36px);
   position: fixed;
   right: 18px;
   bottom: 18px;
@@ -1264,6 +1145,16 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   border-radius: var(--r-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
+}
+
+.app[data-assistant] ~ .persistence-status:not(.is-error) {
+  pointer-events: none;
+}
+
+.app[data-assistant] ~ .persistence-status {
+  bottom: auto;
+  top: calc(var(--topbar-actual-h, var(--topbar-h)) + 56px);
+  max-height: min(40%, 240px);
 }
 
 .persistence-status.is-error {
@@ -1307,12 +1198,16 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   letter-spacing: 0.04em;
 }
 
+/* Dar görünümde bildirim rayın sağında durur; açılan menü bildirimin üstüne gelir,
+   böylece hesap düğmesi her durumda kullanılabilir. */
 @media (max-width: 760px) {
   .persistence-status {
     right: 10px;
     bottom: 10px;
+    width: min(400px, calc(var(--app-viewport-w, 100vw) - var(--rail-w) - 20px));
   }
 }
+body:has(.sidebar-is-mobile .sidebar[data-keyboard-open="true"]) .persistence-status { z-index: calc(var(--z-chrome) - 1); }
 
 .export-menu-error {
   /* Kısa menüde uyarı eylemleri örtmemeli; içerikle birlikte kayar. */
@@ -1340,7 +1235,74 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 @media (prefers-reduced-motion: reduce) { .sidebar * { transition: none !important; } }
 
-/* Yüklenmemiş eski görev bildirimi: sayfanın üstünde sessiz tek satır. */
+/* ── Tam ekran ─────────────────────────────────────────────── */
+.screen-exit {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.screen-exit:hover { background: var(--bg-hover); }
+
+.screen-exit kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font: 600 11px var(--font-mono);
+}
+
+.screen-exit + :is(.topbar-actions, .stage-company-logo) { margin-left: 0; }
+
+/* Odak görünümü: yalnızca sayfa kalır. Gizlenen denetimler bağlı kalır; çıkınca seçimler ve durum aynen durur. */
+.app.is-focus-view[data-view] { grid-template-columns: minmax(0, 1fr); }
+/* Görünmez ama yerinde kalır: çıkınca amblem ve pusula açılış hareketini yinelemez. */
+.app.is-focus-view > .sidebar { position: absolute; }
+
+:is(.app.is-focus-view > .sidebar, .is-focus-view > .main > .topbar .topbar-emblem-clip) { visibility: hidden; }
+
+.is-focus-view > .main > .topbar {
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 3px 12px 3px 16px;
+  border-color: var(--border);
+  background: var(--bg-elev);
+}
+
+.is-focus-view > .main > .topbar .topbar-actions { display: none; }
+
+.is-focus-view > .main > .topbar .topbar-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.is-focus-view > .main > .topbar .brand-mark + * {
+  padding: 0;
+  border: 0;
+}
+
+.is-focus-view > .main > .topbar .brand-mark-needle { animation: none; }
+
+.is-focus-view > .main > .topbar .topbar-title { flex: none; }
+.is-focus-view > .main > .topbar h1 {
+  font-size: 14px;
+}
+
+.screen-notice,
 .old-tasks-notice {
   display: flex;
   flex-wrap: wrap;
@@ -1351,9 +1313,9 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   font-size: 12px;
 }
 
-.sidebar-is-mobile .old-tasks-notice { padding-inline: 10px; }
+.sidebar-is-mobile :is(.screen-notice, .old-tasks-notice) { padding-inline: 10px; }
 
-.old-tasks-notice button {
+:is(.screen-notice, .old-tasks-notice) button {
   min-height: 24px;
   padding: 0;
   border: 0;

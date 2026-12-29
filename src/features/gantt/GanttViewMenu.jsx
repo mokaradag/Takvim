@@ -6,7 +6,6 @@ import { Icons } from '../../components/icons';
 import { Switch } from '../../components/Switch.jsx';
 import { fmt, fmtISO } from '../../scheduling/dates';
 import { MAX_GANTT_RANGE_DAYS, boundGanttRange } from '../../scheduling/metrics';
-import { GANTT_COLUMNS } from './ganttTable.js';
 
 const LAYERS = [
   ['critical', 'Kritik yol', Icons.Critical, 'amber'],
@@ -73,7 +72,7 @@ const Legend = ({ mark, children }) => <li><span className={`gantt-sample is-${m
 /** Çizelgenin görünüm seçimleri tek yerde; araç çubuğunda yalnızca sık kullanılanlar kalır. */
 export function GanttViewMenu({
   anchor, onClose, groupings, grouping, onGrouping, levels, level, onLevel,
-  show, onShow, columns, customized, onColumn, onResetColumns, range, custom, onRange, compact
+  show, onShow, options, columns, customized, onColumn, onResetColumns, range, custom, onRange, compact
 }) {
   const [section, setSection] = useState(null);
   const disclosure = (id) => ({ open: section === id, onToggle: () => setSection(section === id ? null : id) });
@@ -102,7 +101,7 @@ export function GanttViewMenu({
         {!compact && (
           <Disclosure {...disclosure('sutunlar')} icon={Icons.Columns} tone="violet" title="Sütunlar" note={columns.length ? `${columns.length} açık` : 'Yalnız görev adı'}>
             <div className="gantt-menu-columns">
-              {GANTT_COLUMNS.map((column) => (
+              {options.map((column) => (
                 <label key={column.key}><input type="checkbox" checked={columns.includes(column.key)} onChange={() => onColumn(column.key)} />{column.title || column.label}</label>
               ))}
             </div>

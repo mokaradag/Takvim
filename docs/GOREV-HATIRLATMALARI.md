@@ -7,7 +7,7 @@ Hatırlatmalar Gerçek Sistem verisi üzerinden çalışır. Demo kipinde gönde
 | İşlem | Kapsam | İleti |
 | --- | --- | --- |
 | Görev satırındaki veya görev panelindeki zarf | Açıkça seçilen bir görev | Kayıtlı tek görev şablonu |
-| Görevler → Seçim → Hatırlatma Gönder | En fazla 25 açıkça seçilmiş görev | Her alıcıya sorumlu olduğu seçili görevler |
+| Plan → Liste → görevleri seçin → Hatırlat | En fazla 25 açıkça seçilmiş görev | Her alıcıya sorumlu olduğu seçili görevler |
 | Otomatik zamanlayıcı | Kayıtlı yaklaşan ve geciken görev ilkeleri | Her alıcıya uygun görevleri bir arada |
 | Yönetici tarafından başlatılan gönderim | Kayıtlı ilkeler ve otomatik turla aynı seçim | Her alıcıya uygun görevleri bir arada |
 
@@ -80,6 +80,8 @@ Gerekirse kurumsal sertifika kökünü `NODE_EXTRA_CA_CERTS` ile tanıtın. SMTP
 Outlook davetleri ve görev atama bildirimleri aynı SMTP taşımasını paylaşan ayrı hizmetlerdir. Outlook ve açıkça istenmiş atama bildirimi işlerini Node hizmetiyle başlayan kendi çalışanları işler. Bunların takibi Sistem Yönetimi → **Kuyruklar ve İşler** sekmesindedir. [Outlook takvimi](OUTLOOK-TAKVIM.md) ve [talepler ve bildirimler](TALEPLER-VE-BILDIRIMLER.md).
 
 ## Dağıtım ve Windows kabulü
+
+“Toplu hatırlatma bu kurulumda henüz açık değil” iletisini alan kullanıcı sistem yöneticisine başvurmalıdır. Yönetici, alıcı bazlı hatırlatmalar için 0021 yükseltmesinin uygulandığını aşağıdaki sırayla doğrular.
 
 1. Etkin zamanlayıcıyı ve eski Node örneklerini durdurun. Veritabanının yedeğini alın. Yeni kurulumda `MR_Create_Durable_Persistence.sql` çalıştırın. Mevcut kurulumda 0020’den sonra `MR_Upgrade_0021_Recipient_Reminders.sql` betiğini uygulayın. Betik tekrar çalıştırılabilir. Yaklaşan görev ayarları, tek görev şablonları ve denetim kayıtları korunur. Şema yükseltilmeden tek görev gönderimi ve önceki otomatik akış çalışmaya devam eder.
 2. Kurumsal SQL Server’a Windows tümleşik kimliğiyle erişen hizmet hesabı ve ODBC Driver 18’i doğrulayın. Hizmet hesabının Rota tabloları üzerindeki mevcut yetkileri ve yeni `MR_ReminderMessages` tablosu için normal okuma ve yazma yetkisi olmalıdır. Veritabanı uyumluluk düzeyi `OPENJSON` için en az 130 olmalıdır. `npm ci`, `npm run build` ve `npm run start:prod` ile hizmeti başlatın. Ortamı ve kurulum önekini [kalıcı kurulum belgesine](KALICI-VERI-SAKLAMA.md) göre doğrulayın.

@@ -134,6 +134,29 @@ test("bütün satırların ortak ölçütü bir kez söylenir", async (t) => {
   }
 });
 
+test("kısmi haftalar ortak ölçütü her satıra yaydırmaz; satırda yalnızca kendi farkı kalır", () => {
+  const filters = { projectId: PROJECTS.FULL, project: 'Radar', dateField: 'actualFinish', dateFrom: '2026-10-01', dateTo: '2026-10-20' };
+  const week = (index, name, value, partial, own = filters) => ({
+    evidenceId: 'R1',
+    fact: { tool: 'rota_task_analytics', field: `data.groups.${index}.done`, value, subject: name, semantic: {
+      metric: 'tasks.done', groupBy: 'date_week', group: { key: name, label: name, partial }, filters: own,
+      row: { index, collectionSize: 3, name }, provenance: { tool: 'rota_task_analytics' }, complete: true
+    } }
+  });
+  const weeks = [week(0, '1–4 Eki', 0, true), week(1, '5–11 Eki', 3, false), week(2, '12–18 Eki', 5, false)];
+  for (const [layout, first, second] of [['table', '| 1–4 Eki (ölçüt: Kapsam: kısmi dönem) |', '| 5–11 Eki |'], ['list', '**1–4 Eki (ölçüt: Kapsam: kısmi dönem)**', '**5–11 Eki**']]) {
+    const text = renderVerifiedNarrative(weeks, { layout });
+    assert.match(text, /^_Ölçüt: Proje: Radar; Gerçekleşen bitiş: 1 Ekim 2026 – 20 Ekim 2026_\n\n/, text);
+    assert.equal(text.split('Proje: Radar').length, 2, text);
+    assert.ok(text.includes(first) && text.includes(second), text);
+  }
+  assert.ok(renderVerifiedNarrative(weeks, { layout: 'table', locale: 'en' }).includes('(criteria: Coverage: partial period) |'));
+  // Ortak ölçüt yoksa başa bir şey yazılmaz; her satır kendi ölçütünü taşır.
+  const apart = renderVerifiedNarrative([week(0, 'Bir', 1, false, { project: 'Radar' }), week(1, 'İki', 2, false, { project: 'Sonar' })], { layout: 'table' });
+  assert.match(apart, /^\| /);
+  assert.ok(apart.includes('| Bir (ölçüt: Proje: Radar) |') && apart.includes('| İki (ölçüt: Proje: Sonar) |'), apart);
+});
+
 test("boş liste yalnızca tamlık değil eşleşme bulunmadığını söyler", async (t) => {
   const stack = stackFor(t);
   const { ledger } = await callRotaTool(stack, AYSE, 'rota_schedule_requests', { tab: 'pending' });

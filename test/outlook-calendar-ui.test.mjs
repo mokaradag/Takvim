@@ -258,7 +258,7 @@ test('toplu eylem sonucu özetler ve yerelde atlanan görevlerin seçimini korur
     });
     const view = mountComponent(OutlookBulkAction, { tasks, action, onCompleted: (value) => { completed = value; } });
     try {
-      await buttonWithLabel(view.output, "Seçilenleri Outlook'a Ekle").props.onClick();
+      await buttonWithLabel(view.output, 'Outlook’a ekle').props.onClick();
       view.render();
 
       const text = JSON.stringify(view.output);
@@ -280,7 +280,7 @@ test('toplu ok yanıtı görev sonuçları olmadan seçimi temizlemez', async ()
       action: async () => ({ ok: true, summary: { failed: 0, total: 1 } })
     });
     try {
-      await buttonWithLabel(view.output, "Seçilenleri Outlook'a Ekle").props.onClick();
+      await buttonWithLabel(view.output, 'Outlook’a ekle').props.onClick();
       assert.equal(cleared, false, 'tek tek başarı kanıtı yoksa seçim korunmalıdır');
     } finally { view.unmount(); }
   });
@@ -292,7 +292,7 @@ test('toplu eylem sunucu sınırını aşan seçimde kapalıdır', async () => {
     const tasks = [1, 2, 3].map((index) => ({ id: `task-${index}`, task: `Görev ${index}`, targetFinish: '2026-09-15' }));
     const view = mountComponent(OutlookBulkAction, { tasks, action: async () => ({ ok: true }) });
     try {
-      const button = buttonWithLabel(view.output, "Seçilenleri Outlook'a Ekle");
+      const button = buttonWithLabel(view.output, 'Outlook’a ekle');
       assert.equal(button.props.disabled, true);
       assert.match(button.props.title, /en çok 2 görev/);
     } finally { view.unmount(); }
@@ -304,7 +304,7 @@ test('termini olmayan görevlerden oluşan seçimde toplu eylem kapalıdır', as
   await withActualDataMode(async () => {
     const view = mountComponent(OutlookBulkAction, { tasks: [{ id: 'x', task: 'Terminsiz' }], action: async () => ({ ok: true }) });
     try {
-      assert.match(buttonWithLabel(view.output, "Seçilenleri Outlook'a Ekle").props.title, /termini yok/);
+      assert.match(buttonWithLabel(view.output, 'Outlook’a ekle').props.title, /termini yok/);
     } finally { view.unmount(); }
   });
 });
@@ -491,7 +491,7 @@ test('toplu kısmi hata yeniden denenecek seçimi korur', async () => {
       action: async () => ({ ok: true, summary: { failed: 1, total: 1 }, results: [{ taskId: TASK.id, status: 'FAILED' }] })
     });
     try {
-      await buttonWithLabel(view.output, "Seçilenleri Outlook'a Ekle").props.onClick();
+      await buttonWithLabel(view.output, 'Outlook’a ekle').props.onClick();
       assert.equal(cleared, false);
       view.render();
       assert.match(JSON.stringify(view.output), /1 görev eklenemedi/);

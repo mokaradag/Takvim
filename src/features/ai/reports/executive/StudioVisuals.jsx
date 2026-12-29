@@ -5,6 +5,7 @@ import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
+import { PopoversSuspended } from '../../../../hooks/useModalFocusTrap.js';
 import { appZoom } from '../../../../lib/zoom.js';
 import { claimFlagLayout, claimFlagsByBlock, claimPhraseRange } from './studioTextSearch.js';
 import { formatApprovalTime } from './studioModel.js';
@@ -291,11 +292,12 @@ export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEviden
  * üzerine gelinince açık kalır (etkileşimli), Esc ile kapanır ve kapatılan ifade için yeni etkileşime kadar açılmaz.
  * Klavye ile aynı bilgi ve kararlar bölüm başındaki işaret listesinden de verilebilir.
  */
-export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readOnly, saved, onKeep, onEvidence = null, controlRef = null, idPrefix = 'ers-issue-card' }) {
+export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.length, readOnly, saved, onKeep, onEvidence = null, controlRef = null, idPrefix = 'ers-issue-card' }) {
   const reducedMotion = useReducedMotion();
   const [state, setState] = useState(null);
   const [placement, setPlacement] = useState(null);
   const cardRef = useRef(null);
+  const suspended = React.useContext(PopoversSuspended);
   const pendingShow = useRef(null);
   const hideTimer = useRef(0);
   const dismissed = useRef(null);
@@ -318,11 +320,19 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     cancelShow();
     const open = () => {
       pendingShow.current = null;
+      if (via !== 'liste' && document.activeElement?.closest('.ers-issue-card')) return;
+      if (ownerRef) {
+        if (ownerRef.current !== setState) ownerRef.current?.(null);
+        ownerRef.current = setState;
+      }
       setState({ id, via, trigger, anchor });
     };
     if (delay <= 0) open();
     else pendingShow.current = { id, via, anchor, timer: setTimeout(open, delay) };
-  }, [cancelShow]);
+  }, [cancelShow, ownerRef]);
+  useEffect(() => () => {
+    if (ownerRef?.current === setState) ownerRef.current = null;
+  }, [ownerRef]);
   const hide = useCallback((delay = 0) => {
     cancelShow();
     clearTimeout(hideTimer.current);
@@ -357,6 +367,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
 
   useEffect(() => {
     const scope = scopeRef.current;
+    if (suspended) { hide(); return undefined; }
     if (!scope) return undefined;
     const targetOf = (node) => {
       const element = node?.nodeType === 3 ? node.parentElement : node;
@@ -395,7 +406,9 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       if (stateRef.current?.via === 'secim' && !cardRef.current?.contains(document.activeElement)) setState(null);
     };
     const key = (event) => {
-      if (event.key !== 'Escape' || (!stateRef.current && !pendingShow.current)) return;
+      if (event.target?.closest?.('.page-help-card')) return;
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented || (!stateRef.current && !pendingShow.current)) return;
+      event.preventDefault();
       dismiss();
     };
     const touch = (event) => {
@@ -416,7 +429,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       document.removeEventListener('keydown', key);
       document.removeEventListener('pointerdown', touch);
     };
-  }, [scopeRef, show, hide, cancelShow, dismiss]);
+  }, [scopeRef, show, hide, cancelShow, dismiss, suspended]);
 
   useEffect(() => () => { cancelShow(); clearTimeout(hideTimer.current); }, [cancelShow]);
 
@@ -617,7 +630,7 @@ export function ProtectedFrame({ title, reason = 'Sunucunun yetkili kayıtlardan
 export function KpiCards({ cards = [] }) {
   if (!cards.length) return null;
   return <ProtectedFrame title="Gösterge kartları">
-    <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`}>
+    <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`} data-ers-kart-sayisi={cards.length}>
       {cards.map((card) => <div key={card.name} className={`ers-kpi${card.dikkat ? ' is-attention' : ''}`}>
         <span className="ers-kpi-value">{card.degerMetni}</span>
         <span className="ers-kpi-label">{card.etiket}</span>

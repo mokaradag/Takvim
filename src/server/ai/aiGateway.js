@@ -24,6 +24,7 @@ import {
 } from './aiCredentialService.js';
 import {
   AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS,
+  createDocumentWatch,
   AI_VALIDATION_TIMEOUT_MS,
   abortableDelay,
   createAiDeadline,
@@ -450,12 +451,17 @@ export function createAiGateway({
    * sözleşmesi gerektiren çağıranlarda (ör. yönetici raporu yazarı) bağlantı
    * yinelemesini kapatır. `onProviderAttempt` son süre denetiminden sonra,
    * her sağlayıcı denemesinden hemen önce eşzamanlı çalışır.
+   *
+   * Rapor yazarının yanıtı sağlayıcıdan akışla alınır ve bütün olarak döner: toplam süre (profilin `timeoutMs` değeri)
+   * ile ilerlemesiz bekleme (`AI_DOCUMENT_STALL_MS`) ayrı sınırlardır. `maxTimeoutMs`, daha kısa iş için profilin
+   * toplam süresini daraltır.
    */
   async function completeChat({
     profile, messages, maxOutputTokens = null, sampling = null, signal = null, requireText = false, callerInput = true,
-    beforeDispatch = null, onProviderAttempt = null, allowRetry = true
+    beforeDispatch = null, onProviderAttempt = null, allowRetry = true, maxTimeoutMs = Infinity
   }) {
     const startedAt = now();
+    const document = profile === AI_REPORT_PROFILES.WRITER;
     const context = { profile, model: null, source: null, queueWaitMs: null, attempts: 0 };
     let lease = null;
     let deadline = null;
@@ -476,7 +482,7 @@ export function createAiGateway({
         timeoutMs: config.queueTimeoutMs
       });
       context.queueWaitMs = lease.queueWaitMs;
-      deadline = createAiDeadline({ timeoutMs: route.timeoutMs ?? config.requestTimeoutMs, parentSignal: signal, now });
+      deadline = createAiDeadline({ timeoutMs: Math.min(route.timeoutMs ?? config.requestTimeoutMs, maxTimeoutMs), parentSignal: signal, now });
       const credential = await raceWithAbort(
         () => resolveCredential({ sicil, config, signal: deadline.signal }),
         deadline.signal
@@ -493,23 +499,27 @@ export function createAiGateway({
         healthFailure: healthFailureFor(credential.source),
         invoke: async (attemptSignal) => {
           const attemptStartedAt = now();
+          const watch = document ? createDocumentWatch(attemptSignal) : null;
           let completion;
           try {
-            completion = await getProvider().chatCompletion({
+            completion = await raceWithAbort(() => getProvider().chatCompletion({
               baseUrl: config.baseUrl,
               apiKey: credential.apiKey,
               model: route.model,
               messages: safeMessages,
               maxOutputTokens: outputLimit,
-              ...(profile === AI_REPORT_PROFILES.WRITER ? { strictDocument: true } : {}),
+              ...(document ? { strictDocument: true, onProgress: watch.touch } : {}),
               ...(sampling != null ? { sampling } : {}),
-              signal: attemptSignal
-            });
+              signal: watch?.signal ?? attemptSignal
+            }), watch?.signal ?? attemptSignal);
           } catch (error) {
+            if (watch?.failure()) throw watch.failure();
             // Yalnızca sağlayıcının HTTP reddi sabit istek reddidir; yerel örnekleme doğrulaması (SAMPLING_INVALID) korunur.
             if (!callerInput && isAiError(error) && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID
               && Number.isInteger(error.details?.providerStatus)) throw fixedRequestRejected(error);
             throw error;
+          } finally {
+            watch?.dispose();
           }
           assertCompletion(completion);
           if (requireText && !String(completion.text ?? '').trim()) {

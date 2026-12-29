@@ -59,6 +59,12 @@ pencerededir; başka bir pencereye geçilmez. Kayıt `saveTaskDraft` yolundan ge
   `taskPlanSections.jsx` bileşenleridir; yetkisi olmayana sunulmayan alan burada da sunulmaz. Geniş ekranda sık alanlar
   solda, plan sağdadır; 1060 pikselin altında alt alta dizilir. Sade görünüm planın taşıdığı değerleri tek satırda
   özetler; gizlenen alanın değeri değiştirilmez ve kaydedilir. Bekleyen atama talebi Sade görünümde de okunur.
+- Ayrıntılı görünümün düzeni Ayarlar · Görev ve takvim'den seçilir (`composerLayout`): **Geniş pencere** (varsayılan; özellikler
+  solda, not ve plan sağda), **İki bölüm**, **Açılır bölümler**. Üçünde de alanlar, doğrulama ve kayıt aynıdır; dar ekranda hepsi
+  tek sütuna iner.
+- **Not** düz metindir. Madde ve numara düğmeleri satır başına yalnız karakter yazar; Enter listeyi sürdürür, boş maddede bitirir.
+- Tarih şeridinde çubuk sürüklenir ya da ok tuşlarıyla taşınır. Sürüklerken Esc eski tarihe döner, pencereyi kapatmaz.
+- Pencerede proje oluşturma yoktur; projeler Projeler sayfasında tanımlanır.
 - Görev oluşup atama talebi gönderilemezse görev ikinci kez oluşturulmaz: kayıtlı görev, seçilen kişiler ve hatayla
   birlikte görev penceresinde açılır.
 - Penceredeki geçiş yalnızca o taslağı etkiler; **Oluştur ve yenisine geç** görünümü korur. Açık görünüm tercihten
@@ -133,7 +139,9 @@ Yönetici, şerit yerine ekibinde dikkat isteyen kişileri görür. Her satır k
 - **Hızlı süzgeçler** (Bana atanan, Devam eden, Geciken, Bu hafta, Yüksek öncelik) sütun süzgeçlerinin kısayoludur;
   ayrı bir süzgeç durumu tutmaz. Sayı, öteki süzgeçler uygulandığında kalacak görev sayısıdır.
 - **Sütunlar** menüsü gizlenecek sütunları seçer (`hiddenTaskColumns`). Görev sütunu gizlenemez; süzgeci etkin olan
-  gizli sütun, neyin süzüldüğü görülebilsin diye görünür kalır.
+  gizli sütun, neyin süzüldüğü görülebilsin diye görünür kalır. Aynı menü sütunların sırasını da değiştirir (*Sütun sırası*).
+- Görev seçilince **toplu işlem** çubuğu başlık satırının yerinde açılır; Ayarlar'dan süzgeç satırına ya da alta alınır
+  (`bulkActions`). İşlemler, yetki ve onaylar üç yerde de aynıdır.
 - Satır içi ve toplu işlemler, sütun süzgeçleri, sıralama, sayfalama ve kurumsal süzgeç aynı tablodadır.
 
 ## Açılış perdesi
@@ -142,7 +150,13 @@ Yönetici, şerit yerine ekibinde dikkat isteyen kişileri görür. Her satır k
 
 Perde (`BootScreen`) karşılama ve günün özetiyle aynı sahneyi kullanır. Arka planda yedigen eş yükselti çizgilerinden
 oluşan bir arazi, üzerinde ilerleyen rota ve sahne sonunda kuzeyi bulan pusula tek bir tuvalde çizilir
-(`bootTerrain.js`). Oturum denetimi ile veri yükleme aynı ekranda sürer; çizim ikisi arasında baştan başlamaz.
+(`bootTerrain.js`).
+
+Açılış tek bir perdedir. Perdenin sahibi oturum denetimi ile veri sınırının üstündedir (`BootCurtain`); ikisi yalnızca başlık
+ve ileti bildirir (`BootScreen`). Aşama değişince ekran sökülüp yeniden kurulmaz, yalnız yazı değişir. Arazi, oturum doğrulanıp
+veri yüklenirken bir kez çizilir: kurumsal oturum açmaya giderken çizilmez, dönüşte baştan başlamaz. Paket inerken görünen
+çerçeve ile kurumsal oturumdan dönüş sayfası aynı zemini ve markayı taşır; ekran boşalmaz. Kapanışta önce perdenin yazısı
+çekilir, sonra altındaki ekran görünür.
 
 Süs yüklemeyi bekletmez: veri hazır olduğu anda uygulama perdenin altında kurulur, perde kısa bir geçişle ayrılır ve
 bu sırada tıklamaları engellemez. Hareketi azalt tercihinde tek durağan kare çizilir; durum ve hata iletileri
@@ -231,9 +245,12 @@ geniş kartlarda etiketler neredeyse iki katı boyutta görünüyordu.
 
 Ayarlar tek yüzeydir: solda altı bölüm (Görünüm, Düzen, Başlangıç, Görev ve takvim, Yapay zekâ, Veri kaynağı), sağda
 yalnızca seçili bölüm. Bölümler ok tuşları, Home ve End ile gezilir; bölüm değiştirmek yarım kalan bir girişi silmez.
-Dar ekranda liste üstte yatay bir şerit olur. **Varsayılanlara dön** önce onay ister. Tercihler tarayıcıda korunur.
+Bölüm listesi yerinde durur, yalnız sağdaki içerik kayar; yeni bölüm başından açılır. Dar ekranda liste üstte yatay bir
+şerit olur. **Varsayılanlara dön** önce onay ister. Tercihler tarayıcıda korunur.
 
-**Düzen** bölümü sekiz yerleşimi küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
+**Ana sayfa odağı** için **Varsayılan**, yönetim kapsamı olan kişide ekibini, diğerlerinde kendi işlerini gösterir.
+
+**Düzen** bölümü yerleşimleri küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
 kayıt davranışı değişmez.
 
 | Yüzey | Varsayılan | Öteki seçenekler |
@@ -246,10 +263,38 @@ kayıt davranışı değişmez.
 | Proje listesi | Çizelge | Cetvel, Odak |
 | Ekip | Yük haritası | Kişi masası, Zengin tablo |
 | Talepler | Gelen kutusu | Karar tablosu |
+| Görev Hareketleri | Akış | Defter |
+| Toplu işlem çubuğu | Başlık satırında | Süzgeç satırında, Altta |
+| Sütun sırası | Başlık ve menü | Yalnız başlık, Yalnız menü |
+| Tam ekran | Tarayıcı tam ekranı | Odak görünümü, İkisi birlikte |
+| Kullanım Rehberi | Konu listesi | Soru listesi, Sayfanın yanında |
+| Yönetici Raporu | Belge | Atölye |
+| Rapor hazırlanırken | Yanda zaman çizgisi | Üstte ince şerit, Sade kapak |
+| Bölüm onayı | Metin ve kanıt yan yana | Belge üzerinde, Tek bölüm |
+
+Yönetici Raporu satırları yalnız Stüdyo'yu açabilen kullanıcıya görünür. Tanınmayan bir değer varsayılana döner.
 
 **Açılış sayfası**, oturum açılışında ve tarayıcı yenilendiğinde uygulanır. `src/components/shell/navigation.js` içindeki `initialLandingView`, saklanan değer gezinmede yoksa veya role bağlı yönetim sayfasıysa Ana sayfa'ya döner.
 
 **Yüksek karşıtlık**, sınırları ve ikincil metni belirginleştirerek açık temada ve parlak ortamda okunabilirliği artırır. Tercihlerin ilk boyamadan önce uygulanması [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md) belgesinde tanımlıdır.
+
+## Tam ekran
+
+Hesap menüsündeki ve komut aramasındaki **Tam ekran** komutu `fullscreenView` tercihini açar: tarayıcının tam ekranı,
+yalnızca sayfayı ve ince bir şeridi bırakan odak görünümü ya da ikisi birlikte. Sayfa, süzgeç ve açık taslak yerinde kalır.
+
+- Çıkış düğmesi etkin olduğu sürece görünür. Tarayıcının tam ekranında `Esc` tarayıcınındır; odak görünümünde açık
+  pencere, menü ve yazı alanı `Esc`'i önce kullanır.
+- Durum tarayıcının olayından okunur; `F11` ya da `Esc` ile çıkılınca düğmeler doğru kalır.
+- Tarayıcı izin vermezse sayfa değişmez, odak görünümü önerilir. Desteklemeyen tarayıcıda odak görünümü açılır.
+- Tarayıcılar tam ekranı kendiliğinden başlatmaz. **Açılışta tam ekran** ilk tıklamayı ya da tuşu bekler, her sayfa
+  yüklemesinde bir kez dener. Yalnız odak görünümü seçiliyse veya tam ekran desteklenmiyorsa kabuk hazır olduğunda odak görünümü açılır.
+
+## Kullanım Rehberi
+
+Bütün konular `guideTopics.js` dosyasındadır. Konu listesi, soru listesi, sayfanın yanındaki panel (`guideLayout`) ve sayfa
+başlığının yanındaki amaç açıklaması aynı içerikten çizilir. Açılamayan sayfanın konusu gösterilmez. Dar ekranda rehber
+her zaman kendi sayfasındadır.
 
 ## Tarih biçimi düzenlenebilir alanlarda da geçerlidir
 
@@ -284,6 +329,9 @@ tercihinde hatlar çizilmiş hâlde gelir.
 
 Ayarlar, Kullanım Rehberi, Sistem Yönetimi (yetkilide), tema ve oturum kapatma, kenar çubuğunun altındaki kullanıcı adına basınca açılan **hesap
 menüsündedir** (`SidebarUserPanel`); üst çubuk bunları yinelemez. Raptiye menünün dışında, adın yanındadır.
+
+Menünün altında verilerin son başarılı güncellenme zamanı okunur ("Son güncelleme 12:14", önceki günde gün ile birlikte).
+Üst çubukta yenileme düğmesi yoktur: veriler açık sekmede dakikada bir kendiliğinden yenilenir.
 
 Kenar çubuğu ilk kullanımda **sabitlenmiş ve açık** başlar. Gereksiz çalışma
 alanı başlıkları ve daraltma oku yoktur; proje seçicisi markanın hemen altında
@@ -509,7 +557,11 @@ Ayarlar sayfasına yalnızca uygulama kabuğu üzerinden ulaşıldığı için *
 
 `AppDataBoundary` yükleme/hata perdesini **yalnızca ilk veri yüklemesinde** gösterir (`dataStatus === 'loading' && !hasLoadedOnce`). Daha önce her yeniden yükleme kabuğu söküyordu: proje oluşturduktan veya değişiklik kaydettikten sonra `AppShell` yeniden monte oluyor, açık sayfa ve karşılama ekranı tercihi sıfırlanıyor ve uygulama ilk kez açılmış gibi davranıyordu.
 
-Veri zaten yüklüyken başarısız olan bir tazeleme kabuğu kapatmaz; kullanıcı son başarılı veriyle çalışmayı sürdürür ve kaydetme bildirimi alanında **Veriler yenilenemedi** uyarısı ile yeniden deneme düğmesi gösterilir.
+Veri zaten yüklüyken başarısız olan bir tazeleme kabuğu kapatmaz; kullanıcı son başarılı veriyle çalışmayı sürdürür ve kaydetme bildirimi alanında **Veriler yenilenemedi** uyarısı nedeni, ekrandaki verinin saati ve yeniden deneme düğmesiyle gösterilir.
+
+Kendiliğinden yenilemede geçici bir hata kullanıcıyı bölmez; bir dakika sonra yeniden denenir. Oturum ve yetki kaybı hemen, veri on
+beş dakikadır yenilenemiyorsa aynı uyarıyla bildirilir (`DATA_STALE_AFTER_MS`). Yenileme başarılı olunca uyarı kalkar. Dar ekranda
+bildirim kenar rayının sağında durur ve açılan menünün altında kalır; hesap düğmesini örtmez.
 
 ## Projeler
 
@@ -586,6 +638,19 @@ taslak, kaydırma ve süren yanıt korunur, istek yinelenmez.
   üstünde açılır; klavye odağı altındaki bir denetime gelince kenara çekilir. Sayfalar arasında gezinirken açık kalır; Esc kapatır.
 - 760 piksel ve altında Bilgin her zaman sayfadır.
 
+### Bilgin görünüm tercihleri
+
+Ayarlar › **Yapay zekâ** dört görünüm tercihi ve bir anahtar sunar. İlk seçenek varsayılandır. Seçim yalnız sunumu değiştirir:
+konuşma, istek, yetki ve doğrulama hepsinde aynıdır; konuşma ve süren yanıt seçim değişince korunur.
+
+| Tercih | Seçenekler |
+| --- | --- |
+| Tam sayfa düzeni | **Konuşma masası**: geçmiş solda · **Kaynak yanında**: okunan yanıtın kaynakları sağda (Bilgin'e en az 1000 piksel kaldığında) · **Odak**: tek sütun, büyük okuma metni |
+| Soru ve yanıt | **Zeminli soru**: okuma sütunu boyunca açık zemin · **Sağda soru** · **Kenarda soru**: soru yanıt okunurken solda durur; 820 pikselden dar yerde zeminli görünür |
+| Konuşma içinde gezinme | **İleti şeridi** · **Soru dizini** · **Sabit soru satırı** |
+| Yanıt hazırlanırken | **Adım izi** · **Tek satır** · **Dolan taş** |
+| Sorularda fotoğrafım | Açık: soranın fotoğrafı, yoksa baş harfleri, sorunun solunda durur |
+
 ### Bilgin karşılaması
 
 Taşın yedi yüzü yedi dönemi, üstündeki cümle aynı kayıtların özetini taşır. Sayılar tarayıcıda zaten yüklü olan yetkili
@@ -605,8 +670,8 @@ göndermez.
   yoktur; bu yüzden sektör başkanı, rehberdeki `unvan` alanının **tam eşitliğiyle** tanınır.
 - Düzey yalnız hangi özetin gösterileceğini seçer (`assistantWelcome.js · assistantLevel`): yetki vermez, veri açmaz,
   yanıtın kapsamına yine sunucu karar verir. Astı olmayan yönetici çalışan karşılamasını görür.
-- Sayfa açıldığında kurumsal yedigen çizilir, dönerken yüzleri dolar ve taşa dönüşür. Açılış sayfanın ömründe bir kez oynar;
-  sonraki karşılamalarda taş kısa bir hareketle yerleşir. Hareketi azaltma tercihinde taş yerinde gelir.
+- Karşılama her açıldığında kurumsal yedigen çizilir, dönerken yüzleri dolar ve taşa dönüşür: Bilgin açılınca, yeni konuşmaya
+  geçince. Tema, kaynak, geçmiş ve veri değişimi açılışı yeniden oynatmaz. Hareketi azaltma tercihinde taş yerinde gelir.
 - Ana sayfa odağı da dikkate alınır: **İşlerim** her düzeyde kişinin kendi işlerini, **Projeler** proje özetini gösterir.
 - Yalnız kısmen görülebilen ya da geçmişi yüklenmemiş proje için hüküm verilmez; cümle "Kayıtları tam olan … proje" der.
 - Genel sohbet seçiliyken ya da Rota verisi kullanılamıyorken taş sayı taşımaz ve cümle Rota verisi iddia etmez.
@@ -616,6 +681,25 @@ göndermez.
 Konuşmalar **Bugün**, **Dün**, **Son 7 gün** ve **Daha eski** olarak gruplanır. Sayfada soldaki sütundadır; sütun
 kapatılabilir. Bilgin'e 880 pikselden az yer kaldığında aynı liste konuşmanın adından açılır. Başlıklarda arama yalnız
 yüklenmiş başlıklarda ve tarayıcıda yapılır. Silme satırın üzerine gelince ya da odakla belirir ve yerinde onay ister.
+
+Satırda yalnız başlık yazar. Aynı adı taşıyan konuşmalar zamanlarıyla ayrılır: zaman başlığın altında, kendi satırındadır ve gün
+grubunun söylediğini yinelemez ("14:32", "Çarşamba 14:32", "12 Kasım 14:32").
+
+### Konuşma içinde gezinme
+
+Üç soruyu geçen konuşmada, ekrandaki sorular arasında gezilir. Liste, arama ve klavye üç görünümde aynıdır; istek gitmez, model
+çağrılmaz. Sorular sırayla değil kalıcı anahtarlarıyla bilinir.
+
+- **İleti şeridi** sağ kenarda her soruya bir çizgi koyar; okunan sorununki uzundur. Çizgiye basmak o soruya götürür, üzerine gelmek
+  ya da Enter listeyi açar. **Soru dizini** başlıkta "Soru 4 / 9" yazar. **Sabit soru satırı** okunan soruyu üstte tutar; soru
+  ekrandayken yalnız yerini söyler.
+- Listede aranır (Türkçe büyük-küçük harf ayrılmaz), okunan soru işaretlidir. Esc yalnız listeyi kapatır.
+- Alt+↑ okunan sorunun başına, oradan bir öncekine; Alt+↓ sonrakine, son sorudan en yeni iletiye gider. Yazılmakta olan metinde
+  bu tuşlar metnindir.
+- Bir soruya gitmek izlemeyi durdurur: süren yanıt okuru geri çekmez. Sağ alttaki ok en yeni iletiye döndürür.
+
+Tam sayfada geçmiş sütunu en az 880 px, kaynak sütunu en az 1000 px Bilgin alanında açılır.
+Dar yerde geçmiş başlıktan, kaynaklar yanıtın içinden açılır. Odak düzeni geçmişi başlıkta tutar.
 
 ### Yazma alanı
 
@@ -630,28 +714,40 @@ Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa de�
   Esc ile yalnız kart kapanır; telefonda alttan açılan sayfadır.
 - Kartta sunucunun güvenli künyesi bulunur: tür, veri zamanı, kapsam ve kısaltma notu, öne çıkan değerler. Kayıt içeriği,
   sorgu ve araç adı gösterilmez.
-- Yanıt beklenirken sunucunun bildirdiği evre ve geçen süre tek satırda yazar. Yüzde, tahmini süre ve düşünme metni
-  gösterilmez.
+- Yanıt beklenirken sunucunun bildirdiği evre ve uzayan beklemede geçen süre yazar. Yüzde, tahmini süre ve düşünme metni
+  gösterilmez. **Adım izi** geride kalan adımları altında biriktirir; yanıt gelince adımlar künyede "3 adım, 12 sn" düğmesine
+  toplanır. Birlikte okunan verilerin adımları okuma bitince yazılır. Adımlar kaydedilmez: geçmişten açılan yanıtta görünmez.
+- Kişi olduğu doğrulanan tablo, sıralı liste ve grafik satırlarında fotoğraf gösterilebilir. Ad taşıyan kanıt kartları baş harf kullanır. Fotoğraf tarayıcıda yüklü yetkili rehberden bulunur.
+  Kişi kesin değilse (adaş, rehberde olmayan, birimi uymayan, rehber dışını da adlandırabilen kaynak) kimsenin yüzü gösterilmez.
 - Yeni yanıt gelirken görünüm kendiliğinden sona iner. Okur yukarı yöneldiyse (tekerlek, dokunma, klavye) ya da konuşmadaki bir denetimi kullandıysa
-  yerinde kalır; **En yeni** düğmesi, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).
+  yerinde kalır; **En yeni iletiye dön** oku, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).
 - Genel sohbet metni harf harf akar. Rota verisi yanıtı doğrulandıktan sonra bütün gelir ve bölüm bölüm yerleşir; doğrulanmamış
   metin gösterilmez.
-- Yarım kalan yanıtta yazılan bölüm korunur, altında ne olduğu ve **Yeniden dene** yazar.
-- Grafiklerin tablosu istenince açılır; değerler grafikte zaten yazılıysa ayrı tablo sunulmaz.
+- Yarım kalan yanıtta yazılan bölüm korunur, altında ne olduğu ve **Yeniden dene** yazar. **Durdur**'dan sonra bu düğme beklemeden
+  gelir; sunucuda kayıtlı yanıt varsa arkada okunur ve yerine konur. Kopan bağlantıda düğme, sonuç sunucudan okununca belirir.
+- Doğrulanamayan yanıtta neden bir kez, yanıtın kendi metninde yazar; künyede ve belgede yinelenmez.
+- Bir konuşma 50 soruda dolar: yazma alanının üstünde bunun nedeni ve **Yeni konuşma** yazar. Dolan konuşma geçmişte kalır.
+- Grafiklerin tablosu istenince açılır; değerler grafikte zaten yazılıysa ayrı tablo sunulmaz. Aynı ad ve sayıları gösteren grafik
+  çizildiyse sıralı liste ayrıca çubuk çizmez, düz yazı kalır.
 - Doğrulanmış tablonun üstündeki seçim, aynı satırları çubuk, sütun, çizgi, nokta, ısı, takvim ya da süre olarak çizer. Görünüm
   tarayıcıda tablonun kendi hücrelerinden kurulur: istek gönderilmez, model çağrılmaz. Yalnız verinin taşıdığı görünümler
   sunulur; en çok 24 satır çizilir ve tablo her zaman altında durur.
 
 ### Konuşmayı dışa aktarma
 
-Konuşmanın başlığındaki indirme düğmesi, ekrandaki konuşmayı **Word belgesi** ya da **PDF** olarak verir. Yanıt hazırlanırken ve
-yanıtsız konuşmada kullanılamaz.
+Konuşmanın başlığındaki indirme düğmesi, ekrandaki konuşmayı **Word belgesi** ya da **PDF** olarak verir. Tamamlanmış yanıt yoksa
+düğme görünmez.
 
+- Yanıt hazırlanırken de kullanılır: belgeye o ana kadar kesinleşen turlar girer. Süren ya da sonucu sunucudan kontrol edilen son tur
+  sorusuyla birlikte dışarıda kalır; bunu hem pencere hem belgenin kendisi yazar. İndirme başladıktan sonra gelen yanıt belgeyi
+  değiştirmez.
 - Belge yalnız ekranda zaten bulunan iletilerden, tarayıcıda kurulur; veri isteği gitmez, yeni kayıt okunmaz.
 - Word'de başlık, tarih, sorular, yanıtlar, tablolar ve kaynak künyeleri biçimlidir. Grafikler Word'de **değer tablosu** olarak
   yazılır.
 - PDF, tarayıcının yazdırma penceresiyle alınır; grafikler çizimiyle, açık temada basılır. Tablolar seçilen görünümle değil,
-  varsayılan görünümleriyle çıkar.
+  varsayılan görünümleriyle çıkar. Kâğıtta kişiler baş harfleriyle basılır.
+- Sayfa sonunda soru yanıtından, tablo onu tanıtan cümleden, kaynak satırı kaynaklarından ayrılmaz. Kısa tablo ve grafik bölünmez;
+  sayfayı dolduran tablo bölünür ki yarım boş sayfa kalmasın.
 - Belgenin başında, yanıtların hazırlandıkları andaki görüntüleme yetkisine göre verildiği ve paylaşmadan önce alıcının yetkili
   olduğundan emin olunması gerektiği yazar.
 
@@ -841,6 +937,15 @@ Ayarlar · Düzen'den seçilir.
   ve kaynak notu bunu yazar. Süren hafta karşılaştırılmaz; bugünü içeren başka dönem seçilemez.
 - **Oluşturma**: belge, sunucudan gelen gerçek evrelerle büyür. Yüzde ve kalan süre yazılmaz. Hata yapılandırmayı ve
   kaynakları korur.
+- **Süre**: üretimi modelin sessizliği (240 saniye) ve toplam sınır (`report.writer.timeoutMs`, varsayılan 15 dakika) keser. İptal model
+  isteğini de kapatır; önceki taslak yerinde kalır.
+- **Bölüm onayı**: metin ve kanıtı yan yana okunur (`studioReview`). Bir bölüm değişince yalnız onun incelemesi ve raporun onayı düşer;
+  bağımsız bir bölümün taşınması incelemesini düşürmez. Kendi tablo veya şekil numarası değişen bölüm ile
+  başlığında ya da içeriğinde değişen numaraya açıkça gönderme yapan bölüm yeniden incelenir.
+  Tablo 2, Şekil 1–3 ve 2 numaralı Tablo gibi numaralı göndermeler belge düzeninden doğrulanır.
+  Aralıklar için kısa çizgi kullanın (Tablo 1–3). Bağlaçla sıralanan numaralar ayrı hedeflerdir.
+  Serbest metindeki konum tarifleri bir bölüm kimliğine bağlı değildir. Sıra değiştiğinde son onaydan önce
+  bu tarifleri gözden geçirin ve mümkünse açık bölüm adlarını kullanın. Yeni üretim incelemeleri taşımaz.
 - **Sayfadan ayrılma**: üretim sürerken başka sayfaya geçilebilir. Stüdyo açık kalır, kenar çubuğundaki Yönetici Raporu
   öğesi üretimin sürdüğünü ya da taslağın hazır olduğunu gösterir. Sekmeyi kapatma tarayıcı onayı ister.
 - **Bilgin ile düzenle**: her eylem kendi ikonuyla ayrılır; uygun olmayan eylem kapalı görünür ve nedeni yazılır.
@@ -871,6 +976,18 @@ sayfalanan tablolarda (Olay geçmişi, Görev Hareketleri, hatırlatma **Gönder
 yalnızca görünen sayfayı süzmek eksik sonucu tam gösterirdi. Sayı sütunları `en az-en çok` aralığıyla gider
 (`countRange.js`). Görev Hareketlerinde görev adı bütün dönemde ve görevin eski adlarında aranır; yetki kapsamı
 değişmez. Süzgeç değişince ilk sayfaya dönülür.
+
+### Sütun sırası
+
+Liste, Ekip, Projeler, Gantt, Talepler, Görev Hareketleri, rapor ve yönetim tablolarında sütunlar taşınır:
+
+- Başlık sürüklenir (dokunmatikte basılı tutulur) ya da başlık odaktayken `Alt` + `←` / `→` basılır. Bırakılacak yer çizgiyle gösterilir;
+  tablo bırakılana kadar yeniden dizilmez, Esc vazgeçer.
+- Süzgeç kutusunda sola ve sağa taşıma düğmeleri vardır; sıra değiştiyse yanında açılış sırasına döndüren düğme belirir. Ekran
+  okuyucuya sütunun yeni yeri söylenir.
+- Sıra kişiseldir, tablo başına ayrıdır ve tercih nesnesindeki `columnOrders` alanındadır. Yalnız gösterimdir: kayıtları sıralamaz, süzgeci ve
+  yetkiyi değiştirmez, kullanıcıya kapalı ya da kaldırılmış bir sütunu açmaz. Sonradan eklenen sütun açılış sırasındaki yerine girer.
+- Dışa aktarılan dosyaların sütun sırası sabittir.
 
 ## Atama koordinasyonu arayüzü
 

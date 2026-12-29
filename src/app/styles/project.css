@@ -39,6 +39,7 @@
 .project-type-select .searchable-select-trigger { min-height: 34px; }
 
 .project-scroll {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
@@ -62,7 +63,7 @@
 
 .project-table :is(th, td):first-child { padding-left: 14px; }
 .project-table :is(th, td):last-child { padding-right: 14px; }
-.project-table tr > td:first-child { max-width: none; }
+.project-table tr > td:first-child:not(.is-lead) { max-width: none; }
 
 .project-table :is(td, tbody th) {
   height: 40px;
@@ -257,6 +258,7 @@
 }
 
 .project-focus > section {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   overflow: auto;
@@ -302,7 +304,11 @@
 }
 .project-bar .request-tabs { border-bottom: 0; }
 .project-bar .request-tabs button { padding-block: 7px; }
-.project-panel { overflow: auto; }
+
+.project-panel {
+  position: relative;
+  overflow: auto;
+}
 .project-panel[hidden] { display: none; }
 
 .project-overview {

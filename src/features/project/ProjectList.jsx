@@ -4,6 +4,7 @@ import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { Avatar } from '../../components/ui';
 import { Tooltip, TooltipRow } from '../../components/ui-extras';
+import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { EmptyRow, useTableColumns } from '../../components/useTableColumns.jsx';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { COLOR_MAP } from '../../lib/colors';
@@ -75,8 +76,11 @@ const openFromRow = (onOpen, id) => (event) => {
   onOpen(id);
 };
 
-function ProjectTable({ view, table, columns, rows, span, today, emptyText, onOpen }) {
+function ProjectTable({ view, table, columns: definitions, rows, span, today, emptyText, onOpen }) {
   const grouped = view === 'cizelge';
+  // Çizelgede plan şeridi grup satırlarıyla hizalıdır; sütunların yeri sabittir.
+  const order = useColumnOrder(grouped ? undefined : 'projeler', definitions);
+  const { columns } = order;
   const strip = grouped && columns.some((column) => column.key === 'finish');
   const ticks = strip ? spanTicks(span) : [];
   const lines = ticks.map(({ left, label }) => <i key={`${left}-${label}`} className="project-tick" style={{ left: `${left}%` }} />);
@@ -86,7 +90,7 @@ function ProjectTable({ view, table, columns, rows, span, today, emptyText, onOp
   return (
     <table className={`widget-table project-table is-${view}`}>
       <caption className="sr-only">Projeler</caption>
-      <thead><tr>{columns.map(({ key }) => table.heading(key))}</tr></thead>
+      <thead><ColumnHeadRow order={order}>{columns.map(({ key }) => table.heading(key))}</ColumnHeadRow></thead>
       {groups.map((group) => (
         <tbody key={group.type?.code || 'tum'}>
           {grouped && (

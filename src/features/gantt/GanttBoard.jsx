@@ -3,6 +3,7 @@ import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, u
 import { ActionMenu, AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
+import { ColumnMoves, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { ColumnFilter } from '../../components/ui-extras';
 import { Icons } from '../../components/icons';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
@@ -33,7 +34,7 @@ import { baselineSnapshots, ganttRange, planTotals } from './ganttFigures.js';
 import { criticalLinkSets, ganttLinks, rightLinkedTasks, successorIndex, taskChain } from './ganttLinks.js';
 import { planChangeBlock } from './ganttPlanChange.js';
 import { GANTT_GROUPINGS, branchIds, closedAtLevel, ganttOutline, ganttRows, ganttTaskOrder, levelOfClosed, outlineDepth } from './ganttRows.js';
-import { ganttTableWidth, readGanttTable, resizeGanttTable, toggleGanttColumn, visibleGanttColumns, writeGanttTable } from './ganttTable.js';
+import { GANTT_COLUMNS, ganttTableWidth, readGanttTable, resizeGanttTable, toggleGanttColumn, visibleGanttColumns, writeGanttTable } from './ganttTable.js';
 import { ganttAxis, hasPlan, taskMark } from './ganttTimeline.js';
 import { ganttWarnings } from './ganttWarnings.js';
 import { DEFAULT_GANTT_ZOOM } from './ganttZooms.js';
@@ -208,7 +209,8 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const savedTable = useMemo(() => readGanttTable(tablePreference, layout.id), [tablePreference, layout.id]);
   useEffect(() => { setTableDraft(null); }, [layout.id, compact, phone]);
   const table = tableDraft || savedTable;
-  const columns = useMemo(() => visibleGanttColumns(table.columns, filters, compact || phone), [table.columns, filters, compact, phone]);
+  const columnOrder = useColumnOrder('gantt', GANTT_COLUMNS);
+  const columns = useMemo(() => visibleGanttColumns(table.columns, filters, compact || phone, columnOrder.columns), [table.columns, filters, compact, phone, columnOrder.columns]);
   const tableWidth = ganttTableWidth(phone ? PHONE_NAME : compact ? Math.min(DOCKED_NAME, table.name) : table.name, columns);
   const saveTable = (next) => { setTableDraft(null); onTablePreference?.(writeGanttTable(tablePreference, layout.id, next)); };
 
@@ -461,8 +463,8 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                 <GanttDivider
                   width={tableWidth}
                   height={height + GANTT_HEAD}
-                  onResize={(delta) => setTableDraft(resizeGanttTable(savedTable, delta, filters))}
-                  onCommit={(delta) => (delta ? saveTable(resizeGanttTable(savedTable, delta, filters)) : setTableDraft(null))}
+                  onResize={(delta) => setTableDraft(resizeGanttTable(savedTable, delta, filters, columnOrder.columns))}
+                  onCommit={(delta) => (delta ? saveTable(resizeGanttTable(savedTable, delta, filters, columnOrder.columns)) : setTableDraft(null))}
                 />
               )}
               <div
@@ -475,7 +477,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                 onKeyDown={onKeyDown}
               >
                 <GanttHead
-                  chart={chart} dayRange={dayRange} todayIndex={todayIndex} sort={sort} filters={filters} selection={draft?.id === selected?.id && draft ? { ...selected, ...draft.change } : selected}
+                  chart={chart} order={columnOrder} dayRange={dayRange} todayIndex={todayIndex} sort={sort} filters={filters} selection={draft?.id === selected?.id && draft ? { ...selected, ...draft.change } : selected}
                   openColumn={openFilter?.anchor ? openFilter.column.key : null} allClosed={allClosed}
                   onFoldAll={() => setClosed(allClosed ? new Set() : new Set(branchIds(outline)))}
                   onSort={(key, dir) => setSort({ key, dir })}
@@ -528,8 +530,10 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       </div>
 
       {openFilter && (
+        <ColumnMoves anchor={openFilter.anchor} order={columnOrder} visible={columns.map(({ key }) => key)}>
         <ColumnFilter
           key={openFilter.column.key}
+          columnId={openFilter.column.key}
           label={openFilter.column.title || openFilter.column.label}
           anchor={openFilter.anchor}
           type={openFilter.column.type}
@@ -545,6 +549,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
           numericMax={openFilter.column.max}
           numericUnit={openFilter.column.unit}
         />
+        </ColumnMoves>
       )}
       {menu && <ActionMenu anchor={menu.anchor} label={`${menu.task.task} eylemleri`} items={menu.items} onClose={() => setMenu(null)} restoreFocusRef={treeRef} />}
       {panel?.kind === 'warnings' && (
@@ -558,9 +563,9 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
           groupings={groupings} grouping={grouping} onGrouping={(value) => { setGrouping(value); setFolds({ plain: new Set(), filtered: new Set() }); }}
           levels={grouping === 'yapi' ? depth : 0} level={level} onLevel={(value) => setClosed(closedAtLevel(outline, value))}
           show={show} onShow={(key, value) => setLayers({ view: layout.id, values: { ...(layers.view === layout.id ? layers.values : NOTHING), [key]: value } })}
-          columns={table.columns} customized={Boolean(tablePreference?.includes(`${layout.id}=`))}
+          options={columnOrder.columns} columns={table.columns} customized={columnOrder.custom || Boolean(tablePreference?.includes(`${layout.id}=`))}
           onColumn={(key) => saveTable({ ...table, columns: toggleGanttColumn(table.columns, key) })}
-          onResetColumns={() => saveTable({ name: layout.name, columns: layout.columns })}
+          onResetColumns={() => { saveTable({ name: layout.name, columns: layout.columns }); if (columnOrder.custom) columnOrder.reset(); }}
           range={range} custom={Boolean(customRange)} onRange={(value) => { setCustomRange(value); return value || automatic; }}
         />
       )}

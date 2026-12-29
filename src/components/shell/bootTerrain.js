@@ -15,8 +15,9 @@ const SIDES = 7;
 /** Rotada iki eğri arasındaki ara nokta sayısı; dönüşler böylece yumuşar. */
 const BENDS = 4;
 
-/** Rotanın durakları: başlangıç, oturum, veriler, çalışma alanı (zirve). */
+/** Rotanın durakları: başlangıç, oturum, veriler, çalışma alanı (zirve). Arazi, oturum durağı geçildikten sonra görünür. */
 const CAMPS = [0, 6, 12, 18].map((ring) => ring * BENDS);
+const REACHED = 1;
 const SUMMIT = [46, -20, PEAK];
 
 /** Haritanın eğilip araziye dönüştüğü açılış hareketi ve çıkış süresi (ms). */
@@ -157,11 +158,10 @@ function drawRing(context, project, ring, { glow, shade }) {
   context.stroke();
 }
 
-function drawRoute(context, project, { reached, time, leave, moving }) {
+function drawRoute(context, project, { time, leave, moving }) {
   const points = route.map(([x, y, z]) => project([x, y, z + 4]));
-  const target = Math.min(reached + 1, CAMPS.length - 1);
-  const from = CAMPS[reached];
-  const to = CAMPS[target];
+  const from = CAMPS[REACHED];
+  const to = CAMPS[REACHED + 1];
   context.lineJoin = 'round';
   context.lineCap = 'round';
 
@@ -192,7 +192,7 @@ function drawRoute(context, project, { reached, time, leave, moving }) {
     context.stroke();
   };
   stroke(0, done, 1);
-  if (moving && leave === 0 && to > from) {
+  if (moving && leave === 0) {
     const tail = 2.6 * BENDS;
     const head = from + (to - from + tail) * ((time / 1700) % 1);
     for (let step = 0; step < 6; step += 1) {
@@ -205,7 +205,7 @@ function drawRoute(context, project, { reached, time, leave, moving }) {
     const [x, y, zoom] = points[camp];
     const size = 7.5 * Math.min(1.5, Math.max(0.75, zoom));
     const passed = camp <= done;
-    if (moving && index === reached && leave === 0) {
+    if (moving && index === REACHED && leave === 0) {
       const pulse = (time / 1900) % 1;
       context.beginPath();
       context.ellipse(x, y, 34 * pulse, 17 * pulse, 0, 0, Math.PI * 2);
@@ -249,7 +249,7 @@ function drawNeedle(context, project, { time, intro, leave, moving }) {
  * uygulama göründüğünde 0'dan 1'e giden çıkış oranıdır. `moving` kapalıyken
  * (hareketi azalt, hata) tamamlanmış arazinin durağan hali çizilir.
  */
-export function drawTerrain(context, { width, height, time, reached, leave = 0, moving = true }) {
+export function drawTerrain(context, { width, height, time, leave = 0, moving = true }) {
   const intro = moving ? clamp(time / INTRO_MS) : 1;
   const project = camera({ width, height, intro, leave, time: moving ? time : 0 });
   const shade = easeInOut(clamp((intro - 0.12) / 0.88));
@@ -260,6 +260,6 @@ export function drawTerrain(context, { width, height, time, reached, leave = 0, 
     const glow = moving && time > 900 ? clamp(1 - Math.abs(wave - 0.1) / 0.1) * 0.9 : 0;
     drawRing(context, project, ring, { glow, shade });
   });
-  drawRoute(context, project, { reached, time, leave, moving });
+  drawRoute(context, project, { time, leave, moving });
   drawNeedle(context, project, { time, intro, leave, moving });
 }

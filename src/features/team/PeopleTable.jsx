@@ -1,4 +1,5 @@
 'use client';
+import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { EmptyRow } from '../../components/useTableColumns.jsx';
 import { organizationValue } from '../../domain/organization/organizationHierarchy.js';
 import { TaskMark, relativeDue, useHome } from '../dashboard/widgets/parts.jsx';
@@ -54,17 +55,19 @@ const CELLS = {
 };
 
 /** Zengin tablo: kişinin kurumsal yeri, sayıları, sekiz haftalık yükü ve yakın görevleri. */
-export function PeopleTable({ table, columns, frame, limit, openId, onOpen }) {
+export function PeopleTable({ table, columns: definitions, frame, limit, openId, onOpen }) {
   const rows = table.rows.slice(0, limit);
+  const order = useColumnOrder('ekip', definitions);
+  const { columns } = order;
   return (
-    <table className="widget-table team-table">
+    <table className="widget-table team-table" data-pin-first={columns[0]?.key === 'name' || undefined}>
       <caption className="sr-only">Personel ve iş yükü</caption>
-      <thead><tr>{columns.map((column) => table.heading(column.key))}</tr></thead>
+      <thead><ColumnHeadRow order={order}>{columns.map((column) => table.heading(column.key))}</ColumnHeadRow></thead>
       <tbody>
         {rows.map((row) => (
           <tr key={row.person.id}>
             {columns.map((column) => (
-              <td key={column.key} data-align={column.align}>
+              <td key={column.key} data-column={column.key} data-align={column.align}>
                 {column.key === 'name'
                   ? <PersonButton row={row} note={row.person.employeeNo || row.person.id} open={openId === row.person.id} onOpen={onOpen} />
                   : column.key === 'peak' ? <LoadBars row={row} frame={frame} /> : CELLS[column.key](row)}

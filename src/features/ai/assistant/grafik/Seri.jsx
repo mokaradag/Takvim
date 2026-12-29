@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Tooltip } from '../../../../components/ui-extras';
 import { answerChartSeriesRow, answerChartValue, BURN_TYPES } from '../../../../domain/ai/answerChart.js';
 import { axisLabels, axisTicks, seriesGeometry, spreadLabels } from '../grafikGeometrisi.js';
+import { ChartLabel } from '../yanitKisileri.jsx';
 import { clip, SeriesLegend, SeriesTip, seriesTones, textWidth, toneClass, useRovingFocus, useWidth } from './ortak.jsx';
 
 const PLOT = Object.freeze({ width: 640, height: 208, top: 12, axis: 26 });
@@ -241,7 +242,7 @@ function PointNames({ rows, points, frame, width, active }) {
 }
 
 /** Dizilerin sayısal karşılığı; ısı haritasında çizimin kendisidir. */
-function SeriesTable({ spec, rows, roving, onHover, onFocusChange }) {
+function SeriesTable({ spec, rows, roving, people, onHover, onFocusChange }) {
   const { items, type, series: names } = spec;
   const heat = type === 'heatmap' ? seriesGeometry(spec).max : null;
   return (
@@ -252,15 +253,15 @@ function SeriesTable({ spec, rows, roving, onHover, onFocusChange }) {
         onFocus={() => { onHover?.(null); onFocusChange?.(true); roving.setActive(i); }} onBlur={() => onFocusChange?.(false)}
         onMouseEnter={() => onHover?.(i)} onMouseLeave={() => onHover?.(null)} className="assistant-chart-measures"
         aria-label={[label, ...names.map((name, j) => `${name} ${values[j]}`)].join(', ')}>
-        <span>{label}</span>{values.map((value, j) => <span key={names[j]} style={heat ? { '--heat': items[i].values[j] / heat } : undefined}>{value}</span>)}
+        {people ? <ChartLabel label={label} people={people} /> : <span>{label}</span>}{values.map((value, j) => <span key={names[j]} style={heat ? { '--heat': items[i].values[j] / heat } : undefined}>{value}</span>)}
       </div>)}
     </div>
   );
 }
 
-export function HeatMap({ spec }) {
+export function HeatMap({ spec, people = null }) {
   const rows = useMemo(() => spec.items.map((item) => answerChartSeriesRow(spec, item)), [spec]);
-  return <SeriesTable spec={spec} rows={rows} roving={useRovingFocus(spec.items)} />;
+  return <SeriesTable spec={spec} rows={rows} roving={useRovingFocus(spec.items)} people={people} />;
 }
 
 /** Tek ölçülü zaman dizisi, adı grafiğin başlığı olan tek dizidir. */

@@ -119,7 +119,7 @@ export function SystemPresenceTab({ enabled = true }) {
             satırlar etkileşimli değildir: kap odaklanabilir olmazsa klavye
             kullanan biri listenin kalan satırlarına ulaşamaz. */}
         <div className="sysadmin-presence-scroll" tabIndex={0} role="region" aria-label="Aktif kullanıcılar listesi">
-          <DataTable className="tbl sysadmin-table sysadmin-presence-table" rows={users} columns={columns} rowKey={(user) => user.sicil}
+          <DataTable tableId="kullanicilar" className="tbl sysadmin-table sysadmin-presence-table" rows={users} columns={columns} rowKey={(user) => user.sicil}
             rowClass={(user) => (user.active ? undefined : 'is-idle')}>
             <caption className="sr-only">Aktif kullanıcılar</caption>
           </DataTable>

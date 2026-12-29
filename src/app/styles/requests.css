@@ -85,6 +85,7 @@
 .request-bar > .seg { margin-bottom: 7px; }
 
 .requests-view > .requests-panel {
+  position: relative;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -101,6 +102,7 @@
 }
 
 .request-surface {
+  position: relative;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -117,6 +119,7 @@
   flex: 1 1 0;
 
   /* Süzgeçler çok satıra sarıldığında da birkaç satır görünür kalır. */
+  position: relative;
   min-height: 120px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -735,6 +738,7 @@
 
 .schedule-request-card:is(:hover, :focus-visible) { background: var(--bg-hover); }
 .schedule-request-card > :is(strong, small, span:not(.request-status)) { grid-column: 1; }
+.schedule-request-card > span:not(.request-status) { text-wrap: balance; }
 
 .schedule-request-card > .request-status {
   grid-column: 2;

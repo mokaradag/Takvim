@@ -13,7 +13,8 @@ import { newTaskProjectId } from './newTaskProject.js';
  * Üst çubuk, komut paleti ve karşılama aynı taslağı açar; yetki ve varsayılanlar
  * durum katmanındadır (bkz. state/taskCreationPolicy.js). Yazabileceği proje
  * olmayan ama proje açabilen kullanıcı önce projeyi oluşturur, ardından görev
- * taslağı o projede açılır.
+ * taslağı o projede açılır. Projesi olan kullanıcıya görev penceresinde proje
+ * oluşturma sunulmaz; yeni proje Projeler sayfasında açılır.
  */
 export function useNewTask() {
   const appState = useAppState();
@@ -22,25 +23,17 @@ export function useNewTask() {
   const { beginTaskDraft, addProject } = useTaskActions();
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   const lastProjectId = useRef(null);
-  // Açık bir görev taslağı varken oluşturulan proje o taslağa seçilir.
-  const onProjectCreated = useRef(null);
-
   const pendingInput = useRef(null);
   const [createdId, setCreatedId] = useState(null);
   const canCreateProjects = Boolean(appState.canCreateProjects);
   const workspaceProjectId = appState.workspaceMode === 'project' ? appState.selectedProjectId : null;
-
-  const openProject = useCallback((onCreated = null) => {
-    onProjectCreated.current = onCreated;
-    setProjectDialogOpen(true);
-  }, []);
 
   const defaultProject = useCallback(() => newTaskProjectId(projects, { workspaceProjectId, lastProjectId: lastProjectId.current }), [projects, workspaceProjectId]);
   const open = useCallback(async (input = null) => {
     if (!projects.length) {
       if (canCreateProjects) {
         pendingInput.current = input;
-        openProject();
+        setProjectDialogOpen(true);
         return { ok: false, pending: true };
       }
       return { ok: false };
@@ -48,7 +41,7 @@ export function useNewTask() {
     const projectId = input?.projectId || defaultProject();
     // Başlık boş açılır: varsayılan bir ad, yazılmadan kaydedilebilirdi.
     return beginTaskDraft({ task: '', ...input, projectId });
-  }, [beginTaskDraft, canCreateProjects, openProject, projects, defaultProject]);
+  }, [beginTaskDraft, canCreateProjects, projects, defaultProject]);
 
   const remember = useCallback((projectId) => { lastProjectId.current = projectId; }, []);
 
@@ -60,10 +53,6 @@ export function useNewTask() {
       const result = await addProject(input, { focusWorkspace: false });
       if (!result?.ok) return result;
       projectId = result.value.id;
-      if (onProjectCreated.current) {
-        onProjectCreated.current(projectId);
-        return result;
-      }
       // Proje kalıcıdır. Yeniden deneme yalnızca bekleyen görev içindir.
       setCreatedId(projectId);
     }
@@ -73,12 +62,10 @@ export function useNewTask() {
 
   return {
     open,
-    openProject,
     previewTimezone: () => resolveTaskCalendar({ projectId: defaultProject() }, projects, appState.calendars).timezone,
     preview: (day) => taskCreationPreview(appState, defaultProject(), day),
     projectDialogOpen,
     remember,
-    canCreateProjects,
     available: projects.length > 0 || canCreateProjects,
     unavailableReason: 'Görev eklemek için yazabileceğiniz bir proje ve atayabileceğiniz bir sorumlu gerekir.',
     projectDialog: (

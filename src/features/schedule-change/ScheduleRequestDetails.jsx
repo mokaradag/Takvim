@@ -107,7 +107,7 @@ export function ScheduleRequestDetails({ request: requestProp, onClose, onDecide
     }
     // Karar kaydedildi ama görünüm yenilenemedi: kullanıcıya açıkça bildirilir.
     if (result.refreshError) {
-      setNotice(`Karar kaydedildi. Ancak görünüm yenilenemedi: ${result.refreshError.message || 'bilinmeyen hata'}. Verileri yenileyin.`);
+      setNotice(`Karar kaydedildi. Ancak görünüm yenilenemedi: ${result.refreshError.message || 'bilinmeyen hata'}. Sayfayı yenileyin.`);
       return;
     }
     if (!inline) onClose();

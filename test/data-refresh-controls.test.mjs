@@ -3,11 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { createMockRepository } from '../src/data/mock/createMockRepository.js';
-import {
-  dataRefreshFailure,
-  dataRefreshLabel,
-  dataRefreshTitle
-} from '../src/components/shell/dataRefreshLabel.js';
+import { dataRefreshTime } from '../src/components/shell/dataRefreshLabel.js';
 import { appStateReducer, createInitialState } from '../src/state/appState.js';
 import {
   createDataRefreshRequestGuard,
@@ -31,27 +27,6 @@ import {
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('uygulama düzeyi yenileme denetimi tarayıcı gezinmesi yerine veri yaşam döngüsünü çağırır', () => {
-  const control = read('src/components/shell/DataRefreshControl.jsx');
-  const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(control, /const result = await reloadData\(\)/);
-  assert.match(control, /disabled=\{busy\}/);
-  assert.match(control, /aria-busy=\{busy\}/);
-  assert.doesNotMatch(control, /window\.location|location\.reload|router\.refresh/);
-  assert.match(shell, /<DataRefreshControl \/>/);
-});
-
-test('yenileme simgesi 24x24 merkezinde döner ve azaltılmış hareketi gözetir', () => {
-  const control = read('src/components/shell/DataRefreshControl.jsx');
-  const icons = read('src/components/icons.jsx');
-  const css = read('src/app/styles/shell.css');
-  // Üst çubuktaki simge düğmesi: 18px simge, ekran okuyucudan gizlenir; ad düğmede kalır.
-  assert.match(control, /<Icons\.Refresh size=\{18\} aria-hidden="true" className=\{busy \? 'is-spinning' : ''\} \/>/);
-  assert.match(icons, /Refresh:[\s\S]*?M20 7v5h-5[\s\S]*?M4 17v-5h5/);
-  assert.match(css, /\.data-refresh-control \.is-spinning[\s\S]*?transform-box: view-box;[\s\S]*?transform-origin: center;/);
-  assert.match(css, /prefers-reduced-motion: reduce[\s\S]*?\.data-refresh-control \.is-spinning \{ animation: none; \}/);
-});
-
 test('son başarılı veri yükleme zamanı kayıt zamanından ayrı güncellenir', () => {
   const refreshedAt = '2026-08-27T09:47:00.000Z';
   const current = { ...createInitialState(), lastSavedAt: '2026-08-27T09:40:00.000Z' };
@@ -63,73 +38,11 @@ test('son başarılı veri yükleme zamanı kayıt zamanından ayrı güncelleni
 
   assert.equal(next.lastRefreshedAt, refreshedAt);
   assert.equal(next.lastSavedAt, current.lastSavedAt);
-  assert.equal(dataRefreshLabel(new Date(2026, 7, 27, 9, 47), new Date(2026, 7, 27, 12, 0)), 'Son güncelleme 09:47');
-  assert.match(dataRefreshTitle(new Date(2026, 7, 27, 9, 47)), /Son başarılı veri yüklemesi:/);
-});
-
-test('yenileme düğmesi bütün veri yaşam döngüsü hatalarını ve yerel engelleri gösterir', () => {
-  assert.equal(dataRefreshFailure({ dataStatus: 'ready' }), null);
-  assert.equal(dataRefreshFailure({
-    dataStatus: 'error',
-    loadError: { message: 'Sunucuya ulaşılamadı' }
-  }), 'Sunucuya ulaşılamadı');
-  assert.equal(dataRefreshFailure({
-    localFailure: 'Kaydedilmemiş değişiklik var',
-    dataStatus: 'error',
-    loadError: { message: 'Sunucuya ulaşılamadı' }
-  }), 'Kaydedilmemiş değişiklik var');
-});
-
-test('elle yenileme başarısızsa veri durumunun değişmesi başarı duyurusuna yol açmaz', async (t) => {
-  const { DataRefreshControl } = await import('../src/components/shell/DataRefreshControl.jsx');
-  const onceki = globalThis[CLIENT_STATE];
-  t.after(() => { globalThis[CLIENT_STATE] = onceki; });
-  for (const [yenile, beklenen] of [
-    [async () => ({ ok: false, error: { message: 'Kaydedilemeyen görev bulunamadı.' } }), 'Kaydedilemeyen görev bulunamadı.'],
-    [async () => { throw new Error('Beklenmeyen ayrıntı'); }, 'Veriler yenilenemedi.']
-  ]) {
-    let yanitiBirak;
-    const cevap = new Promise((resolve) => { yanitiBirak = resolve; });
-    const dataLifecycle = {
-      dataStatus: 'ready', lastRefreshedAt: new Date(2026, 10, 5, 12, 0),
-      reloadData: async () => { await cevap; return yenile(); }
-    };
-    globalThis[CLIENT_STATE] = { dataLifecycle };
-    const denetim = mountComponent(DataRefreshControl, {});
-    const dugme = () => findElement(denetim.output, (el) => el.type === 'button');
-    const bildirim = () => findElement(denetim.output, (el) => el.props.role === 'status').props.children;
-    try {
-      const sonuc = dugme().props.onClick();
-      dataLifecycle.dataStatus = 'loading';
-      denetim.render();
-      assert.equal(bildirim(), 'Yenileniyor…');
-      dataLifecycle.dataStatus = 'ready';
-      dataLifecycle.lastRefreshedAt = new Date(2026, 10, 5, 12, 2);
-      yanitiBirak();
-      await sonuc;
-      denetim.render();
-      assert.equal(bildirim(), beklenen);
-      assert.equal(dugme().props.title, beklenen);
-      assert.equal(dugme().props.disabled, false);
-    } finally {
-      denetim.unmount();
-    }
-  }
-});
-
-test('eskiyen veri düğmede yazar, durum balonu yalnızca yenilemenin sonucunu taşır', async (t) => {
-  const { DataRefreshControl } = await import('../src/components/shell/DataRefreshControl.jsx');
-  const onceki = globalThis[CLIENT_STATE];
-  t.after(() => { globalThis[CLIENT_STATE] = onceki; });
-  globalThis[CLIENT_STATE] = { dataLifecycle: { dataStatus: 'ready', lastRefreshedAt: new Date(Date.now() - 6 * 3600 * 1000), reloadData: async () => ({ ok: true }) } };
-  const denetim = mountComponent(DataRefreshControl, {});
-  t.after(() => denetim.unmount());
-  const dugme = findElement(denetim.output, (el) => el.type === 'button');
-  assert.doesNotMatch(dugme.props.className, /is-quiet/);
-  assert.match(dugme.props['aria-label'], /Son güncelleme/);
-  const bildirim = findElement(denetim.output, (el) => el.props.role === 'status');
-  assert.equal(bildirim.props.children, '');
-  assert.doesNotMatch(bildirim.props.className, /is-visible/);
+  const saat = new Date(2026, 7, 27, 9, 47);
+  assert.equal(dataRefreshTime(saat.toISOString(), new Date(2026, 7, 27, 12, 0)), '09:47');
+  assert.match(dataRefreshTime(saat, new Date(2026, 7, 28, 9, 0)), /^27\D08 09:47$/, 'önceki günde gün ve saat birlikte okunur');
+  assert.equal(dataRefreshTime(null), null);
+  assert.equal(dataRefreshTime('bozuk'), null);
 });
 
 test('daha yeni yenilemenin gerisinde kalan hata çağırana başarısızlık olarak dönmez', () => {

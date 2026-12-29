@@ -467,6 +467,8 @@ test('belirsiz karar sonucu yeniden gönderilmez; ön-işlem okuması kesin uzla
   const unreconciled = await offline.actions.decideAssignmentCoordination('c1', { decision: 'APPROVE', version: 'v1' });
   assert.equal(unreconciled.reconciled, false);
   assert.equal(unreconciled.message, OUTCOME_UNKNOWN_UNRECONCILED_MESSAGE);
+  assert.match(unreconciled.message, /Kaydı yenile/);
+  assert.doesNotMatch(unreconciled.message, /sayfayı yenile/i);
   assert.equal(offline.calls.decide, 1);
 });
 

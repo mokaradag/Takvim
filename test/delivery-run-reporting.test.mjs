@@ -562,8 +562,8 @@ for (const persisted of [true, false]) {
     view.render();
     assert.equal(calls, persisted ? 1 : 0);
     assert.equal(findElement(view.output, (node) => node.type === 'button').props.disabled, false);
-    const result = findElement(view.output, (node) => node.props?.role === 'status');
-    assert.match(result.props.children, persisted ? /1 e-posta SMTP/ : /Görev değişiklikleri kaydedilemedi/);
+    const result = findElement(view.output, (node) => node.type?.name === 'BulkNotice');
+    assert.match(result.props.text, persisted ? /1 e-posta SMTP/ : /Görev değişiklikleri kaydedilemedi/);
   });
 }
 
@@ -613,7 +613,7 @@ test('toplu kullanılabilirlik geçici hatadan sonra seçim korunarak yeniden de
   t.after(() => view.unmount());
   await immediate(); view.render();
   assert.equal(findElement(view.output, (node) => node.type === 'button').props.disabled, true);
-  findElement(view.output, (node) => node.props?.children === 'Kullanılabilirliği yeniden denetle').props.onClick();
+  findElement(view.output, (node) => node.props?.['aria-label'] === 'Hatırlatma kullanılabilirliğini yeniden denetle').props.onClick();
   view.render(); await immediate(); view.render();
   const button = findElement(view.output, (node) => node.type === 'button');
   assert.equal(button.props.disabled, false);
@@ -636,7 +636,7 @@ test('0021 yokken toplu eylem kapalı kalır ve modern ayarlar sessizce atılmaz
   await immediate();
   view.render();
   assert.equal(findElement(view.output, (node) => node.type === 'button').props.disabled, true);
-  assert.match(findElement(view.output, (node) => node.props?.role === 'status').props.children, /0021/);
+  assert.match(findElement(view.output, (node) => node.props?.role === 'status').props.children, /bu kurulumda henüz açık değil/);
 
   const before = db.reminderSettings;
   const request = (body) => new Request('http://localhost/reminder-settings', {
@@ -1018,7 +1018,7 @@ test('toplu seçim sınırı görünür ve kayıt beklerken seçim değişirse P
   await send;
   view.render();
   assert.equal(requests, 0);
-  assert.match(find((node) => node.props?.role === 'status').props.children, /güncel seçimi onaylayın/);
+  assert.match(find((node) => node.type?.name === 'BulkNotice').props.text, /güncel seçimi onaylayın/);
 });
 
 for (const initial of [new Response('<html>Oturum</html>'), Response.json({ consolidationReady: false })]) {
@@ -1033,8 +1033,8 @@ for (const initial of [new Response('<html>Oturum</html>'), Response.json({ cons
     await immediate(); view.render();
     const find = (predicate) => findElement(view.output, predicate);
     assert.match(find((node) => node.props?.role === 'status').props.children,
-      initial.headers.get('content-type').includes('json') ? /0021/ : /doğrulanamadı/);
-    find((node) => node.props?.children === 'Kullanılabilirliği yeniden denetle').props.onClick();
+      initial.headers.get('content-type').includes('json') ? /bu kurulumda henüz açık değil/ : /doğrulanamadı/);
+    find((node) => node.props?.['aria-label'] === 'Hatırlatma kullanılabilirliğini yeniden denetle').props.onClick();
     view.render(); await immediate(); view.render();
     assert.equal(find((node) => node.type === 'button').props.disabled, false);
     assert.equal(checks, 2);

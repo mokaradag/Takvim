@@ -64,7 +64,7 @@ export function useKanbanMoves({ explain, shown } = {}) {
     if (writes.current.get(task.id) !== write) return;
     writes.current.delete(task.id);
     if (result?.error?.code === 'DATABASE_UNAVAILABLE') {
-      report('Kayıt sonucu doğrulanamadı. Verileri yenileyin.', true);
+      report('Kayıt sonucu doğrulanamadı. Sayfayı yenileyin.', true);
       return;
     }
     if (result?.ok === false) {
@@ -73,7 +73,7 @@ export function useKanbanMoves({ explain, shown } = {}) {
     }
     const saved = result?.value?.taskUpserts?.find((item) => item.id === task.id);
     if (!saved && result?.value != null) {
-      report('Kayıt sonucu doğrulanamadı. Verileri yenileyin.', true);
+      report('Kayıt sonucu doğrulanamadı. Sayfayı yenileyin.', true);
       return;
     }
     if (!saved || boardStatus(saved) !== stage.status) {

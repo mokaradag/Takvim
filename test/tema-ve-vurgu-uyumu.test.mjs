@@ -432,3 +432,18 @@ test('simge tonları iki temada da metin karşıtlığını sağlar', () => {
     }
   }
 });
+
+test('veri renkleri yazı ve simge rengi olarak doğrudan kullanılmaz', () => {
+  // Açık temada kehribar kart yüzeyinde 2,6:1’de kalır; uyarı metni `-ink` belirtecini kullanır.
+  const klasor = path.join(ROOT, 'src/app/styles');
+  const dosyalar = ['src/app/globals.css', ...fs.readdirSync(klasor, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.css'))
+    .map((entry) => path.join('src/app/styles', entry.name))];
+  const ham = [];
+  for (const dosya of dosyalar) {
+    postcss.parse(read(dosya)).walkDecls('color', (bildirim) => {
+      if (/^var\(--c-[\w-]+\)$/.test(bildirim.value.trim())) ham.push(`${dosya} ${bildirim.parent.selector}`);
+    });
+  }
+  assert.deepEqual(ham, []);
+});

@@ -10,6 +10,8 @@ import {
   MAX_AUTO_REFRESH_INTERVAL_MS,
   MIN_AUTO_REFRESH_INTERVAL_MS,
   resolveAutomaticDataRefreshInterval,
+  DATA_STALE_AFTER_MS,
+  refreshAge,
   shouldSurfaceAutomaticRefreshFailure,
   supportsAutomaticDataRefresh
 } from '../src/state/automaticDataRefresh.js';
@@ -347,11 +349,28 @@ test('yinelenen kurulum Strict Mode altında ikinci döngü oluşturmaz', () => 
   controller.stop();
 });
 
-test('oturum ve yetki hataları mevcut hata akışına aktarılır', () => {
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'SESSION_REQUIRED' }), true);
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'UNAUTHORIZED' }), true);
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'FORBIDDEN' }), true);
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'DATABASE_UNAVAILABLE' }), false);
+test('oturum ve yetki hataları ile eskimiş veri mevcut hata akışına aktarılır; geçici hata sessizdir', () => {
+  const now = Date.parse('2026-12-28T09:00:00.000Z');
+  const surfaced = (code, ageMs) => shouldSurfaceAutomaticRefreshFailure({ code }, new Date(now - ageMs).toISOString(), now);
+  for (const code of ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN']) assert.equal(surfaced(code, 0), true, code);
+  for (const status of [401, 403]) {
+    assert.equal(shouldSurfaceAutomaticRefreshFailure({ status }, new Date(now).toISOString(), now), true);
+  }
+  assert.equal(DATA_STALE_AFTER_MS, 900000);
+  const iso = new Date(now).toISOString();
+  const uyanis = { iso, tick: performance.now() - 60000 };
+  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'NETWORK' }, iso, now + 1800000, uyanis), true, 'uyku sonrası belirsiz tazelikte hata gizlenmez');
+  const karisik = { iso, tick: performance.now() - 600000 };
+  assert.equal(shouldSurfaceAutomaticRefreshFailure({}, iso, now + 1200000, karisik), true);
+  assert.equal(shouldSurfaceAutomaticRefreshFailure({}, iso, now + 840000, karisik), false);
+  assert.ok(refreshAge(iso, uyanis, now + 3600000) < DATA_STALE_AFTER_MS, 'saat ileri alınsa da monoton süre değişmez');
+  for (const saat of [now - 3600000, now + 60000]) {
+    const hata = { code: 'NETWORK' };
+    assert.equal(shouldSurfaceAutomaticRefreshFailure(hata, iso, saat, { iso, tick: performance.now() }), false);
+    assert.equal(shouldSurfaceAutomaticRefreshFailure(hata, iso, saat, { iso, tick: performance.now() - DATA_STALE_AFTER_MS }), true);
+  }
+  assert.equal(surfaced('DATABASE_UNAVAILABLE', 899999), false);
+  assert.equal(surfaced('DATABASE_UNAVAILABLE', DATA_STALE_AFTER_MS), true, 'on beş dakikadır yenilenemeyen veri bildirilir');
 });
 
 test('provider otomatik yenilemeyi güvenli reloadData yaşam döngüsüne bağlar', () => {

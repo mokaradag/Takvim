@@ -250,7 +250,6 @@ export async function ustCubuk(page) {
   await page.waitForFunction(() => document.querySelector('.topbar-company-logo img')?.naturalWidth > 0);
   assert.equal(await page.getByAltText('Kurum logosu').count(), 1);
   await alanIcineSigiyor(bar, logo);
-  await page.locator('.data-refresh-control .data-refresh-label').filter({ hasText: /Son güncelleme/ }).waitFor();
   const yan = page.locator('.sidebar');
   const kenarKarsitligi = () => yan.evaluate((el) => getComputedStyle(el).getPropertyValue('--control-border').trim());
   const yuksek = await kenarKarsitligi();
@@ -360,7 +359,7 @@ export async function klavyeRayi(page) {
   assert.ok(await ad.isVisible(), 'Hesap menüsü açıkken ray daralmamalı.');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.activeElement?.matches('.user-chip'));
-  await page.locator('.topbar .data-refresh-control').focus();
+  await page.locator('.topbar .schedule-request-toggle').focus();
   await ad.waitFor({ state: 'hidden' });
 }
 
@@ -623,6 +622,8 @@ export async function tabloSecimi(page) {
   const tam = await kutu.screenshot();
   assert.ok(!bos.equals(kismi) && !bos.equals(tam) && !kismi.equals(tam), 'Üç seçim durumu farklı görünmeli.');
 
+  // Seçim sürerken toplu işlemler başlık satırının yerini alır; süzgeçler seçim kalkınca döner.
+  await kutu.uncheck();
   await page.emulateMedia({ forcedColors: 'none' });
   const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
   await proje.click();
@@ -997,6 +998,10 @@ export async function kisaBilgin(page) {
   const nokta = await isaretciNoktasi(thread);
   assert.ok(nokta, 'Konuşma akışı görünür olmalı.');
   await page.mouse.move(nokta.x, nokta.y);
+  // Büyük yazıda sınır kesirlidir: Chromium ilk hareketi konuşmanın son cihaz
+  // pikseline harcar ve o hareketi dışarı taşımaz. Zincirleme ayrı harekette ölçülür.
+  await page.mouse.wheel(0, 350);
+  await page.waitForTimeout(600);
   await page.mouse.wheel(0, 350);
   await page.waitForFunction(() => document.querySelector('.rota-assistant-main').scrollTop > 0);
   const gonderNoktasi = await isaretciNoktasi(gonder);
@@ -1010,164 +1015,54 @@ export async function kisaBilgin(page) {
 
 export async function ustCubukDenetimleri(page) {
   const baslik = page.getByRole('heading', { level: 1 });
-  const yenile = page.locator('.data-refresh-control');
-  await alanIcineSigiyor(page.locator('.topbar'), yenile);
-  await alanIcineSigiyor(yenile, yenile.locator('svg'));
+  const zil = page.locator('.schedule-request-toggle');
+  await alanIcineSigiyor(page.locator('.topbar'), zil);
+  await alanIcineSigiyor(zil, zil.locator('svg'));
   assert.ok(await baslik.evaluate((el) => el.clientWidth > 0 && Boolean(el.textContent)));
-  await yenile.tap();
-  await page.locator('.data-refresh-status').filter({ hasText: /^(Güncellendi |Veriler güncellendi)/ }).waitFor();
 }
 
-// Yenileme yanıtını sınama bitene kadar bekletir; bırakma işlevini döndürür.
-async function yenilemeyiBeklet(page) {
-  let birak;
-  const bekle = new Promise((done) => { birak = done; });
-  await page.route('**/api/mergen-rota/snapshot', async (route) => { await bekle; await route.fallback(); });
-  return async () => { birak(); await page.waitForFunction(() => document.querySelector('.data-refresh-control')?.getAttribute('aria-busy') === 'false'); };
-}
-
-async function yenilemeyiBaslat(page) {
-  const dugme = page.locator('.topbar .data-refresh-control');
-  const dokunmatik = await page.evaluate(() => navigator.maxTouchPoints > 0);
-  await (dokunmatik ? dugme.tap() : dugme.click());
-  await page.waitForFunction(() => document.querySelector('.data-refresh-control')?.getAttribute('aria-busy') === 'true');
-}
-
-// Hareket azaltılmışken yenileme: istek sürerken ve tamamlanınca durum,
-// canlandırmaya bağlı olmadan görünür. Veri güncelken geniş görünümde yalnız
-// simge vardır, son güncelleme zamanı ipucundadır; yenileme sürerken ve bitince
-// etiket açılır. Dar görünümde durum balonu belirir.
-export async function yenilemeDurumuGorunur(page) {
-  const dar = page.viewportSize().width <= 760;
-  const dugme = page.locator('.topbar .data-refresh-control');
-  const etiket = dugme.locator('.data-refresh-label');
-  const balon = page.locator('.topbar .data-refresh-status');
-  const gorunur = (konum) => konum.evaluate((el) => {
-    const gorunum = getComputedStyle(el);
-    if (gorunum.clipPath !== 'none' || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-    let sol = 0, sag = innerWidth, ust = 0, alt = innerHeight;
-    // Durum balonu işaretçi almaz; kırpan ataların iç alanlarını geometriyle ölç.
-    for (let ata = el; ata; ata = ata.parentElement) {
-      const stil = getComputedStyle(ata);
-      if (stil.display === 'inline' || (stil.overflowX === 'visible' && stil.overflowY === 'visible')) continue;
-      const r = ata.getBoundingClientRect();
-      const sx = ata.offsetWidth ? r.width / ata.offsetWidth : 1;
-      const sy = ata.offsetHeight ? r.height / ata.offsetHeight : 1;
-      if (stil.overflowX !== 'visible') {
-        const x = r.left + ata.clientLeft * sx;
-        sol = Math.max(sol, x);
-        sag = Math.min(sag, x + ata.clientWidth * sx);
-      }
-      if (stil.overflowY !== 'visible') {
-        const y = r.top + ata.clientTop * sy;
-        ust = Math.max(ust, y);
-        alt = Math.min(alt, y + ata.clientHeight * sy);
-      }
-    }
-    const metin = document.createRange();
-    // Kapsayıcı içindeki doğrudan metin saat veya durumdur; önek ayrıca ölçülür.
-    const parcalar = [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
-      .flatMap((node) => {
-        metin.selectNodeContents(node);
-        return [...metin.getClientRects()];
-      });
-    // Range kutusu font ölçülerini içerir; satır kutusu daha kısa olabilir.
-    const satirYuksekligi = parseFloat(gorunum.lineHeight) * (Number(gorunum.zoom) || 1);
-    return parcalar.length > 0 && parcalar.every((r) => {
-      const fontPayi = Math.max(0, (r.height - satirYuksekligi) / 2) || 0;
-      return r.left >= sol - 1 && r.right <= sag + 1 && r.top + fontPayi >= ust - 1 && r.bottom - fontPayi <= alt + 1;
-    });
-  });
-  await etiket.filter({ hasText: /^Son güncelleme / }).waitFor();
-  const eskiSaat = (await etiket.textContent()).trim().replace(/^Son güncelleme /, '');
-  if (!dar) {
-    assert.equal(await gorunur(etiket), false, 'Veri güncelken üst çubukta yalnız simge görünmeli.');
-    assert.ok((await dugme.getAttribute('title')).includes(eskiSaat), 'Son güncelleme zamanı ipucunda okunmalı.');
-  }
-  const birak = await yenilemeyiBeklet(page);
-  // Yalnız duvar saatini değiştir; otomatik yenileme zamanlayıcısını çalıştırma.
-  await page.clock.setSystemTime(new Date('2026-11-05T09:02:05Z'));
-  assert.equal((await etiket.textContent()).trim(), `Son güncelleme ${eskiSaat}`);
-  await yenilemeyiBaslat(page);
-  const durum = dar ? balon : etiket;
-  assert.equal((await durum.textContent()).trim(), 'Yenileniyor…');
-  const gorunurluguDogrula = async (mesaj) => {
-    assert.ok(await gorunur(durum), mesaj);
-    const kural = await page.addStyleTag({ content: '.data-refresh-status, .data-refresh-label { transform: translateX(-200vw); }' });
-    try {
-      assert.equal(await gorunur(durum), false, 'Pencerenin dışındaki durum görünür sayılmamalı.');
-    } finally {
-      await kural.evaluate((el) => el.remove());
-    }
-    const serit = await page.addStyleTag({ content: '.data-refresh-status.is-visible, .topbar .data-refresh-control .data-refresh-label { overflow: hidden; max-width: 12px; white-space: nowrap; }' });
-    try {
-      assert.equal(await gorunur(durum), false, 'Metnin dar bir şeridi okunabilir sayılmamalı.');
-    } finally {
-      await serit.evaluate((el) => el.remove());
-    }
-    if (dar) {
-      const kirpma = await page.addStyleTag({ content: '.topbar { overflow: hidden; }' });
-      try {
-        assert.equal(await gorunur(durum), false, 'Üst çubuk tarafından kırpılan durum görünür sayılmamalı.');
-      } finally {
-        await kirpma.evaluate((el) => el.remove());
-      }
-    }
-  };
-  await gorunurluguDogrula('İstek sürerken durum görünür olmalı.');
-  assert.equal(await dugme.locator('svg').evaluate((el) => getComputedStyle(el).animationName), 'none',
-    'Hareket azaltılmışken simge dönmemeli.');
-  // Bekletilen istek sürerken dakika değişir; yazılan saat tamamlanma saatidir.
-  await page.clock.setSystemTime(new Date('2026-11-05T09:03:05Z'));
-  const yeniSaat = await page.evaluate(() => new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' }).format(new Date()));
-  assert.notEqual(yeniSaat, eskiSaat, 'Sınama saati önceki güncellemeden farklı olmalı.');
-  await birak();
-  const beklenen = `${dar ? 'Güncellendi' : 'Son güncelleme'} ${yeniSaat}`;
-  await durum.filter({ hasText: beklenen }).waitFor();
-  assert.equal((await durum.textContent()).trim(), beklenen);
-  await gorunurluguDogrula('Tamamlanan yenilemenin yeni zamanı görünür olmalı.');
-  // Önek yalnız geniş görünümde görünür; orta genişlikte saat tek başına kalır.
-  if (!dar) assert.equal(await gorunur(etiket.locator('.data-refresh-label-prefix')), page.viewportSize().width >= 1180);
-  const kural = await page.addStyleTag({ content: '.topbar { opacity: 0 !important; }' });
-  try {
-    assert.equal(await gorunur(durum), false, 'Saydam bir atanın içindeki durum görünür sayılmamalı.');
-  } finally {
-    await kural.evaluate((el) => el.remove());
-  }
-  await page.unroute('**/api/mergen-rota/snapshot');
-}
-
-export async function mobilYenilemeHatasi(page) {
-  const ileti = 'Sentetik yenileme başarısız. Veri kaynağına ulaşılamadı; kısa süre sonra yeniden deneyin.';
+/**
+ * Otomatik yenilemeyi başarısız yanıtla çalıştırır. Saat, verinin eski sayıldığı
+ * süreden fazla ilerler; daha yeni veride geçici hata bildirilmez.
+ */
+async function yenilemeyiAksat(page, message) {
   await page.route('**/api/mergen-rota/snapshot', (route) => route.fulfill({
-    status: 503, json: { error: { code: 'DATABASE_UNAVAILABLE', message: ileti } }
+    status: 503, json: { error: { code: 'DATABASE_UNAVAILABLE', message } }
   }));
-  const balon = page.locator('.topbar .data-refresh-status');
-  const dugme = page.locator('.topbar .data-refresh-control');
-  await dugme.tap();
-  await balon.filter({ hasText: ileti }).waitFor();
-  assert.equal(await dugme.getAttribute('aria-busy'), 'false');
-  await alanIcineSigiyor(page.locator('.topbar'), balon);
-  await karsitligiDogrula(balon, 'Mobil hata metni mavi zeminde okunmalı', 4.5, { kural: 'metin' });
+  await page.clock.fastForward(16 * 60_000);
+  await page.locator('.persistence-status.is-error').waitFor();
+}
 
-  await page.locator('.schedule-request-toggle').tap();
-  const panel = page.getByRole('dialog', { name: 'Bildirimler' });
-  await panel.locator('.schedule-request-card').first().waitFor();
-  // Balon normalde işaretçiyi tutmaz. Bu sınama, çakışmada panelin gerçekten üstte boyandığını da ölçer.
-  const kural = await page.addStyleTag({ content: '.data-refresh-status.is-visible { pointer-events: auto !important; }' });
-  try {
-    const sonuc = await panel.evaluate((el) => {
-      const p = el.getBoundingClientRect();
-      const b = document.querySelector('.data-refresh-status').getBoundingClientRect();
-      const sol = Math.max(p.left, b.left), sag = Math.min(p.right, b.right);
-      const ust = Math.max(p.top, b.top), alt = Math.min(p.bottom, b.bottom);
-      const cakisir = sag > sol && alt > ust;
-      return { cakisir, onde: cakisir && el.contains(document.elementFromPoint((sol + sag) / 2, (ust + alt) / 2)) };
-    });
-    assert.deepEqual(sonuc, { cakisir: true, onde: true });
-  } finally {
-    await kural.evaluate((el) => el.remove());
-  }
+// Üst çubukta yenileme düğmesi yoktur: son güncelleme zamanı hesap menüsünde okunur,
+// yenilenemeyen eski veri ise nedeni ve yeniden deneme düğmesiyle bildirilir.
+export async function sonGuncellemeBilgisi(page) {
+  const okunan = async () => {
+    const gezinme = page.locator('.sidebar-compact-menu');
+    if (await gezinme.isVisible() && await gezinme.getAttribute('aria-expanded') === 'false') await erisVeTikla(page, gezinme);
+    await hesapMenusu(page, 'Ayarlar');
+    const not = page.locator('.action-menu-note');
+    assert.ok(await isaretciNoktasi(not), 'Son güncelleme satırı menüde görünmeli.');
+    await karsitligiDogrula(not, 'Son güncelleme satırı okunmalı', 4.5, { kural: 'metin' });
+    const metin = await not.innerText();
+    await page.keyboard.press('Escape');
+    await not.waitFor({ state: 'detached' });
+    return metin.match(/^Son güncelleme (\d{2}:\d{2})\n/)?.[1];
+  };
+  const eskiSaat = await okunan();
+  assert.ok(eskiSaat, 'Hesap menüsü son güncelleme saatini yazmalı.');
+  const neden = 'Sentetik yenileme başarısız. Veri kaynağına ulaşılamadı.';
+  await yenilemeyiAksat(page, neden);
+  const bildirim = page.locator('.persistence-status.is-error');
+  await bildirim.getByText(neden, { exact: true }).waitFor();
+  const metin = bildirim.locator('.persistence-status-message').last();
+  assert.ok((await metin.innerText()).includes(`(${eskiSaat})`), 'Bildirim ekrandaki verinin saatini yazmalı.');
+  await karsitligiDogrula(metin, 'Yenileme hatası okunmalı', 4.5, { kural: 'metin' });
+  assert.equal(await okunan(), eskiSaat, 'Başarısız yenileme son güncelleme saatini değiştirmemeli.');
+  await page.unroute('**/api/mergen-rota/snapshot');
+  const tekrar = bildirim.getByRole('button', { name: 'Yeniden dene', exact: true });
+  await erisVeTikla(page, tekrar);
+  await bildirim.waitFor({ state: 'detached' });
+  assert.notEqual(await okunan(), eskiSaat, 'Başarılı yenileme saati ilerletmeli.');
 }
 
 export async function ozelVurguBildirimKarsitligi(page) {
@@ -1199,26 +1094,21 @@ export function pusulaAcilisiniKaydet(context) {
   });
 }
 
-export async function pusulaYenilemeSonrasiDurur(page) {
+export async function pusulaBirKezSalinir(page) {
   const igne = page.locator('.sidebar .brand-mark-needle');
-  const calisan = () => igne.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
   await page.waitForFunction(() => window.pusulaAcilisOlaylari.includes('animationend'), null, { timeout: 6000 });
+  // Otomatik yenileme iğneyi yeniden salındırmaz.
+  const yanit = page.waitForResponse('**/api/mergen-rota/snapshot');
+  await page.clock.fastForward(61_000);
+  await yanit;
+  await kareyiBekle(page);
+  assert.equal(await igne.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length), 0);
+  const yon = await igne.evaluate((el) => {
+    const { b, d } = el.ownerSVGElement.getCTM().inverse().multiply(el.getCTM());
+    return { yatay: -b, dikey: -d };
+  });
+  assert.ok(Math.abs(yon.yatay) < 1e-3 && yon.dikey < 0, 'Çizilen iğne kuzeyi göstermeli.');
   assert.deepEqual(await page.evaluate(() => window.pusulaAcilisOlaylari), ['animationstart', 'animationend']);
-  const birak = await yenilemeyiBeklet(page);
-  await yenilemeyiBaslat(page);
-  assert.ok(await calisan() > 0, 'Yenileme sürerken iğne salınmalı.');
-  await birak();
-  for (let i = 0; i < 5; i++) {
-    await page.waitForTimeout(450);
-    assert.equal(await calisan(), 0, 'Yenileme bittikten sonra iğne durağan kalmalı.');
-    const yon = await igne.locator('.brand-mark-needle-seek').evaluate((el) => {
-      const { b, d } = el.ownerSVGElement.getCTM().inverse().multiply(el.getCTM());
-      return { yatay: -b, dikey: -d };
-    });
-    assert.ok(Math.abs(yon.yatay) < 1e-3 && yon.dikey < 0, 'Çizilen iğne kuzeyi göstermeli.');
-  }
-  assert.deepEqual(await page.evaluate(() => window.pusulaAcilisOlaylari), ['animationstart', 'animationend']);
-  await page.unroute('**/api/mergen-rota/snapshot');
 }
 
 export async function seciciYenidenBoyutlanir(page) {
@@ -1347,6 +1237,7 @@ export async function tabloVeRehberKarsitligi(page) {
   const karisik = await cizim();
   await secim.check();
   const tam = await cizim();
+  await secim.uncheck();
   assert.ok(!bos.equals(karisik) && !karisik.equals(tam) && !bos.equals(tam), 'Boş, karışık ve tam seçim birbirinden ayırt edilmeli.');
 
   const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
@@ -1373,24 +1264,9 @@ export async function tabloVeRehberKarsitligi(page) {
   }
 
   await sayfayiAc(page, 'yardim', 'Kullanım Rehberi');
-  const sekmeler = page.locator('.help-page-switch').getByRole('tab');
-  await sekmeler.nth(1).click();
-  const secili = page.locator('.help-page-switch [aria-selected="true"]');
-  await karsitligiDogrula(secili, 'Rehberde seçili bölümün çizgisi görünür olmalı', 3, { kural: 'ic-cizgi' });
-  // Olumsuz denetimler: saydam, zeminle aynı renkli veya hiç olmayan çizgi geçemez.
-  const bozucular = [
-    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px transparent !important; }',
-    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px var(--segment-thumb) !important; }',
-    '.help-page-switch button.active { box-shadow: none !important; }'
-  ];
-  for (const content of bozucular) {
-    const kural = await page.addStyleTag({ content });
-    try {
-      await assert.rejects(karsitligiDogrula(secili, 'Görünmeyen seçim çizgisi', 3, { kural: 'ic-cizgi' }), /Görünmeyen seçim çizgisi/);
-    } finally {
-      await kural.evaluate((el) => el.remove());
-    }
-  }
+  const secili = page.locator('.guide-topics [aria-current]');
+  await karsitligiDogrula(secili, 'Rehberde seçili konu okunabilmeli', 4.5, { kural: 'metin' });
+  await page.locator('.page-help').waitFor({ state: 'detached' });
 }
 
 export async function yonetimOdakHalkasi(page) {
@@ -1511,11 +1387,7 @@ export async function darTakvimOdakVeKonum(page) {
 }
 
 export async function darBildirimHatasi(page) {
-  await page.route('**/api/mergen-rota/snapshot', (route) => route.fulfill({
-    status: 503, json: { error: { code: 'REQUEST_FAILED', message: 'Sentetik yenileme hatası' } }
-  }));
-  await page.locator('.data-refresh-control').click();
-  await page.locator('.persistence-status.is-error').waitFor();
+  await yenilemeyiAksat(page, 'Sentetik yenileme hatası');
   const zil = page.locator('.schedule-request-toggle');
   await zil.click();
   const altEylem = page.getByRole('button', { name: /Tüm talepleri gör/ });
@@ -1823,6 +1695,8 @@ export async function darRaporStudyosuIncelemesi(page, { url }) {
       await baslik.filter({ hasNotText: onceki }).waitFor();
       assert.ok(await baslik.evaluate((el) => el === document.activeElement), 'Klavye odağı sıradaki bölümün başlığına geçmeli.');
       assert.ok(await isaretciNoktasi(baslik), 'Sıradaki bölümün odaklanan başlığı görünür olmalı.');
+      const [serit, secili] = await Promise.all(['.ers-review-nav', '.ers-review-nav [aria-current="true"]'].map((yer) => page.locator(yer).boundingBox()));
+      assert.ok(secili.x >= serit.x - 1 && secili.x + secili.width <= serit.x + serit.width + 1, 'Açılan bölüm yana kayan şeritte görünür olmalı.');
     }
   });
 }
@@ -2035,7 +1909,7 @@ export async function raporStudyosuGecisleri(page, { url, cikti, senaryo, kopru 
     // 1. Evreler: belge aynı kalır, yalnızca bildirilen evrenin işareti eklenir.
     await olusturDugmesi(page).click();
     await kopru.ilerlet('yapilandirma', 'basladi');
-    await durum.filter({ hasText: 'Rapor yapılandırması doğrulanıyor' }).waitFor();
+    await durum.filter({ hasText: 'Yapılandırma doğrulanıyor' }).waitFor();
     assert.deepEqual(await belge.locator('.ers-plan-title').allTextContents(), basliklar, 'Üretim başlayınca belge planı değişmemeli.');
     assert.equal(await dayanaklar.count(), 0, 'Kanıt hazırlanmadan dayanak işareti gösterilmemeli.');
     assert.equal(await belge.evaluate((el) => el.classList.contains('is-settled')), false);
@@ -2116,7 +1990,7 @@ export async function gorevGorunumuAdimi(page) {
 export async function gorevOlusturmaAyrintiTercihi(page) {
   const pencere = page.locator('.task-composer');
   const dugme = (ad) => pencere.getByRole('button', { name: ad, exact: true });
-  const planAlanlari = pencere.locator('.composer-plan-fields');
+  const planAlanlari = page.locator('.composer-layer.is-detailed');
   const tercih = () => page.evaluate(() => JSON.parse(localStorage.getItem('mergen_rota_tweaks_v1')).planDetails);
   const pencereyiAc = async () => {
     await page.locator('.topbar').getByRole('button', { name: 'Yeni görev', exact: true }).click();
@@ -2322,30 +2196,33 @@ export async function olusturVeBekle(page, sema, taslagiAl) {
   return basliklar.jsonValue();
 }
 
+/** Bekleyen her bölümü tek tek inceler. Son bölümden sonra alt çubukta beyan ya da bekleyen karar görünür. */
+export async function bolumleriIncele(page) {
+  const incelenen = page.locator('.ers-review-item.is-reviewed');
+  await page.locator('.ers-review-item').first().waitFor();
+  while (await page.locator('.ers-review-item:enabled:not(.is-reviewed)').count()) {
+    const onceki = await incelenen.count();
+    await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).first().click();
+    await page.waitForFunction((adet) => document.querySelectorAll('.ers-review-item.is-reviewed').length > adet, onceki);
+  }
+}
+
 /** Her bölümü inceler, beyanı işaretler, onaylar ve Word belgesini depo dışındaki kanıt dizinine indirir. */
 async function inceleOnaylaIndir(page, cikti, ad, basliklar, { sonBilesen = false, kanitGorseli = true, kapak, ekGorevi, kapakBasligi } = {}) {
   await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
-  const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
-  await ilerleme.waitFor();
-  for (let adim = 0; adim < 16; adim++) {
-    const [simdi, toplam] = [Number(await ilerleme.getAttribute('aria-valuenow')), Number(await ilerleme.getAttribute('aria-valuemax'))];
-    if (simdi === toplam) break;
-    await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
-    await page.waitForFunction(([onceki]) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, [simdi]);
-  }
+  await bolumleriIncele(page);
   const beyan = page.locator('.ers-statement input[type="checkbox"]');
-  await beyan.check();
   const onay = page.getByRole('button', { name: 'Raporu onayla', exact: true });
   if (sonBilesen) {
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '1 işaretli kayıt' }).waitFor();
-    assert.ok(await onay.isDisabled(), 'Beyan verilse bile açık bileşen kaydı onayı engellemeli.');
-    await page.locator('.ers-review-item').filter({ hasText: 'İşaretli kayıt' }).click();
+    const cubuk = page.locator('.ers-review-bar');
+    await cubuk.getByText('1 işaretli kayıt için karar bekleniyor', { exact: true }).waitFor();
+    assert.equal(await page.locator('.ers-statement input:enabled').count() + await onay.and(page.locator(':enabled')).count(), 0, 'Açık bileşen kaydı varken beyan ve onay açılmamalı.');
+    await cubuk.getByRole('button', { name: 'İşaretli kaydı göster', exact: true }).click();
     const karar = page.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
     await karar.focus();
     await page.keyboard.press('Enter');
-    await page.locator('.ers-approval-checks .is-blocking').waitFor({ state: 'detached' });
-    await beyan.check();
   }
+  await beyan.check();
   await onay.click();
   const indir = page.getByRole('button', { name: 'Word belgesini indir', exact: true });
   await indir.waitFor({ timeout: 20000 });
@@ -3380,18 +3257,11 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
 
     // İncele: açık kayıt onayı engeller; kart incelemede de açılır.
     await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
-    const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
-    await ilerleme.waitFor();
-    for (let adim = 0; adim < 16; adim++) {
-      const [simdi, toplam] = [Number(await ilerleme.getAttribute('aria-valuenow')), Number(await ilerleme.getAttribute('aria-valuemax'))];
-      if (simdi === toplam) break;
-      await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
-      await page.waitForFunction(([onceki]) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, [simdi]);
-    }
-    await page.locator('.ers-statement input[type="checkbox"]').check();
-    const onay = page.getByRole('button', { name: 'Raporu onayla', exact: true });
-    assert.equal(await onay.isDisabled(), true, 'Açık işaret varken onay düğmesi devre dışı olmalı.');
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '4 işaretli ifade için karar bekleniyor' }).waitFor();
+    await bolumleriIncele(page);
+    const cubuk = page.locator('.ers-review-bar');
+    await cubuk.getByText('4 işaretli ifade için karar bekleniyor', { exact: true }).waitFor();
+    assert.equal(await page.locator('.ers-statement input:enabled').count() + await page.getByRole('button', { name: 'Raporu onayla', exact: true }).and(page.locator(':enabled')).count(), 0,
+      'Açık işaret varken beyan ve onay açılmamalı.');
     // Düzenlenen ifade güncel metinde bulunmaz ve satır içinde işaretlenmez; karar bekleyen ifadesi görünen bölüm seçilir.
     const isaretliBolumler = page.locator('.ers-review-item').filter({ has: page.locator('.ers-review-tag.is-issue') });
     const incelemeIfadesi = page.locator('.ers-review-text .ers-claim-phrase.is-acik').first();
@@ -3416,8 +3286,8 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     await kanitlar.focus();
     await page.keyboard.press('Enter');
     await kart.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('.ers-review-card .ers-disclosure-toggle').evaluate((dugme) => document.activeElement === dugme && dugme.getAttribute('aria-expanded') === 'true'),
-      true, 'Kanıta geçerken odak açılan bölümün düğmesine taşınmalı.');
+    assert.equal(await page.locator('#ers-review-panel-kanit').evaluate((panel) => !panel.hidden && panel.contains(document.activeElement)),
+      true, 'Kanıta geçerken odak görünen kanıt listesine taşınmalı.');
     await metinde.focus();
     await page.keyboard.press('Enter');
     const taslakYolu = `/executive/drafts/${sonTaslakKimligi.get(page)}`;
@@ -3426,7 +3296,7 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     const [okuma] = await Promise.all([korumaOkumasi, kart.getByRole('button', { name: 'İnceledim, kararımı verdim' }).click()]);
     if (ilkKorumaYanitsiz) assert.ok(okuma.ok(), 'Yanıtı kaybolan koruma kararı gerçek taslak okunarak doğrulanmalı.');
     await page.locator('.ers-review-text .ers-claim-phrase.is-korundu').first().waitFor();
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '3 işaretli ifade için karar bekleniyor' }).waitFor();
+    await cubuk.getByText('3 işaretli ifade için karar bekleniyor', { exact: true }).waitFor();
     await page.mouse.move(0, 0);
 
     // Kalan kararlar Düzenle aşamasındaki listeden klavyeyle verilir.
@@ -3507,6 +3377,16 @@ async function bolgeSigiyor(page, bolge, ad) {
   });
   assert.deepEqual(tasanlar, [], `${ad}: bölgedeki öğeler sınırı aşmamalı.`);
   assert.ok(await bolge.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${ad}: bölge kendi içinde taşmamalı.`);
+}
+
+/** Dört göstergeli satır belge genişliği ne olursa olsun 3 + 1 bölünmez. */
+async function gostergeSatirlariDengeli(kagit, ad) {
+  const dizilimler = await kagit.locator('.ers-kpis').evaluateAll((satirlar) => satirlar.map((satir) => {
+    const say = new Map();
+    for (const kart of satir.querySelectorAll(':scope > .ers-kpi')) say.set(kart.offsetTop, (say.get(kart.offsetTop) ?? 0) + 1);
+    return [...say.values()];
+  }));
+  assert.ok(dizilimler.every((dizilim) => dizilim.join() !== '3,1'), `${ad}: dört gösterge 3 + 1 bölünmemeli: ${JSON.stringify(dizilimler)}`);
 }
 
 /** Seçeneği klavyeyle (Tab ile gruba girip ok tuşlarıyla) ya da işaretçiyle seçer; odak halkasını doğrular. */
@@ -3644,6 +3524,7 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     await bolgeGoruntusu(page, plan, cikti, `${senaryo.ad}-plan`);
     if (ayar.belge) {
       const [istek, tuval] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
+      await gostergeSatirlariDengeli(page.locator('.ers-paper'), senaryo.ad);
       const yapilandirma = istek.postDataJSON()?.yapilandirma;
       assert.equal(yapilandirma?.sunum?.gorseller, gorsel, 'Üretim isteği seçili sunumu taşımalı.');
       assert.equal(yapilandirma?.istek?.ayrinti, ayrinti, 'Üretim isteği seçili ayrıntıyı taşımalı.');
@@ -3748,6 +3629,7 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
         .filter((el) => el.getBoundingClientRect().right > sinir.right + 1).map((el) => el.dataset.ersBilesen ?? el.className);
     });
     assert.deepEqual(tasanlar, [], `${senaryo.ad}: bileşenler belge sınırını aşmamalı.`);
+    await gostergeSatirlariDengeli(kagit, senaryo.ad);
     const metinTasmasi = await kagit.locator('.ers-rc-caption, .ers-rc-note').evaluateAll((items) =>
       items.filter((el) => {
         const tasiyor = () => el.scrollWidth > el.clientWidth + 1;

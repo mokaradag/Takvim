@@ -38,7 +38,7 @@ export function commitTaskDeletions(persistence, targets, { hasEditorDraft, scop
     const tasks = ids.map((id) => tasksById.get(id));
     if ((scope !== null && taskSelectionScope(current) !== scope)
       || targets.some((target, index) => !matchesTaskDeletionTarget(tasks[index], target))) {
-      reject('CONFLICT', 'Seçili görevler artık aynı durumda değil. Listeyi yenileyip görevleri yeniden seçin.');
+      reject('CONFLICT', 'Seçili görevler artık aynı durumda değil. Sayfayı yenileyip görevleri yeniden seçin.');
     }
     const blocked = taskDeletionAccessIssue(tasks, current.projects);
     if (blocked) reject('TASK_DELETE_SELECTION_BLOCKED', blocked);
@@ -50,7 +50,7 @@ export function commitTaskDeletions(persistence, targets, { hasEditorDraft, scop
       reject('UNSAVED_TASK_CHANGES', 'Seçili görevlerin bekleyen değişiklikleri var. Kaydı tamamlayıp görevleri yeniden seçin.');
     }
     if (current.session?.dataMode === 'actual' && targets.some((task) => !task.version)) {
-      reject('CONFLICT', 'Seçili görevlerin kayıt sürümü eksik. Listeyi yenileyip görevleri yeniden seçin.');
+      reject('CONFLICT', 'Seçili görevlerin kayıt sürümü eksik. Sayfayı yenileyip görevleri yeniden seçin.');
     }
     const changes = { taskDeletes: targets.map(({ id, version }) => ({ id, version })) };
     return changes;

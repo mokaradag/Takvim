@@ -29,6 +29,7 @@ import {
 import { selectAssignableProjects } from '../src/state/appState.js';
 import { hasTaskAssignmentScope } from '../src/server/authorization/authorization.js';
 import { PRIORITIES } from '../src/domain/constants/index.js';
+import { TASK_COLUMNS } from '../src/features/tasks/taskColumns.js';
 
 function read(relativePath) {
   return readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
@@ -241,7 +242,7 @@ test('anlık görüntü sorgusu görünürlüğü değil yalnızca SEÇİLEBİL�
 test('Liste ilerlemeyi ve plan tarihlerini korur efor saatini göstermez', () => {
   const view = read('src/features/tasks/TasksView.jsx');
   for (const label of ['İlerleme', 'Başlangıç', 'Bitiş', 'Termin']) {
-    assert.ok(view.includes(`label="${label}"`), `${label} sütunu Listede kalmalıdır`);
+    assert.ok(TASK_COLUMNS.some((column) => column.label === label), `${label} sütunu Listede kalmalıdır`);
   }
   assert.doesNotMatch(view, /Saat \(P\)|plannedHours|actualHours/);
 });
@@ -254,7 +255,7 @@ test('öncelik kısa pencerede seçilir, çekmecede düzenlenir, Listede süzül
     assert.match(editor, /aria-label="Görev önceliği"/);
     assert.match(editor, /save\(\{ priority: (?:option|priority)\.id \}\)/);
   }
-  assert.match(view, /<FilterableTH label="Öncelik"/);
+  assert.equal(TASK_COLUMNS.find(({ id }) => id === 'priority').type, 'multi');
   // Katalog tektir: ikinci bir öncelik modeli yoktur.
   for (const file of [composer, drawer, view]) assert.match(file, /from '\.\.\/\.\.\/domain\/constants(?:\/index\.js)?'/);
   assert.deepEqual(Object.keys(PRIORITIES), ['critical', 'high', 'medium', 'low']);
@@ -267,7 +268,10 @@ test('yeni görev penceresi ve görev penceresi plan bölümlerini tek yerden ç
   }
   const plan = read('src/features/task-detail/ComposerPlan.jsx');
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  for (const section of ['DatesSection', 'WorkSection', 'RecurrenceSection', 'RelationsSection']) {
+  // İş paketi ve ilerleme çekmecede yan yana, yeni görevde ayrı satırdadır; denetimleri ortaktır.
+  for (const control of ['WbsSelect', 'ProgressInput']) assert.ok(plan.includes(`<${control}`) && sections.includes(`<${control}`), control);
+  assert.ok(drawer.includes('<WorkSection'));
+  for (const section of ['DatesSection', 'RecurrenceSection', 'RelationsSection']) {
     for (const [name, source] of [['yeni görev penceresi', plan], ['görev penceresi', drawer]]) {
       assert.ok(source.includes(`<${section}`), `${section}, ${name} içinde kalmalıdır`);
     }

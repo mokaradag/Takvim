@@ -18,12 +18,16 @@ import { addDays, fmtISO } from '../../scheduling/dates';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
 import { ExternalAssigneePicker } from '../assignment-coordination/ExternalAssigneePicker.jsx';
 import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
+import { ComposerBody } from './ComposerBody.jsx';
 import { ComposerPeople } from './ComposerPeople.jsx';
-import { ComposerPlan } from './ComposerPlan.jsx';
+import { ComposerPlanSummary, composerPlanFields } from './ComposerPlan.jsx';
 import { ComposerTitle } from './ComposerTitle.jsx';
 import { TaskCreatorByline } from './TaskCreatorByline.jsx';
+import { TaskNoteInput } from './TaskNoteInput.jsx';
 import { TaskTagSelect } from './TaskTagSelect.jsx';
 import { CalendarWarnings, ComposerField } from './taskFields.jsx';
+import { resolveComposerLayout } from './composerLayout.js';
+import { planGroupSummaries } from './planDetailsSummary.js';
 import { TASK_FORM_VIEWS } from './taskFormViews.js';
 import { StatusControl, isMilestone, milestoneTogglePatch } from './taskPlanSections.jsx';
 import { useTaskEditorFields } from './useTaskEditorFields.jsx';
@@ -41,6 +45,9 @@ function dueShortcuts(base) {
  * penceresindeki bütün alanları aynı pencerede açar; Sade görünüm planı tek
  * satırda özetler. Görünüm değiştirmek taslağı değiştirmez. Pencere kendi kayıt
  * yolunu kurmaz: taslak, yetki ve bölümler görev penceresiyle ortaktır.
+ *
+ * Alanlar burada bir kez kurulur; yerlerini düzen tercihi belirler
+ * (bkz. composerLayout.js).
  */
 export function TaskComposer({
   restoreFocusRef,
@@ -69,8 +76,9 @@ export function TaskComposer({
   requestDraft,
   onRequestDraftChange,
   creator = null,
-  newTask = null
+  layout: layoutPreference
 }) {
+  const layout = resolveComposerLayout(layoutPreference);
   const dialogRef = useRef(null);
   const titleRef = useRef(null);
   const initialTask = useRef(task);
@@ -94,12 +102,14 @@ export function TaskComposer({
     || staleWbsAction.selected !== task.wbsId || staleWbsAction.root !== wbsAdvisoryRoot);
   const wbsButtonRef = useRef(null);
   const chooseWbs = useRef(false);
+  // Açılır bölümlü düzende açık duran bölüm.
+  const [openGroup, setOpenGroup] = useState('dates');
   useEffect(() => {
     if (!staleWbsAction && chooseWbs.current && planDetailsOpen) {
       chooseWbs.current = false;
       (wbsButtonRef.current?.disabled ? titleRef.current : wbsButtonRef.current)?.focus();
     }
-  }, [planDetailsOpen, staleWbsAction]);
+  }, [planDetailsOpen, staleWbsAction, openGroup]);
   const title = task.task || '';
 
   const dateValid = () => {
@@ -139,15 +149,6 @@ export function TaskComposer({
     runSubmit(action, wbsAdvisoryRoot ?? task.wbsId);
   };
 
-  // Pencereden açılan yeni proje, durum katmanına yansıdığında bu taslağa seçilir.
-  const [createdProjectId, setCreatedProjectId] = useState(null);
-  useEffect(() => {
-    if (!createdProjectId || !projectOptions.some((option) => option.value === createdProjectId)) return;
-    setCreatedProjectId(null);
-    changeProject(createdProjectId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createdProjectId, projectOptions]);
-
   const priority = normalizePriorityId(task.priority);
   // İlişki, tekrar üretimi ve atama talebi taslağın alanlarında görünmez.
   const changed = () => notifyAssignees || hasUnsavedChanges || title.trim() || task.description?.trim()
@@ -160,29 +161,14 @@ export function TaskComposer({
   useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, restoreFocusRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving || Boolean(staleWbsAction) });
 
   // Yarım yazılmış bir tarih, alanı kapatınca sessizce kaybolmasın.
-  const changeView = (open) => { if (!isSaving && open !== planDetailsOpen && dateValid()) onPlanDetailsChange?.(open); };
+  const changeView = (open) => {
+    if (isSaving || open === planDetailsOpen || !dateValid()) return false;
+    onPlanDetailsChange?.(open);
+    return true;
+  };
+  const changeGroup = (id) => { if (dateValid()) setOpenGroup(id); };
   const viewRef = useRef(null);
   const peopleSectionRef = useRef(null);
-  const bodyRef = useRef(null);
-  const mainRef = useRef(null);
-  useEffect(() => {
-    const body = bodyRef.current;
-    const main = mainRef.current;
-    if (!planDetailsOpen || !body || !main) {
-      if (body) delete body.dataset.stickyMain;
-      return undefined;
-    }
-    const update = () => {
-      const fits = body.clientHeight > 0 && main.scrollHeight + 16 <= body.clientHeight;
-      body.dataset.stickyMain = String(fits);
-    };
-    update();
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const observer = new ResizeObserver(update);
-    observer.observe(body);
-    observer.observe(main);
-    return () => observer.disconnect();
-  }, [planDetailsOpen]);
   const [defaultSaved, setDefaultSaved] = useState(false);
   const saveDefaultView = () => {
     onDefaultPlanDetailsChange?.(planDetailsOpen);
@@ -205,12 +191,141 @@ export function TaskComposer({
   };
   const calendarWarnings = getTaskCalendarWarnings(task, { projects, calendars });
 
+  const fields = {
+    project: (
+      <ComposerField label="Proje">
+        <SearchableSelect
+          value={task.projectId || ''}
+          options={projectOptions}
+          onChange={changeProject}
+          ariaLabel="Proje"
+          placeholder="Proje seçin"
+          searchPlaceholder="Proje kodu, adı veya türüyle ara"
+          maxVisible={60}
+          wrap
+        />
+      </ComposerField>
+    ),
+    due: (
+      <>
+        <ComposerField label="Termin">
+          <DateInput key={dateRevision}
+            value={task.targetFinish || ''}
+            onChange={(value) => save({ targetFinish: value || null })}
+            ariaLabel="Termin"
+            allowEmpty={!selfOnly}
+          />
+          <div className="composer-due" role="group" aria-label="Termin kısayolları">
+            {dueShortcuts(todayKey).map((shortcut) => (
+              <button
+                key={shortcut.label}
+                type="button"
+                className="btn ghost sm"
+                aria-pressed={task.targetFinish === shortcut.value}
+                onClick={() => { setDateRevision((value) => value + 1); save({ targetFinish: shortcut.value }); }}
+              >
+                {shortcut.label}
+              </button>
+            ))}
+          </div>
+        </ComposerField>
+        <CalendarWarnings warnings={calendarWarnings.filter((warning) => warning.field === 'targetFinish')} />
+      </>
+    ),
+    people: (
+      <ComposerField label="Sorumlular">
+        <div ref={peopleSectionRef} style={{ display: 'contents' }}>
+          <ComposerPeople
+            assignees={selectedAssignees}
+            people={candidatePeople}
+            options={personOptions}
+            editable={canManageAssignees}
+            lastLocked={lastAssigneeLocked}
+            onAdd={addAssignee}
+            onRemove={removeAssignee}
+          />
+        </div>
+        {selfOnly && <p className="composer-note">Bu projede yalnızca kendinize görev açabilirsiniz.</p>}
+        {/* Bekleyen talep Sade görünümde de okunur: kaydedilince gönderilir. */}
+        {(planDetailsOpen || assignmentRequests.requested.length > 0) && (
+          <ExternalAssigneePicker
+            disabled={isSaving}
+            assignedSicils={(task.assigneeIds || []).map(String)}
+            canAssignDirectly={assignmentRequests.canAssignDirectly}
+            onAssignDirectly={addDirectoryAssignee}
+            requestedAssignees={assignmentRequests.requested}
+            onRequestAssignee={assignmentRequests.requestAssignee}
+            onCancelRequest={cancelExternalRequest}
+            requestNote={assignmentRequests.note}
+            onRequestNoteChange={assignmentRequests.setNote}
+          />
+        )}
+      </ComposerField>
+    ),
+    priority: (
+      <ComposerField label="Öncelik">
+        <div className="seg" role="group" aria-label="Görev önceliği">
+          {Object.values(PRIORITIES).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className={priority === option.id ? 'active' : undefined}
+              aria-pressed={priority === option.id}
+              onClick={() => { if (priority !== option.id) save({ priority: option.id }); }}
+            >
+              <PriorityIcon id={option.id} size={12} /> {option.label}
+            </button>
+          ))}
+        </div>
+      </ComposerField>
+    ),
+    status: <ComposerField label="Durum"><StatusControl task={task} onChange={save} /></ComposerField>,
+    tag: (
+      <ComposerField label="Etiket">
+        <TaskTagSelect value={task.keyword} project={selectedProject} tags={projectTags} onChange={(keyword) => save({ keyword })} />
+      </ComposerField>
+    ),
+    note: (
+      <TaskNoteInput
+        id="yeni-gorev-not"
+        title={<label className="composer-label" htmlFor="yeni-gorev-not">Not</label>}
+        rows={3}
+        value={task.description}
+        onChange={(description) => save({ description })}
+        placeholder="İsteğe bağlı"
+      />
+    ),
+    milestone: canManageStructure && (
+      <ComposerField label="Kilometre taşı">
+        <Switch label="Kilometre taşı" checked={isMilestone(task)} onChange={(next) => save(milestoneTogglePatch(task, next))} />
+        <span className="composer-aside">Sıfır süreli dönüm noktası, tek gün.</span>
+      </ComposerField>
+    ),
+    planSummary: (
+      <ComposerPlanSummary
+        task={task}
+        wbs={allWbs}
+        successorCount={successorCount}
+        generateSeries={generateSeries}
+        onOpen={() => {
+          // Basılan satır yerini plan alanlarına bırakır; odak görünüm seçimine geçer.
+          if (changeView(true)) viewRef.current?.querySelector('[aria-pressed="false"]')?.focus();
+        }}
+      />
+    ),
+    ...(planDetailsOpen && composerPlanFields({
+      task, tasks, wbs: allWbs, wbsButtonRef, generateSeries, wbsOptions, wbsAtRoot: wbsAdvisoryRoot != null,
+      canChooseWbs, canManageStructure, canManageRecurrence, projects, calendars, calendar, warnings: calendarWarnings,
+      isSaving, onChange: save, onUpdateRelatedTask, onPrepareSeries
+    }))
+  };
+
   return (
-    <div className="composer-layer">
+    <div className={`composer-layer${planDetailsOpen ? ` is-detailed is-${layout}` : ''}`}>
       <div className="composer-backdrop" onClick={() => {
         if (!isSaving && !staleWbsAction && !changed() && !hasUncommittedDate() && dateValid()) onClose();
       }} />
-      <section ref={dialogRef} className={`task-composer${planDetailsOpen ? ' is-detailed' : ''}`} role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={staleWbsAction ? '' : undefined}>
+      <section ref={dialogRef} className="task-composer" role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={staleWbsAction ? '' : undefined}>
         <header className="composer-head">
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
           <div className="composer-view" ref={viewRef}>
@@ -226,173 +341,39 @@ export function TaskComposer({
         </header>
 
         <fieldset className="composer-form" disabled={isSaving}>
-          <div className="composer-body" ref={bodyRef}>
-            <ComposerTitle
-              titleRef={titleRef}
-              title={title}
-              missing={titleMissing}
-              people={candidatePeople}
-              projectOptions={projectOptions}
-              canManageAssignees={canManageAssignees}
-              onType={(value) => { setTitleMissing(false); save({ task: value }); }}
-              onPick={(suggestion, value) => {
-                save({ task: value });
-                if (suggestion.kind === 'person') addAssignee(suggestion.value);
-                else if (suggestion.kind === 'project') changeProject(suggestion.value);
-                else save({ priority: suggestion.value });
-              }}
-              onSubmit={() => submit(onSave)}
-            />
-
-            <div className="composer-main" ref={mainRef}>
-              <ComposerField label="Proje">
-                <SearchableSelect
-                  value={task.projectId || ''}
-                  options={projectOptions}
-                  onChange={changeProject}
-                  ariaLabel="Proje"
-                  placeholder="Proje seçin"
-                  searchPlaceholder="Proje kodu, adı veya türüyle ara"
-                  maxVisible={60}
-                  style={{ flex: 1, minWidth: 0 }}
-                />
-                {newTask?.canCreateProjects && (
-                  <button type="button" className="btn ghost" onClick={() => newTask.openProject(setCreatedProjectId)}>
-                    <Icons.Plus size={13} /> Yeni proje
-                  </button>
-                )}
-              </ComposerField>
-
-              <ComposerField label="Termin">
-                <DateInput key={dateRevision}
-                  value={task.targetFinish || ''}
-                  onChange={(value) => save({ targetFinish: value || null })}
-                  ariaLabel="Termin"
-                  allowEmpty={!selfOnly}
-                  style={{ width: 168 }}
-                />
-                <div className="composer-due" role="group" aria-label="Termin kısayolları">
-                  {dueShortcuts(todayKey).map((shortcut) => (
-                    <button
-                      key={shortcut.label}
-                      type="button"
-                      className="btn ghost sm"
-                      aria-pressed={task.targetFinish === shortcut.value}
-                      onClick={() => { setDateRevision((value) => value + 1); save({ targetFinish: shortcut.value }); }}
-                    >
-                      {shortcut.label}
-                    </button>
-                  ))}
-                </div>
-              </ComposerField>
-
-              <CalendarWarnings warnings={calendarWarnings.filter((warning) => warning.field === 'targetFinish')} />
-              <ComposerField label="Sorumlular">
-                <div ref={peopleSectionRef} style={{ display: 'contents' }}>
-                  <ComposerPeople
-                    assignees={selectedAssignees}
-                    people={candidatePeople}
-                    options={personOptions}
-                    editable={canManageAssignees}
-                    lastLocked={lastAssigneeLocked}
-                    onAdd={addAssignee}
-                    onRemove={removeAssignee}
-                  />
-                </div>
-                {selfOnly && <p className="composer-note">Bu projede yalnızca kendinize görev açabilirsiniz.</p>}
-                {/* Bekleyen talep Sade görünümde de okunur: kaydedilince gönderilir. */}
-                {(planDetailsOpen || assignmentRequests.requested.length > 0) && (
-                  <ExternalAssigneePicker
-                    disabled={isSaving}
-                    assignedSicils={(task.assigneeIds || []).map(String)}
-                    canAssignDirectly={assignmentRequests.canAssignDirectly}
-                    onAssignDirectly={addDirectoryAssignee}
-                    requestedAssignees={assignmentRequests.requested}
-                    onRequestAssignee={assignmentRequests.requestAssignee}
-                    onCancelRequest={cancelExternalRequest}
-                    requestNote={assignmentRequests.note}
-                    onRequestNoteChange={assignmentRequests.setNote}
-                  />
-                )}
-              </ComposerField>
-
-              <ComposerField label="Öncelik">
-                <div className="seg" role="group" aria-label="Görev önceliği">
-                  {Object.values(PRIORITIES).map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className={priority === option.id ? 'active' : undefined}
-                      aria-pressed={priority === option.id}
-                      onClick={() => { if (priority !== option.id) save({ priority: option.id }); }}
-                    >
-                      <PriorityIcon id={option.id} size={12} /> {option.label}
-                    </button>
-                  ))}
-                </div>
-              </ComposerField>
-
-              <ComposerField label="Etiket">
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <TaskTagSelect value={task.keyword} project={selectedProject} tags={projectTags} onChange={(keyword) => save({ keyword })} />
-                </div>
-              </ComposerField>
-
-              <ComposerField label="Not" labelFor="yeni-gorev-not">
-                <textarea
-                  id="yeni-gorev-not"
-                  className="input"
-                  rows={2}
-                  value={task.description || ''}
-                  onChange={(event) => save({ description: event.target.value })}
-                  placeholder="İsteğe bağlı"
-                />
-              </ComposerField>
-
-              {planDetailsOpen && (
-                <>
-                  <ComposerField label="Durum"><StatusControl task={task} onChange={save} /></ComposerField>
-                  {canManageStructure && (
-                    <ComposerField label="Kilometre taşı">
-                      <Switch label="Kilometre taşı" checked={isMilestone(task)} onChange={(next) => save(milestoneTogglePatch(task, next))} />
-                      <span className="composer-aside">Sıfır süreli dönüm noktası, tek gün.</span>
-                    </ComposerField>
-                  )}
-                  <TaskCreatorByline task={task} people={people} fallback={creator} />
-                </>
-              )}
-            </div>
-
-            <ComposerPlan
-              task={task}
-              tasks={tasks}
-              wbsButtonRef={wbsButtonRef}
-              successorCount={successorCount}
-              generateSeries={generateSeries}
-              wbs={allWbs}
-              wbsOptions={wbsOptions}
-              wbsAtRoot={wbsAdvisoryRoot != null}
-              canChooseWbs={canChooseWbs}
-              canManageStructure={canManageStructure}
-              canManageRecurrence={canManageRecurrence}
-              projects={projects}
-              calendars={calendars}
-              calendar={calendar}
-              warnings={calendarWarnings}
-              open={planDetailsOpen}
-              isSaving={isSaving}
-              onToggle={() => changeView(!planDetailsOpen)}
-              onChange={save}
-              onUpdateRelatedTask={onUpdateRelatedTask}
-              onPrepareSeries={onPrepareSeries}
-            />
-          </div>
+          <ComposerBody
+            detailed={planDetailsOpen}
+            layout={layout}
+            fields={fields}
+            summaries={layout === 'akilli' ? planGroupSummaries(task, allWbs, { successorCount, generateSeries }) : null}
+            openGroup={openGroup}
+            onOpenGroup={changeGroup}
+            title={(
+              <ComposerTitle
+                titleRef={titleRef}
+                title={title}
+                missing={titleMissing}
+                people={candidatePeople}
+                projectOptions={projectOptions}
+                canManageAssignees={canManageAssignees}
+                onType={(value) => { setTitleMissing(false); save({ task: value }); }}
+                onPick={(suggestion, value) => {
+                  save({ task: value });
+                  if (suggestion.kind === 'person') addAssignee(suggestion.value);
+                  else if (suggestion.kind === 'project') changeProject(suggestion.value);
+                  else save({ priority: suggestion.value });
+                }}
+                onSubmit={() => submit(onSave)}
+              />
+            )}
+          />
         </fieldset>
 
         {saveError && <div className="drawer-save-error" role="alert">{saveError}</div>}
 
         <footer className="composer-foot">
           <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
+          {planDetailsOpen && <TaskCreatorByline task={task} people={people} fallback={creator} />}
           <div className="composer-actions">
             <button type="button" className="btn" onClick={() => submit(onCreateNext)} disabled={isSaving}><Icons.ArrowRight size={14} aria-hidden="true" /> Oluştur ve yenisine geç</button>
             <button type="button" className="btn primary" onClick={() => submit(onSave)} disabled={isSaving} aria-busy={isSaving}>
@@ -421,6 +402,7 @@ export function TaskComposer({
             onClick: () => {
               setStaleWbsAction(null);
               chooseWbs.current = true;
+              setOpenGroup('wbs');
               if (!planDetailsOpen) onPlanDetailsChange?.(true);
             }
           }}

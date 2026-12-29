@@ -272,7 +272,7 @@ export function SystemPerformanceTab({ enabled = true }) {
         <div className="sysadmin-table-wrap">
           {/* Tabloya ERİŞİLEBİLİR AD verilir; ekran okuyucu kullanıcısı sayfadaki
               öteki tablolardan ayırabilmelidir. */}
-          <DataTable className="tbl sysadmin-table" aria-label="Yavaş işlemler" rows={operations} columns={OPERATION_COLUMNS}
+          <DataTable tableId="islemler" className="tbl sysadmin-table" aria-label="Yavaş işlemler" rows={operations} columns={OPERATION_COLUMNS}
             rowKey={(row) => row.operation} initialSort={SLOWEST_FIRST} />
         </div>
       </AdminSection>

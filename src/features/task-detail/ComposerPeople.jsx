@@ -41,7 +41,7 @@ export function ComposerPeople({ assignees, people, options, editable, lastLocke
           emptyText="Eklenebilecek başka personel bulunamadı."
           maxVisible={60}
           compact
-          style={{ width: 190 }}
+          style={{ width: 160 }}
         />
       )}
     </div>

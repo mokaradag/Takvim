@@ -170,12 +170,15 @@ const DURUMLAR = {
   ]
 };
 
+/** Sürekli dönmeyen bütün geçişler biter; yarı saydam ya da yolda olan öğe ölçülmez. */
+const hareketBitsin = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+
 /** Senaryonun açtığı son sayfanın bütün durumlarını gezer ve ölçer. */
 export async function planlamaKarsitligi(page, { senaryo }) {
   const eksikler = [];
   for (const [ad, ac] of DURUMLAR[senaryo.sayfalar.at(-1)]) {
     await ac(page);
-    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+    await hareketBitsin(page);
     const hedef = {
       'görünüm paneli': '.gantt-menu', 'seçili görev': '.gantt-row.is-selected .gantt-name',
       ipucu: '.rich-tip', 'sütun süzgeci': '.col-filter-pop', 'ağaç': '.wbs-row',
@@ -209,6 +212,13 @@ export async function planlamaKarsitligi(page, { senaryo }) {
   }
   if (senaryo.sayfalar.at(-1) !== 'gantt') return;
   await duzen(page, 'Çizelge').click();
+  // Düzen değişimi bitmeden ölçülürse denetlenecek çubuk henüz çizilmemiş olur.
+  const dolgu = page.locator('.gantt-scroll .gantt-bar > i').first();
+  await dolgu.waitFor();
+  await hareketBitsin(page);
+  // Tarih aralığına göre bütün dolgular yatay görünümün dışında kalabilir.
+  await dolgu.evaluate((oge) => oge.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+  assert.deepEqual((await kontrastEksikleri(page, '.gantt-scroll')).eksikler.filter((e) => e.tur === 'ilerleme'), []);
   // Dolgu çubuğun rengine boyanınca ilerleme okunmaz; ölçüm bunu da yakalamalıdır.
   const gorunmez = await page.addStyleTag({ content: '.gantt-bar { background: #444 !important; } .gantt-bar > i { background: #444 !important; }' });
   try {

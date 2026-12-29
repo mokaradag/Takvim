@@ -68,6 +68,8 @@ const WRITER_P95_CAP_SECONDS = Object.freeze({ otomatik: 240, yuksek_kalite: 600
 
 const bench = await import('../test/helpers/executiveReportWriterBenchmark.mjs');
 const writer = await import('../src/server/ai/report/reportWriter.js');
+const { REPORT_WRITER_TIMEOUT_BOUNDS } = await import('../src/domain/ai/aiModelRegistry.js');
+const { createAiDeadline, createDocumentWatch, raceWithAbort } = await import('../src/server/ai/aiDeadline.js');
 const { AI_REQUEST_TIMEOUT_BOUNDS, parseAiBooleanFlag, validateAiBaseUrl } = await import('../src/server/ai/aiConfig.js');
 const { computeEffectiveOutputTokenLimit } = await import('../src/server/ai/aiGateway.js');
 const { createOpenAiCompatibleProvider } = await import('../src/server/ai/providers/openAiCompatibleProvider.js');
@@ -163,7 +165,7 @@ function parseOptionalPositiveInt(value, flagName) {
 }
 
 function validRequestTimeout(value) {
-  return Number.isSafeInteger(value) && value >= AI_REQUEST_TIMEOUT_BOUNDS.min && value <= AI_REQUEST_TIMEOUT_BOUNDS.max;
+  return Number.isSafeInteger(value) && value >= REPORT_WRITER_TIMEOUT_BOUNDS[0] && value <= REPORT_WRITER_TIMEOUT_BOUNDS[1];
 }
 
 function validRunConcurrency(value) {
@@ -174,7 +176,7 @@ function parseOnPremRequestTimeout(value) {
   if (value === undefined) return AI_REQUEST_TIMEOUT_BOUNDS.fallback;
   const parsed = parseOptionalPositiveInt(value, '--istek-suresi-ms');
   if (!validRequestTimeout(parsed)) {
-    throw new Error(`--istek-suresi-ms ${AI_REQUEST_TIMEOUT_BOUNDS.min} ile ${AI_REQUEST_TIMEOUT_BOUNDS.max} arasında olmalıdır.`);
+    throw new Error(`--istek-suresi-ms ${REPORT_WRITER_TIMEOUT_BOUNDS[0]} ile ${REPORT_WRITER_TIMEOUT_BOUNDS[1]} arasında olmalıdır.`);
   }
   return parsed;
 }
@@ -326,13 +328,22 @@ export async function listOnPremModels(config, { fetchImpl = null } = {}) {
   return result.models;
 }
 
-async function callOnPrem(request, config, model, effectiveOutputTokens, sampling, requestTimeoutMs) {
+async function callOnPrem(request, config, model, effectiveOutputTokens, sampling, requestTimeoutMs, parentSignal) {
   const provider = createOpenAiCompatibleProvider({});
-  const completion = await provider.chatCompletion({
-    baseUrl: config.baseUrl, apiKey: config.apiKey, model, messages: request.messages,
-    maxOutputTokens: effectiveOutputTokens, sampling, strictDocument: true, signal: AbortSignal.timeout(requestTimeoutMs)
-  });
-  return completion;
+  const deadline = createAiDeadline({ timeoutMs: requestTimeoutMs, parentSignal });
+  const watch = createDocumentWatch(deadline.signal);
+  try {
+    return await raceWithAbort(() => provider.chatCompletion({
+      baseUrl: config.baseUrl, apiKey: config.apiKey, model, messages: request.messages,
+      maxOutputTokens: effectiveOutputTokens, sampling, strictDocument: true,
+      signal: watch.signal, onProgress: watch.touch
+    }), watch.signal);
+  } catch (error) {
+    throw deadline.failure() ?? watch.failure() ?? error;
+  } finally {
+    watch.dispose();
+    deadline.dispose();
+  }
 }
 
 export function selectEntries(set, list) {
@@ -399,7 +410,7 @@ async function runScenario(entry, context) {
     extra = { efor: VEKIL_EFFORT, dusunme: parsed.thinking, tasiyici_sure_ms: transportMs };
   } else {
     try {
-      const completion = await callOnPrem(request, onPrem, model, effectiveOutputTokens, sampling, requestTimeoutMs);
+      const completion = await callOnPrem(request, onPrem, model, effectiveOutputTokens, sampling, requestTimeoutMs, context.signal);
       const transportMs = Math.round(performance.now() - transportStart);
       text = completion.text;
       finishReason = completion.finishReason;

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { Spinner } from '../../components/Loader';
+import { BulkNotice } from '../tasks/BulkNotice.jsx';
 import {
   classifyOutlookBulkTasks,
   outlookActionAvailability,
@@ -13,7 +14,7 @@ import { addTasksToOutlook } from './outlookSubscriptionStore.js';
 import { useOutlookCalendar } from './useOutlookCalendar.js';
 
 /**
- * "Seçilenleri Outlook'a Ekle" — tek kullanıcı eylemi, bağımsız davetler.
+ * "Outlook’a ekle" — tek kullanıcı eylemi, bağımsız davetler.
  *
  * Her görev kendi iCalendar davetini alır; görevler tek bir randevuda
  * birleştirilmez, çünkü her biri ayrı ayrı güncellenebilir ve iptal edilebilir
@@ -26,6 +27,7 @@ export function OutlookBulkAction({ tasks = [], onCompleted = null, action = add
   const { state, actualDataMode } = useOutlookCalendar();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const button = useRef(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -34,7 +36,14 @@ export function OutlookBulkAction({ tasks = [], onCompleted = null, action = add
   }, []);
   useEffect(() => {
     if (!result) return undefined;
-    const timer = setTimeout(() => { if (mountedRef.current) setResult(null); }, 8000);
+    const timer = setTimeout(() => {
+      if (!mountedRef.current) return;
+      const trigger = button.current;
+      if (trigger?.parentElement?.querySelector('.tasks-bulk-notice')?.contains(document.activeElement)) {
+        (trigger.disabled ? trigger.closest('.tasks-bulk-bar')?.querySelector('button:not(:disabled)') : trigger)?.focus();
+      }
+      setResult(null);
+    }, 8000);
     return () => clearTimeout(timer);
   }, [result]);
 
@@ -80,16 +89,16 @@ export function OutlookBulkAction({ tasks = [], onCompleted = null, action = add
     <span className="outlook-bulk-action">
       <button
         type="button"
-        className="btn sm outlook-action-button"
+        ref={button} className="btn ghost sm outlook-action-button"
         disabled={disabled}
         aria-busy={busy}
         title={blocked || `Seçili ${eligible.length} görevi kendi Outlook takviminize ekleyin`}
         onClick={submit}
       >
-        {busy ? <Spinner size={13} /> : <Icons.Calendar size={13} />}
-        <span>{busy ? 'Ekleniyor…' : "Seçilenleri Outlook'a Ekle"}</span>
+        {busy ? <Spinner size={13} /> : <Icons.Calendar size={14} aria-hidden="true" />}
+        <span>{busy ? 'Ekleniyor…' : 'Outlook’a ekle'}</span>
       </button>
-      {result && <span className={`outlook-action-result ${result.tone}`} role="status">{result.text}</span>}
+      {result && <BulkNotice trigger={button} tone={result.tone} text={result.text} onDismiss={() => setResult(null)} />}
     </span>
   );
 }

@@ -1,10 +1,10 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icons } from '../icons';
 import { useDataLifecycle } from '../../state/hooks';
 import { DATA_MODES } from '../../data/dataMode';
 import { corporateLoginHref } from './actualAuthBootstrap.js';
-import { BOOT_STEPS, BootScreen } from './BootScreen.jsx';
+import { BootScreen } from './BootScreen.jsx';
 import { useDataMode } from './DataModeContext';
 
 /**
@@ -53,16 +53,14 @@ export function AppDataBoundary({ children }) {
     if (sessionRequired) window.location.replace(loginHref);
   }, [loginHref, sessionRequired]);
 
-  // Perde yalnızca burada gerçekten gösterildiyse uygulamanın üzerinden çekilir.
   const waiting = !hasLoadedOnce && (dataStatus === 'loading' || dataStatus === 'error');
-  const [curtain, setCurtain] = useState(waiting);
-  const dropCurtain = useCallback(() => setCurtain(false), []);
+  if (!waiting) return children;
 
   let screen = {
     title: 'Veriler yükleniyor',
     message: 'Çalışma alanınız hazırlanıyor.',
   };
-  if (waiting && dataStatus === 'error') {
+  if (dataStatus === 'error') {
     screen = sessionRequired
       ? {
         title: 'Kurumsal oturum yenileniyor',
@@ -82,12 +80,5 @@ export function AppDataBoundary({ children }) {
       };
   }
 
-  return (
-    <>
-      {!waiting && children}
-      {(waiting || curtain) && (
-        <BootScreen step={BOOT_STEPS.DATA} {...screen} leaving={!waiting} onLeft={dropCurtain} />
-      )}
-    </>
-  );
+  return <BootScreen {...screen} />;
 }

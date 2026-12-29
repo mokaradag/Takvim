@@ -2,11 +2,13 @@
 import { useMemo, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { Segmented } from '../../../components/Segmented.jsx';
-import { Avatar, PriorityIcon, StatusIcon } from '../../../components/ui';
+import { PriorityIcon, StatusIcon } from '../../../components/ui';
 import { chartBody } from './AnswerChart.jsx';
 import { renderInline } from './AssistantInline.jsx';
 import { toneClass } from './grafik/ortak.jsx';
-import { opensWithChart, priorityId, readAnswerTable, sourceIds, statusId, tableForms } from './yanitTablosu.js';
+import { inlineText } from './assistantMarkdown.js';
+import { PeopleNames, PersonMark, useNamedPeople } from './yanitKisileri.jsx';
+import { opensWithChart, priorityId, readAnswerTable, rowLabels, sourceIds, statusId, tableForms } from './yanitTablosu.js';
 
 /**
  * Kanıtlı yanıtın tablosu tek bir sayfadır: üstte ölçüt ve görünüm seçimi, isteğe göre grafik, her zaman tablo, altta
@@ -24,6 +26,8 @@ const FORMS = Object.freeze({
 });
 const TABLE_ONLY = 'tablo';
 const RIGHT_ALIGNED = ['count', 'late', 'percent'];
+/** Adları kişi olabilen satırlar; görev, proje ve dönem adları rehberde aranmaz. */
+const PEOPLE_ROWS = new Set(['person', 'group', 'other']);
 const ROW_WORD = Object.freeze({ tr: 'satır', en: 'rows' });
 
 /** Kart ya da kaynak bağlanan hücre kendi düğümleriyle, düz metin hücresi anlamıyla çizilir. */
@@ -47,18 +51,9 @@ function NameCell({ row }) {
   );
 }
 
-/** Metin hücresi kimlik kanıtı taşımaz; yalnız baş harfleri gösterilir. */
-function PersonMark({ name }) {
-  return <span className="answer-person-mark" aria-hidden="true"><Avatar lookupPerson={false} name={name} size="sm" /></span>;
-}
-
-/** Kişi satırının adı baş harfleriyle başlar. */
-function RowName({ kind, name, children }) {
-  return kind === 'person' ? <span className="answer-person"><PersonMark name={name} />{children}</span> : children;
-}
-
-function PeopleCell({ text }) {
-  return <span className="answer-people">{text}</span>;
+/** Kişi satırının adı fotoğrafıyla başlar; `people` satırlarda kişi yoksa `null`dır. */
+function RowName({ people, label, name, children }) {
+  return people ? <span className="answer-person"><PersonMark name={name} found={people.get(label)} />{children}</span> : children;
 }
 
 /** Sayının yanındaki ince çubuk, sütunun en büyük değerine (oranda %100’e) göredir. */
@@ -77,7 +72,7 @@ function MarkedCell({ mark, text }) {
 
 /** Sütunun türüne göre hücre; tanınmayan değer olduğu gibi yazılır. */
 const CELLS = {
-  people: ({ text }) => <PeopleCell text={text} />,
+  people: ({ text, sources }) => <PeopleNames text={text} sources={sources} />,
   status: ({ text }) => (statusId(text) ? <MarkedCell mark={<StatusIcon id={statusId(text)} />} text={text} /> : text),
   priority: ({ text }) => (priorityId(text) ? <MarkedCell mark={<PriorityIcon id={priorityId(text)} />} text={text} /> : text),
   late: ({ text, value, max }) => (value > 0 ? <MeterCell late text={text} ratio={value / max} /> : <span className="answer-quiet">{text}</span>),
@@ -88,10 +83,10 @@ const CELLS = {
   }
 };
 
-function cellContent(column, row) {
+function cellContent(column, row, sources) {
   const text = column.texts[row];
   const draw = text === '—' ? null : CELLS[column.kind];
-  return draw ? draw({ text, value: column.values[row], max: Math.max(...column.values), measure: column.measure }) : text;
+  return draw ? draw({ text, value: column.values[row], max: Math.max(...column.values), measure: column.measure, sources }) : text;
 }
 
 /** Birden çok tarih sütunu dar görünümde adlarıyla ayrılır (`is-paired`). */
@@ -102,7 +97,7 @@ const cellClass = (column, columns) => [
 ].filter(Boolean).join(' ');
 
 /** Dar kapta satırlar alt alta dizilir: tablo rolleri açıkça yazılır, sütun adı hücrenin yanında görünür. */
-function SheetTable({ block, table, links, start }) {
+function SheetTable({ block, table, labels, people, sources, links, start }) {
   const inline = inlineDrawer(links, start);
   return (
     <div className="assistant-md-table answer-table" tabIndex={0} role="group" aria-label="Tablo">
@@ -118,7 +113,7 @@ function SheetTable({ block, table, links, start }) {
           {block.rows.map((cells, row) => (
             <tr key={row} role="row">
               <td role="cell" className="is-name">
-                <RowName kind={table.rowKind} name={table.rows[row].name}>
+                <RowName people={people} label={labels[row]} name={table.rows[row].name}>
                   {isPlain(cells[0]) ? <NameCell row={table.rows[row]} /> : <span>{inline(cells[0], `${row}-0`)}</span>}
                 </RowName>
               </td>
@@ -126,7 +121,7 @@ function SheetTable({ block, table, links, start }) {
                 const cell = cells[column.index] || [];
                 return (
                   <td key={column.index} role="cell" className={cellClass(column, table.columns)} data-label={column.label}>
-                    {isPlain(cell) ? cellContent(column, row) : inline(cell, `${row}-${column.index}`)}
+                    {isPlain(cell) ? cellContent(column, row, sources) : inline(cell, `${row}-${column.index}`)}
                   </td>
                 );
               })}
@@ -138,11 +133,11 @@ function SheetTable({ block, table, links, start }) {
   );
 }
 
-function SheetChart({ form }) {
+function SheetChart({ form, people }) {
   return (
     <div className={`assistant-chart answer-sheet-chart is-${form.spec.type}`} role="group" aria-label={form.spec.title}>
       <div className="assistant-chart-head"><span className="assistant-chart-title">{form.spec.title}</span></div>
-      {chartBody(form.spec, { ...form.extra, tabled: true })}
+      {chartBody(form.spec, { ...form.extra, people, tabled: true })}
     </div>
   );
 }
@@ -166,7 +161,12 @@ const drawnSources = (block, evidenceIds) => {
  */
 export function AnswerSheet({ block, criteria = null, source = null, evidenceIds, bindings = null, starts, quiet = false }) {
   const table = useMemo(() => readAnswerTable(block), [block]);
-  const forms = useMemo(() => tableForms(table, drawnSources(source, evidenceIds)), [table, source, evidenceIds]);
+  const cited = useMemo(() => drawnSources(source, evidenceIds), [source, evidenceIds]);
+  const forms = useMemo(() => tableForms(table, cited), [table, cited]);
+  const sources = useMemo(() => cited.map((id) => evidenceIds.get(id)), [cited, evidenceIds]);
+  const labels = useMemo(() => rowLabels(table.rows), [table]);
+  const named = useNamedPeople(labels, sources, table.rowKind === 'person');
+  const people = PEOPLE_ROWS.has(table.rowKind) ? named : null;
   const { view, choose, form } = useSheetView(table, forms, quiet);
   const links = { evidenceIds, bindings };
   return (
@@ -178,8 +178,8 @@ export function AnswerSheet({ block, criteria = null, source = null, evidenceIds
             options={[[TABLE_ONLY, 'Tablo', Icons.Table], ...forms.map(({ id }) => [id, ...FORMS[id]])]} />
         )}
       </div>
-      {form && <SheetChart key={form.id} form={form} />}
-      <SheetTable block={block} table={table} links={links} start={starts.table} />
+      {form && <SheetChart key={form.id} form={form} people={people} />}
+      <SheetTable block={block} table={table} labels={labels} people={people} sources={sources} links={links} start={starts.table} />
       {source && <p className="answer-sheet-source">{inlineDrawer(links, starts.source)(source.children, 's')}</p>}
     </div>
   );
@@ -188,6 +188,9 @@ export function AnswerSheet({ block, criteria = null, source = null, evidenceIds
 /** Sıralı ad–sayı listesi: her satır kendi çubuğuyla; metin, kart ve kaynak düğmeleri yerindedir. */
 export function RankedList({ block, ratios, evidenceIds, bindings = null, start = 0 }) {
   const inline = inlineDrawer({ evidenceIds, bindings }, start);
+  const labels = useMemo(() => block.items.map(([paragraph]) => inlineText(paragraph.children[0].children)), [block]);
+  const sources = useMemo(() => block.items.flatMap(([item]) => drawnSources(item, evidenceIds).map(id => evidenceIds.get(id))), [block, evidenceIds]);
+  const people = useNamedPeople(labels, sources);
   return (
     <ul className="assistant-md-list answer-ranks">
       {block.items.map(([paragraph], index) => {
@@ -195,6 +198,7 @@ export function RankedList({ block, ratios, evidenceIds, bindings = null, start 
         return (
           <li key={index}>
             <span className="answer-rank-name">
+              {people && <PersonMark name={labels[index]} found={people.get(labels[index])} />}
               <span>{inline([name], `${index}-n`)}</span>
             </span>
             <span className="sr-only">{dash.value}</span>

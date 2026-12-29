@@ -137,30 +137,48 @@ test('kurumsal karşılaştırma sorusu yalnız yönetim kapsamı olana önerili
   assert.ok(!metinler.some((text) => kapsamli.test(text) || /ekib/i.test(text)), metinler.join(' '));
 });
 
-test('açılışta kurumsal yedigen bir kez taşa dönüşür; bitince çizgi kalmaz, sonraki karşılamada yinelenmez', (t) => {
+const bitir = (node, animationName) => act(() => {
+  const event = new window.Event('animationend', { bubbles: true });
+  Object.defineProperty(event, 'animationName', { value: animationName });
+  node.dispatchEvent(event);
+});
+
+test('kurumsal yedigen her karşılamada bir kez taşa dönüşür; bitince çizgi kalmaz, yeniden çizim başlatmaz', () => {
   const content = assistantWelcome(alan({ tasks: HAFTA }));
-  const ilk = mountDom(AssistantWelcome, { content });
-  const tas = () => ilk.host.querySelector('.rota-week');
-  assert.equal(tas().getAttribute('class'), 'rota-week is-opening');
-  assert.equal(tas().querySelectorAll('.rota-week-emblem[aria-hidden="true"] path').length, 5);
-  assert.deepEqual([...tas().querySelectorAll('.rota-week-count')].map((node) => node.textContent), content.faces.map((face) => String(face.count)), 'sayılar baştan yazılıdır');
-  const bitir = (node, animationName) => act(() => {
-    const event = new window.Event('animationend', { bubbles: true });
-    Object.defineProperty(event, 'animationName', { value: animationName });
-    node.dispatchEvent(event);
-  });
-  const sayilar = tas().querySelectorAll('.rota-week-count');
-  bitir(sayilar[0], 'rota-week-number');
-  bitir(sayilar[6], 'assistant-chart-fade');
-  assert.ok(tas().querySelector('.rota-week-emblem'));
-  bitir(sayilar[6], 'rota-week-number');
-  assert.equal(tas().getAttribute('class'), 'rota-week');
-  assert.equal(tas().querySelector('.rota-week-emblem'), null);
-  ilk.unmount();
-  const sonraki = mountDom(AssistantWelcome, { content });
-  t.after(() => sonraki.unmount());
-  assert.equal(sonraki.host.querySelector('.rota-week').getAttribute('class'), 'rota-week is-settling');
-  assert.equal(sonraki.host.querySelector('.rota-week-emblem'), null);
+  for (const kacinci of ['ilk', 'sonraki']) {
+    const view = mountDom(AssistantWelcome, { content });
+    const tas = () => view.host.querySelector('.rota-week');
+    assert.equal(tas().getAttribute('class'), 'rota-week is-opening', kacinci);
+    assert.equal(tas().querySelectorAll('.rota-week-emblem[aria-hidden="true"] path').length, 5);
+    assert.deepEqual([...tas().querySelectorAll('.rota-week-count')].map((node) => node.textContent), content.faces.map((face) => String(face.count)), 'sayılar baştan yazılıdır');
+    const ayni = tas();
+    view.render({ content: { ...content }, firstName: 'Ayşe' });
+    assert.equal(tas(), ayni, 'yenilenen veri süren hareketi baştan başlatmaz');
+    const sayilar = tas().querySelectorAll('.rota-week-count');
+    bitir(sayilar[0], 'rota-week-number');
+    bitir(sayilar[6], 'assistant-chart-fade');
+    assert.ok(tas().querySelector('.rota-week-emblem'));
+    bitir(sayilar[6], 'rota-week-number');
+    assert.equal(tas().getAttribute('class'), 'rota-week');
+    view.render({ content: { ...content } });
+    assert.equal(tas().querySelector('.rota-week-emblem'), null);
+    view.unmount();
+  }
+});
+
+test('kaynak seçimi ve hareket tercihi karşılama hareketini yeniden başlatmaz', (t) => {
+  const content = assistantWelcome(alan({ tasks: HAFTA }));
+  const view = mountDom(AssistantWelcome, { content });
+  t.after(() => view.unmount());
+  view.render({ content, rotaSelected: false });
+  assert.equal(view.host.querySelector('.rota-week'), null);
+  view.render({ content });
+  assert.equal(view.host.querySelector('.rota-week').getAttribute('class'), 'rota-week', 'Rota verisine dönünce taş son hâliyledir');
+  const sakin = mountDom(AssistantWelcome, { content, reducedMotion: true });
+  t.after(() => sakin.unmount());
+  assert.equal(sakin.host.querySelector('.rota-week-emblem'), null);
+  sakin.render({ content, reducedMotion: false });
+  assert.equal(sakin.host.querySelector('.rota-week').getAttribute('class'), 'rota-week');
 });
 
 test('taş tek sekme durağıdır; ok tuşları yüzleri gezer, seçim yalnız soruyu verir', (t) => {

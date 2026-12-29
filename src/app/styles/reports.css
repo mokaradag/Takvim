@@ -254,6 +254,7 @@
 .activity-select > .input { padding-left: 32px; }
 
 .activity-scroll {
+  position: relative;
   flex: 1 1 0;
   min-height: var(--workspace-scroll-min);
   overflow: auto;

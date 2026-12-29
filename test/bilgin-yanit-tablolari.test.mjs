@@ -7,6 +7,7 @@ import test from 'node:test';
 import React, { act } from 'react';
 import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 import { createAssistantMarkdownParser } from '../src/features/ai/assistant/assistantMarkdown.js';
+import { ANSWER_CHART_FENCE } from '../src/domain/ai/answerChart.js';
 import { answerSections, isoDate, rankedList, readAnswerTable, sourceIds, tableForms } from '../src/features/ai/assistant/yanitTablosu.js';
 
 const { AssistantMarkdown } = await import('../src/features/ai/assistant/AssistantMarkdown.jsx');
@@ -162,6 +163,17 @@ test('genel sohbetin tabloları ve listeleri olduğu gibi kalır', (t) => {
   assert.ok(host.querySelector('.assistant-md-table table'));
 });
 
+test('grafiği çizilen sıralı liste aynı çubukları yinelemez; sayıları farklıysa çubuklar kalır', (t) => {
+  const liste = '- **Yüksek** — **2** görev 【R1】\n- **Düşük** — **1** görev 【R1】\n- **Kritik** — **1** görev 【R1】';
+  const grafik = (kritik) => `\`\`\`${ANSWER_CHART_FENCE}\n${JSON.stringify({ version: 1, locale: 'tr', type: 'bar', title: 'Açık görev', unit: 'count', evidence: ['R1'],
+    items: [{ label: 'Kritik', value: kritik }, { label: 'Yüksek', value: 2 }, { label: 'Düşük', value: 1 }] })}\n\`\`\``;
+  const ayni = ciz(t, `${grafik(1)}\n\n${liste}`).host;
+  assert.ok(ayni.querySelector('figure.assistant-chart'));
+  assert.equal(ayni.querySelector('.answer-ranks'), null);
+  assert.deepEqual([...ayni.querySelectorAll('.assistant-md-list > li')].map((satir) => satir.textContent), ['Yüksek — 2 görev 1', 'Düşük — 1 görev 1', 'Kritik — 1 görev 1']);
+  assert.equal(ciz(t, `${grafik(3)}\n\n${liste}`).host.querySelectorAll('.answer-ranks > li').length, 3);
+});
+
 test('sıralı liste oranlı çubuklarla çizilir; biçimi farklı liste sade kalır', (t) => {
   const satir = (ad, sayi) => `- **${ad}** — **${sayi}** görev 【R1】`;
   const { host } = ciz(t, [satir('Selin Çelik', 5), satir('Mehmet Kaya', 3), satir('Elif Arslan', 0)].join('\n'));
@@ -271,4 +283,12 @@ test('Sayı görünümündeki talep ve karar iletileri ölçü değildir', () =>
     assert.equal(tur('Açık görev'), 'count');
     assert.deepEqual(turler(satirlar), []);
   }
+});
+
+test('ilgisiz grafik ve adaş satırları sıralama çubuklarını kaldırmaz', () => {
+  const blok = parse('- **Ali** — **5** görev 【R1】\n- **Ali** — **3** görev 【R1】\n- **Ayşe** — **2** görev 【R1】')[0];
+  const items = [{ label: 'Ali', value: 3 }, { label: 'Ayşe', value: 2 }];
+  assert.deepEqual(rankedList(blok, [{ evidence: ['R2'], items }]), [1, 0.6, 0.4]);
+  const tekil = parse('- **A** — **5** görev 【R1】\n- **B** — **3** görev 【R1】\n- **C** — **2** görev 【R1】')[0];
+  assert.deepEqual(rankedList(tekil, [{ evidence: ['R1'], items: ['X', 'Y', 'Z'].map(label => ({ label })) }]), [1, 0.6, 0.4]);
 });

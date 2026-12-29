@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useRef, useState } from 'react';
 import { FilterableTH } from '../../components/ui-extras.jsx';
+import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { DateFilterableTH } from '../../components/DateFilterableTH.jsx';
 import {
   TASK_PRIORITY_FILTER_OPTIONS,
@@ -73,6 +74,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
   const [columnFilters, setColumnFilters] = useState({});
   const [organizationSelection, setOrganizationSelection] = useState(createEmptyOrgFilter);
   const [sort, setSort] = useState({ key: KPI_DEFAULT_SORT_KEY, dir: 'asc' });
+  const order = useColumnOrder('gorevler', KPI_COLUMNS);
   const [error, setError] = useState(null);
   const resumeFocusRef = useRef(null);
   const selectedTask = useSelectedTask();
@@ -219,16 +221,16 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
             <div className="kpi-organization-filters"><TaskOrganizationFilterControls organization={organization} /></div>
             {error && <p role="alert" className="schedule-modal-error">{error}</p>}
             <div className="detail-list-scroll">
-              <table className="table detail-list-table">
+              <table className="table detail-list-table kpi-task-table">
                 <caption className="sr-only">{title} görevleri</caption>
-                <thead><tr>
-                  {KPI_COLUMNS.map((column) => (column.filterType === 'date'
-                    ? <DateFilterableTH key={column.key} label={column.label} {...columnProps(column.key)} />
-                    : <FilterableTH key={column.key} label={column.label} {...columnProps(column.key)}
+                <thead><ColumnHeadRow order={order}>
+                  {order.columns.map((column) => (column.filterType === 'date'
+                    ? <DateFilterableTH key={column.key} columnId={column.key} label={column.label} {...columnProps(column.key)} />
+                    : <FilterableTH key={column.key} columnId={column.key} label={column.label} {...columnProps(column.key)}
                         filterType={column.filterType} filterOptions={column.filterType === 'multi' ? filterOptions(column.key) : undefined} />))}
-                </tr></thead>
+                </ColumnHeadRow></thead>
                 <tbody>{paged.rows.map((task) => <tr key={task.id}>
-                  {KPI_COLUMNS.map((column) => <td key={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
+                  {order.columns.map((column) => <td key={column.key} data-column={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
                 </tr>)}</tbody>
               </table>
               {!filtered.length && <p className="empty">Bu filtrelerle eşleşen görev yok.</p>}

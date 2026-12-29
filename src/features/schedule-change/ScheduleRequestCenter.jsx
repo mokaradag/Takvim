@@ -17,6 +17,7 @@ import {
   notificationCenterItems
 } from '../notifications/notificationCenterItems.js';
 import { ScheduleRequestDetails } from './ScheduleRequestDetails.jsx';
+import { dateTime } from './requestInboxPresentation.js';
 import { RequestStatus } from './requestParts.jsx';
 import { requestDates, scheduleDifferenceSummary } from './scheduleChangePresentation.js';
 import { reduceScheduleRequestCenterOpen, scheduleRequestCenterViewState } from './scheduleRequestCenterState.js';
@@ -50,7 +51,7 @@ function NotificationModalPortal({ children }) {
  * altyapısı yoktur; her kaynak yalnızca sınırlı bir önizleme taşır ve tam
  * geçmiş Talepler sayfasında ayrıca sayfalanır.
  */
-export function ScheduleRequestCenter({ onNavigate, onDetailChange }) {
+export function ScheduleRequestCenter({ onNavigate, onDetailChange, hidden = false }) {
   const requests = useScheduleRequests();
   const coordinations = useAssignmentCoordinations();
   const taskEvents = useTaskNotifications();
@@ -99,7 +100,7 @@ export function ScheduleRequestCenter({ onNavigate, onDetailChange }) {
     hasRequests,
     isOpen: requestCenterOpen,
     disabled: requestToggleDisabled
-  } = scheduleRequestCenterViewState(listed, open);
+  } = scheduleRequestCenterViewState(listed, open && !hidden);
 
   // Panel açılır pencere katmanında (`--z-popover`) çizilir; tuzak önceliği de
   // budur. Panel açıkken dar ekrana geçen Bilgin sayfası (çekmece katmanı) onu
@@ -108,8 +109,8 @@ export function ScheduleRequestCenter({ onNavigate, onDetailChange }) {
     onClose: () => setOpen(false), enabled: requestCenterOpen, priority: 200, blocksCommandPalette: true });
 
   useEffect(() => {
-    setOpen((current) => reduceScheduleRequestCenterOpen(current, { type: 'sync', hasRequests }));
-  }, [hasRequests]);
+    setOpen((current) => !hidden && reduceScheduleRequestCenterOpen(current, { type: 'sync', hasRequests }));
+  }, [hasRequests, hidden]);
 
   useEffect(() => {
     if (!requestCenterOpen) return undefined;
@@ -187,7 +188,7 @@ export function ScheduleRequestCenter({ onNavigate, onDetailChange }) {
                         diyerek kendi başlığıyla çelişiyordu. */}
                     <span>{scheduleSummary || item.detail
                       || (item.source === NOTIFICATION_SOURCES.SCHEDULE_REQUEST ? 'Plan tarihleri için değişiklik' : '')}</span>
-                    <time>{item.sortAt ? new Date(item.sortAt).toLocaleString('tr-TR') : ''}</time>
+                    <time dateTime={item.sortAt || undefined}>{item.sortAt ? dateTime(item.sortAt) : ''}</time>
                   </button>
                 );
               })}

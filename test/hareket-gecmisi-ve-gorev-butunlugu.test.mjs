@@ -123,7 +123,10 @@ test('eski sunucu yanıtında parts alanı yokken Akış ve Defter bileşenleri 
   assert.match(flowMount.host.textContent, /18 Eyl 2026/);
   flowMount.unmount();
 
-  const ledgerMount = mountDom(ActivityLedger, { items: [legacyItem], columns: [], onOpenHistory: () => {} });
+  const ledgerMount = mountDom(ActivityLedger, {
+    items: [legacyItem], onOpenHistory: () => {},
+    columns: [['period', 'Zaman'], ['person', 'Kişi'], ['projectId', 'Proje'], ['taskText', 'Görev'], ['kind', 'İşlem']].map(([key, label]) => ({ key, label }))
+  });
   assert.match(ledgerMount.host.textContent, /Eski sunucu görevi/);
   assert.match(ledgerMount.host.textContent, /18 Eyl 2026/);
   ledgerMount.unmount();

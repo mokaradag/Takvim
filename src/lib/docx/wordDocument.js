@@ -126,7 +126,7 @@ function table({ header = null, rows, align = [] }, context, { level, style }) {
     properties,
     tag('w:tblGrid', null, widths.map((width) => tag('w:gridCol', { 'w:w': width }))),
     header ? tableRow(header, { ...options, style: 'TabloBasligi', properties: tag('w:tblHeader') }) : '',
-    rows.map((row) => tableRow(row, { ...options, style: 'Tablo' }))) + paragraph('Aralik', '');
+    rows.map((row, index) => tableRow(row, { ...options, style: rows.length < 16 && index < rows.length - 1 ? 'TabloDevami' : 'Tablo' }))) + paragraph('Aralik', '');
 }
 
 function list(block, context, { level, style, quotes = 0 }) {
@@ -137,7 +137,7 @@ function list(block, context, { level, style, quotes = 0 }) {
   return block.items.map((item) => !item.length ? paragraph('Liste', '', marker) : item.map((child, index) => {
     // İm yalnızca maddenin ilk paragrafındadır; devamı aynı girintide sürer.
     if (index === 0 && ['paragraph', 'heading'].includes(child.type)) {
-      return paragraph(child.type === 'heading' ? headingStyle(child) : 'Liste', inline(child.children, context), marker);
+      return paragraph(child.type === 'heading' ? headingStyle(child) : 'Liste', inline(child.children, context), (child.keepNext ? KEEP_NEXT : '') + marker);
     }
     const lead = index === 0 ? paragraph('Liste', '', marker) : '';
     return lead + renderBlock(child, context, { level: depth + quotes + 1, style, quotes });
@@ -149,7 +149,8 @@ const RULE = tag('w:pBdr', null, line('bottom', { 'w:sz': 4, 'w:space': 1, 'w:co
 const blockInset = ({ level, style }) => (style === 'Alinti' ? QUOTE_BAR : '') + indent(level);
 const headingStyle = block => `Heading${Math.min(Math.max(block.level, 1), 7)}`;
 const BLOCKS = new Map(Object.entries({
-  paragraph: (block, context, { level, style }) => paragraph(style || block.style || 'Normal', inline(block.children, context), indent(level)),
+  // `keepNext`: paragraf, altındaki tablo ya da yanıtla aynı sayfada kalır.
+  paragraph: (block, context, { level, style }) => paragraph(style || block.style || 'Normal', inline(block.children, context), (block.keepNext ? KEEP_NEXT : '') + indent(level)),
   heading: (block, context, position) => paragraph(headingStyle(block), inline(block.children, context), blockInset(position)),
   code: (block, context, position) => (block.language ? paragraph('Kaynak', run(block.language, []), KEEP_NEXT + blockInset(position)) : '')
     + paragraph('Kod', run(block.text, []), blockInset(position)),
@@ -228,6 +229,7 @@ const STYLES = [
   { id: 'Liste', name: 'Liste', paragraphXml: spacing({ after: 40 }) },
   { id: 'Kod', name: 'Kod', paragraphXml: CODE_SHADE, runXml: CODE_FONT + points(19) },
   { id: 'Tablo', name: 'Tablo', paragraphXml: spacing({ before: 50, after: 50, line: 240, lineRule: 'auto' }), runXml: points(20) },
+  { id: 'TabloDevami', name: 'Bağlı Tablo Satırı', base: 'Tablo', paragraphXml: KEEP_NEXT },
   { id: 'TabloBasligi', name: 'Tablo Başlığı', base: 'Tablo', paragraphXml: KEEP_NEXT, runXml: BOLD + MUTED + points(18) },
   { id: 'Aralik', name: 'Aralık', paragraphXml: spacing({ after: 60, line: 120, lineRule: 'exact' }) }
 ];

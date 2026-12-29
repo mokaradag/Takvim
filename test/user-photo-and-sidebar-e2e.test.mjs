@@ -258,7 +258,7 @@ test('kenar çubuğu footer kısayolu kaldırıldı, Yardım sayfası ve gezinme
   }
   // Yardım sayfası ve gezinme öğesi yerinde.
   assert.match(navigation, /id: 'yardim'/);
-  assert.match(shell, /case 'yardim': return <HelpView access=\{access\} onOpenWelcome=\{openWelcome\} \/>;/);
+  assert.match(shell, /case 'yardim': return <HelpView topics=\{topics\}/);
 
   // Tema ve oturum kapatma denetimleri hesap menüsünde korunur.
   assert.match(panel, /onToggleTheme/);
@@ -307,7 +307,7 @@ test('paylaşılan Avatar bileşeni fotoğrafı gösterir ve hata durumunda baş
 test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik taşır', () => {
   const callSites = [
     'src/components/shell/ProjectCreateDialog.jsx',
-    'src/features/tasks/TasksView.jsx',
+    'src/features/tasks/taskCells.jsx',
     'src/features/gantt/GanttRow.jsx',
     'src/features/task-detail/ComposerPeople.jsx',
     'src/features/dashboard/Horizon.jsx',

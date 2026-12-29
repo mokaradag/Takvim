@@ -1,4 +1,5 @@
 'use client';
+import { watchLayoutFallback } from '../../lib/zoom.js';
 import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -6,6 +7,7 @@ import dynamic from 'next/dynamic';
 import { AssistantMark } from '../AssistantMark.jsx';
 import { Icons } from '../icons';
 import { HeptagonContour } from '../ui';
+import { ColumnOrderProvider } from '../ColumnOrder.jsx';
 import { PeopleDirectoryProvider } from '../PeopleDirectoryContext.jsx';
 import { SearchableSelect } from '../SearchableSelect';
 import { DashboardView } from '../../features/dashboard/DashboardView';
@@ -18,7 +20,10 @@ import { KanbanView } from '../../features/kanban/KanbanView';
 import { ReportsView } from '../../features/reports/ReportsView';
 import { ExecutiveReportPage } from '../../features/reports/ExecutiveReportPage.jsx';
 import { TeamView } from '../../features/team/TeamView';
-import { HelpView } from '../../features/help/HelpView';
+import { GuidePanel, HelpView } from '../../features/help/HelpView';
+import { PageHelp } from '../../features/help/GuideParts.jsx';
+import { resolveGuideLayout } from '../../features/help/guideLayouts.js';
+import { guideTopics, topicOfView } from '../../features/help/guideTopics.js';
 import { SettingsView } from '../../features/settings/SettingsView';
 import { NewTaskButton } from '../../features/task-detail/NewTaskButton.jsx';
 import { TaskDetailOverlay } from '../../features/task-detail/TaskDetailOverlay';
@@ -50,7 +55,6 @@ import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
 import { PopoversSuspended, hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
-import { DataRefreshControl } from './DataRefreshControl';
 import { ASSISTANT_PAGE_ONLY_QUERY, resolveAssistantPlace } from './assistantPlace.js';
 import {
   ASSISTANT_PAGE_META,
@@ -72,10 +76,12 @@ import {
 import { PlanViewTabs } from './PlanViewTabs';
 import { OldTasksNotice } from './OldTasksNotice';
 import { ProjectExportMenu } from './ProjectExportMenu';
+import { ScreenExitButton } from './ScreenExitButton.jsx';
 import { SidebarUserPanel } from './SidebarUserPanel';
 import { readSidebarPreference, writeSidebarPreference } from './sidebarPreference.js';
 import { WelcomeFlow } from './WelcomeFlow';
 import { completeWelcome, readWelcomeState } from './welcomeState.js';
+import { useScreenView } from './useScreenView.js';
 import { DailyBrief } from '../../features/daily-brief/DailyBrief.jsx';
 import { markDailyBriefShown } from '../../features/daily-brief/dailyBrief.js';
 import { useDailyBrief } from '../../features/daily-brief/useDailyBrief.js';
@@ -182,6 +188,7 @@ export default function AppShell() {
   const resumeWorkspace = assistantDocked && assistantRequest.fromPalette && !cmdOpen
     ? () => setAssistantRequest(current => ({ ...current, fromPalette: false })) : undefined;
   const changeAssistantOpen = useCallback((open) => { if (open) openAssistant(); else { openIntent.current += 1; setAssistantOpen(false); } }, [openAssistant]);
+  const changeColumnOrders = useCallback((value) => setTweak('columnOrders', value), [setTweak]);
   const changeAssistantPage = useCallback((page) => setTweak('assistantPlace', page ? 'sayfa' : 'yan'), [setTweak]);
   const takeAssistantDraft = useCallback(() => setAssistantRequest((current) => ({ ...current, draft: '' })), []);
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
@@ -228,6 +235,10 @@ export default function AppShell() {
     if (narrowSidebar) setSidebarKeyboardOpen(false);
   }, [docks, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
   const pageHeading = useRef(null);
+  /** Basılan düğme yeni sayfayla birlikte kalktıysa odak açılan sayfanın başlığına geçer. */
+  const keepFocus = useCallback(() => requestAnimationFrame(() => {
+    if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) pageHeading.current?.focus({ preventScroll: true });
+  }), []);
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
     const active = document.activeElement;
@@ -259,14 +270,25 @@ export default function AppShell() {
   }, []);
   useEffect(() => {
     if (welcome.open || !welcomeOpener.current) return;
-    if (!selectedTask && !newTask.projectDialogOpen) document.getElementById(welcomeOpener.current)?.focus();
+    if (!selectedTask && !newTask.projectDialogOpen) {
+      const opener = document.getElementById(welcomeOpener.current);
+      const question = opener?.closest('details');
+      if (question) question.open = true;
+      opener?.focus();
+    }
     welcomeOpener.current = null;
   }, [welcome.open, selectedTask, newTask.projectDialogOpen]);
   // Hatırlatma bağlantısıyla gelen kişi doğrudan görevine gider; özet araya girmez.
   const { brief, close: closeBrief } = useDailyBrief({
     enabled: t.dailyBrief && !welcome.open && !reminderNavigation(window.location.search)
   });
+  const wasOpen = useRef(assistantOpen);
+  useEffect(() => {
+    if (wasOpen.current && !assistantOpen) keepFocus();
+    wasOpen.current = assistantOpen;
+  }, [assistantOpen, keepFocus]);
   const stageOpen = welcome.open || Boolean(brief);
+  const screen = useScreenView({ preference: t.fullscreenView, openAtStart: t.fullscreenOnOpen, ready: !stageOpen && !signOutState.signingOut, headingRef: pageHeading });
   // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin kendiliğinden açılmaz.
   useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); } }, [stageOpen, signOutState.signingOut]);
 
@@ -385,6 +407,74 @@ export default function AppShell() {
     }
   }, [stageOpen, studioOpen, studioRun]);
 
+  // Rehber: sayfanın yanında ya da kendi sayfasında açılır. Açılamayan sayfanın konusu gösterilmez.
+  const canGuide = useCallback((id) => (id === 'bilgin' ? assistantEnabled : canOpenView(id, access)), [assistantEnabled, access]);
+  const topics = useMemo(() => guideTopics(canGuide), [canGuide]);
+  const [guideTarget, setGuideTarget] = useState(null);
+  const [guidePanel, setGuidePanel] = useState(null);
+  const guideLayout = resolveGuideLayout(t.guideLayout);
+  const pageTopic = topicOfView(assistantPage ? 'bilgin' : view);
+  const bodyRef = useRef(null);
+  const [guideFits, setGuideFits] = useState(false);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (stageOpen || !body || guideLayout !== 'yanda') return undefined;
+    // Rehber 348 px yer kaplar. Sayfaya en az dar görünümün genişliği kalır.
+    const measure = () => setGuideFits(body.clientWidth >= 348 + 480);
+    measure();
+    if (typeof ResizeObserver !== 'function') {
+      return watchLayoutFallback(body, measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [guideLayout, stageOpen, sidebarCollapsed, sidebarPinned, screen.focused]);
+  const besidePage = guideLayout === 'yanda' && dockable && guideFits && view !== 'yardim' && !assistantPage && !taskDocked;
+  useEffect(() => {
+    if (guideLayout !== 'yanda' || view === 'yardim' || (selectedTask && (!dockable || !guideFits))) {
+      if (guidePanel) setGuidePanel(null);
+      return;
+    }
+    if (taskDocked && guidePanel && guidePanel.requested !== false) {
+      setGuidePanel({ ...guidePanel, requested: false });
+      return;
+    }
+    if (guidePanel && guidePanel.view !== view) {
+      setGuidePanel({ view, topic: pageTopic?.id, part: null, requested: false });
+      return;
+    }
+    if (guidePanel && view !== 'yardim' && (!dockable || !guideFits) && !stageOpen && !taskDocked && !assistantOpen) {
+      setGuideTarget(guidePanel.view === view ? guidePanel : { topic: pageTopic?.id, part: null });
+      setGuidePanel(null);
+      navigate('yardim');
+      keepFocus();
+    }
+  }, [guideLayout, guidePanel, selectedTask, view, pageTopic?.id, dockable, guideFits, stageOpen, taskDocked, assistantOpen, navigate, keepFocus]);
+  const openGuide = (topic = null, part = null) => {
+    if (!besidePage) {
+      setGuideTarget(previous => topic ? { topic, part, revision: (previous?.revision ?? 0) + 1 } : null);
+      navigate('yardim');
+      keepFocus();
+      return;
+    }
+    setAssistantOpen(false);
+    setGuidePanel(previous => ({ view, topic: topic ?? pageTopic?.id, part, revision: (previous?.revision ?? 0) + 1 }));
+  };
+  const openPage = (next) => (next === 'yardim' ? openGuide() : navigate(next));
+  const guideShown = guidePanel && besidePage && !assistantOpen
+    ? topics.find(({ id }) => id === (guidePanel.view === view ? guidePanel.topic : pageTopic?.id)) ?? topics[0] : null;
+  const guideActions = {
+    can: ({ view: page, action }) => (page ? canOpenView(page, access) : action === 'welcome' || newTask.available),
+    go: ({ view: page, action }, event) => {
+      if (action === 'welcome') openWelcome(event);
+      else if (!page) newTask.open();
+      else {
+        navigate(page);
+        keepFocus();
+      }
+    }
+  };
+
   const projectList = { listView: t.projectView, onListViewChange: (view) => setTweak('projectView', view) };
 
   const renderView = () => {
@@ -406,6 +496,7 @@ export default function AppShell() {
         <TasksView
           openOnly={viewIntent?.openOnly}
           hiddenColumns={t.hiddenTaskColumns}
+          bulkPlacement={t.bulkActions}
           onHiddenColumnsChange={(value) => setTweak('hiddenTaskColumns', value)}
           newTask={newTask}
           compact={taskDocked || assistantDocked}
@@ -436,7 +527,7 @@ export default function AppShell() {
         />
       );
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
-      case 'yardim': return <HelpView access={access} onOpenWelcome={openWelcome} />;
+      case 'yardim': return <HelpView topics={topics} layout={guideLayout === 'sorular' ? 'sorular' : 'konular'} target={guideTarget} onTarget={setGuideTarget} actions={guideActions} />;
       case 'ayarlar': return (
         <SettingsView
           initialSection={welcomeOpener.current === 'ayar-karsilama' ? 'baslangic' : undefined}
@@ -480,8 +571,10 @@ export default function AppShell() {
 
   // Karşılama ya da günün özeti açıkken ana uygulama hiç çizilmez: üst çubuk,
   // kenar çubuğu ya da başka bir sayfa parçası arkadan görünmez.
+  const exitFocus = screen.focused ? screen.exit : null;
   const stage = welcome.open ? (
       <WelcomeFlow
+        exitFocus={exitFocus}
         t={t}
         setTweak={setTweak}
         currentUser={currentUser}
@@ -492,6 +585,7 @@ export default function AppShell() {
       />
     ) : brief ? (
       <DailyBrief
+        exitFocus={exitFocus}
         brief={brief}
         currentUser={currentUser}
         onClose={closeBrief}
@@ -516,13 +610,14 @@ export default function AppShell() {
     <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
     {stage}
     {(!stage || studioMounted || assistantLoaded) && (
-    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
+    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}${screen.focused ? ' is-focus-view' : ''}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
+      <ColumnOrderProvider stored={t.columnOrders} method={t.columnOrdering} onChange={changeColumnOrders}>
       {(!stage || assistantLoaded) && (
       <aside
         className="sidebar"
-        hidden={Boolean(stage) || (narrowSidebar && assistantPage)}
+        hidden={Boolean(stage) || screen.focused || (narrowSidebar && assistantPage)}
         data-keyboard-open={sidebarKeyboardOpen || (accountMenuOpen && !narrowSidebar)}
         onFocusCapture={(event) => {
           if (!narrowSidebar && sidebarOwns(event) && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
@@ -564,7 +659,7 @@ export default function AppShell() {
         </div>
         {/* Dar ekranda kurum logosu üst çubuktan açılan gezinme menüsüne taşınır. */}
         {logoInSidebar && <CompanyLogo className="sidebar-company-logo" {...companyLogo} />}
-        <PopoversSuspended.Provider value={Boolean(stage || cmdOpen || (narrowSidebar && assistantPage))}>
+        <PopoversSuspended.Provider value={Boolean(stage || screen.focused || cmdOpen || (narrowSidebar && assistantPage))}>
           <div className="sidebar-workspace-context col">
             <SearchableSelect
               value={selectedProjectId || ''}
@@ -614,11 +709,10 @@ export default function AppShell() {
                 onPageChange={changeAssistantPage}
                 onOpenSettings={() => {
                   navigate('ayarlar');
-                  requestAnimationFrame(() => {
-                    if (document.activeElement === document.body) pageHeading.current?.focus();
-                  });
+                  keepFocus();
                 }}
                 answerDetail={t.assistantDetail}
+                tweaks={t}
                 homeFocus={t.homeFocus}
               />
             )}
@@ -658,7 +752,7 @@ export default function AppShell() {
 
         {/* Kullanıcı, görünüm ve oturum kontrolleri tek alt araç alanında yaşar. */}
         <div className="sidebar-footer">
-          <PopoversSuspended.Provider value={Boolean(stage || cmdOpen || (narrowSidebar && assistantPage))}>
+          <PopoversSuspended.Provider value={Boolean(stage || screen.focused || cmdOpen || (narrowSidebar && assistantPage))}>
             <SidebarUserPanel
               key={assistantUser}
               theme={t.theme}
@@ -666,16 +760,15 @@ export default function AppShell() {
               pages={accountNavigationItems(access)}
               activePage={assistantPage ? null : view}
               onNavigate={(nextView) => {
-                navigate(nextView);
-                if (assistantPage) requestAnimationFrame(() => {
-                  if (document.activeElement === document.body) pageHeading.current?.focus();
-                });
+                openPage(nextView);
+                if (assistantPage) keepFocus();
               }}
               onMenuChange={setAccountMenuOpen}
               sidebarPinned={sidebarPreference.pinned}
               showSidebarPin={!narrowSidebar}
               onToggleSidebarPin={toggleSidebarPin}
               signOutState={signOutState}
+              screen={screen}
             />
           </PopoversSuspended.Provider>
         </div>
@@ -684,11 +777,16 @@ export default function AppShell() {
 
       <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
         {!stage && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{studioAnnouncement}</div>}
+        {!stage && <div className="sr-only" role="status">{screen.announcement}</div>}
         {!stage && (
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
+          {screen.focused && <AppLogo size={20} />}
           <div className="topbar-copy">
-            <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
+            <div className="topbar-title">
+              <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
+              {pageTopic && canGuide(pageTopic.view) && <PopoversSuspended.Provider value={cmdOpen}><PageHelp key={pageTopic.id} topic={pageTopic} onOpen={openGuide} /></PopoversSuspended.Provider>}
+            </div>
             {projectContextVisible ? (
               <div className="topbar-line">
                 <div key={`${view}:${selectedProject.id}`}>
@@ -700,12 +798,12 @@ export default function AppShell() {
                   </div>
                 </div>
               </div>
-            ) : <div className="sub">{meta.sub}</div>}
+            ) : <div className="sub">{screen.focused && projectPage ? 'Portföy · Tüm Projeler' : meta.sub}</div>}
           </div>
-          <div className="topbar-actions">
+          {screen.active && <ScreenExitButton label={screen.focused ? 'Görünümden çık' : undefined} onExit={screen.exit} />}
+          <div className="topbar-actions" hidden={screen.focused}>
             <NewTaskButton newTask={newTask} />
-            <ScheduleRequestCenter onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
-            <DataRefreshControl />
+            <ScheduleRequestCenter hidden={screen.focused} onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             {!globalPage && (
               <ProjectExportMenu
                 key={assistantUser}
@@ -722,6 +820,11 @@ export default function AppShell() {
           </div>
         </header>
         )}
+        {!stage && screen.refused && <div className="screen-notice" role="alert">
+          <span>Tarayıcınız tam ekrana geçmeye izin vermedi.</span>
+          <button type="button" onClick={() => screen.enter('odak')}>Odak görünümünü aç</button>
+          <button type="button" onClick={() => { screen.dismiss(); keepFocus(); }}>Kapat</button>
+        </div>}
         {!stage && !assistantPage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
         {!stage && <OldTasksNotice view={assistantPage ? null : view} />}
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
@@ -730,13 +833,13 @@ export default function AppShell() {
               değişimi Sistem Yönetimi'ni yeniden bağlayıp açık sekmeyi, çekmeceyi
               ve süren isteği düşürürdü. */}
           {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
-          <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
+          <div ref={bodyRef} className={`main-body${taskDocked ? ' is-split' : ''}`}>
             {studioMounted && (
               <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioView || Boolean(stage)}
                 inert={assistantPage ? '' : undefined} aria-hidden={assistantPage || undefined}>
                 {studioOpen && !stage && demoNotice}
                 <PopoversSuspended.Provider value={assistantPage || cmdOpen || !studioOpen || Boolean(stage)}>
-                  <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} />
+                  <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} progressLayout={t.studioProgress} reviewLayout={t.studioReview} />
                 </PopoversSuspended.Provider>
               </main>
             )}
@@ -762,12 +865,25 @@ export default function AppShell() {
               </main>
             )}
             <div className="assistant-host" ref={setAssistantHost} />
+            {!stage && guideShown && (
+              <GuidePanel key={view + ':' + guideShown.id + ':' + guidePanel.revision}
+                topics={topics}
+                topic={guideShown}
+                part={guidePanel.view === view ? guidePanel.part : null}
+                requested={guidePanel.view === view && guidePanel.requested !== false}
+                actions={guideActions}
+                onTarget={({ topic, part }) => setGuidePanel(previous => ({ view, topic, part, revision: (previous?.revision ?? 0) + 1 }))}
+                onAll={() => { setGuidePanel(null); setGuideTarget({ topic: guideShown.id, part: guidePanel.view === view ? guidePanel.part : null }); navigate('yardim'); keepFocus(); }}
+                onClose={() => { setGuidePanel(null); requestAnimationFrame(() => pageHeading.current?.focus({ preventScroll: true })); }}
+              />
+            )}
             {!stage && (
             <TaskDetailOverlay
               commandOpener={cmdOpen ? commandOpener : null}
               planDetailsOpen={t.planDetails}
               onPlanDetailsChange={(open) => setTweak('planDetails', open)}
               newTask={newTask}
+              composerLayout={t.composerLayout}
               windowPreference={t.taskWindow}
               windowPlace={windowPlace}
               sequence={taskSequence}
@@ -783,15 +899,19 @@ export default function AppShell() {
           restoreFocusRef={commandOpener.current?.isConnected && commandOpener.current?.hasAttribute('data-hover-owner') ? commandOpener : pageHeading}
           navItems={paletteItems}
           onClose={() => setCmdOpen(false)}
-          onNavigate={navigate}
+          onNavigate={openPage}
           onOpenTask={openTask}
           onNewTask={newTask.available ? newTask.open : null}
           onSetTheme={(theme) => setTweak('theme', theme)}
+          screenActive={screen.active}
+          screenFocused={screen.focused}
+          onToggleScreen={screen.active ? screen.exit : () => screen.enter()}
           onOpenAssistant={assistantEnabled && session?.dataMode === 'actual' ? openAssistant : null}
           tasks={tasks}
           oldTasks={oldTasks}
         />
       )}
+      </ColumnOrderProvider>
       </PeopleDirectoryProvider>
     </div>
     )}

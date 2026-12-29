@@ -97,7 +97,7 @@ test('kurum kaydına göre önerilen odak işaretlenir; öneri yetki vermez', (t
   const flow = openFlow(t, { state: { isExecutive: true } });
   click(button('Devam'));
   assert.equal(flow.view.host.querySelector('input:checked').value, 'team');
-  assert.match(flow.view.host.querySelector('input:checked').closest('label').textContent, /Kurum kaydınıza göre önerilen/);
+  assert.match(flow.view.host.querySelector('input:checked').closest('label').textContent, /Varsayılan/);
   assert.match(flow.view.host.textContent, /yetkinizi değiştirmez/);
   assert.deepEqual(flow.written, []);
 });
@@ -110,6 +110,24 @@ test('ilk görev başlığı olağan yeni görev penceresine taşınır; burada 
   await act(async () => { key('Enter', flow.view.host.querySelector('.stage-task')); });
   assert.deepEqual(flow.opened, [{ task: 'Raporu gönder' }]);
   assert.equal(flow.closed(), 1);
+});
+
+test('adımlar simgeyle ayırt edilir ve ekran okuyucuya adıyla söylenir', (t) => {
+  const flow = openFlow(t);
+  const adimlar = [...flow.view.host.querySelectorAll('.stage-steps li')];
+  assert.deepEqual(adimlar.map((adim) => adim.textContent), ['Karşılama', 'Ana sayfa', 'Görünüm', 'İlk görev']);
+  for (const adim of adimlar) assert.equal(adim.querySelector('svg').getAttribute('aria-hidden'), 'true');
+  assert.equal(new Set(adimlar.map((adim) => adim.querySelector('svg').innerHTML)).size, adimlar.length);
+  click(button('Devam'));
+  assert.deepEqual(adimlar.map((adim) => adim.getAttribute('aria-current')), [null, 'step', null, null]);
+});
+
+test('sahneyle gelen hatlar sırayla başlar; sonradan eklenen hat beklemeden çizilir', (t) => {
+  const flow = openFlow(t);
+  const sira = () => [...flow.view.host.querySelectorAll('.stage-heptagon .is-drawn')].map((hat) => hat.style.getPropertyValue('--ring-order'));
+  assert.deepEqual(sira(), ['', '1']);
+  click(button('Devam'));
+  assert.deepEqual(sira(), ['', '1', '']);
 });
 
 test('görev açamayan kişiye başlık alanı sunulmaz', (t) => {
@@ -132,6 +150,11 @@ test('yedigenin yalnızca bir çeyreği görünür ve şekil hiç yer değiştir
     const transition = rule.match(/transition:([^;]*);/)?.[1];
     if (transition) assert.match(transition, /^\s*stroke-dashoffset/);
   }
+  // Her hat sakin çizilir; geri dönüşte daha kısa sürede silinir.
+  const cizim = Number(css.match(/\.stage-heptagon \.is-drawn \{ transition: stroke-dashoffset ([\d.]+)s/)[1]);
+  const silme = Number(css.match(/\.stage-heptagon path \{ transition: stroke-dashoffset ([\d.]+)s/)[1]);
+  assert.ok(cizim >= 2.4, `çizim süresi ${cizim} sn`);
+  assert.ok(silme < cizim);
   // Çizim yalnızca hareket istenen ortamda canlanır.
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*body:not\(\.reduce-motion\) \.stage-heptagon path/);
 });

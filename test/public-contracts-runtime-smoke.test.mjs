@@ -185,14 +185,26 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'activityView',
     'animations',
     'assistantDetail',
+    'assistantLayout',
+    'assistantMessages',
+    'assistantNavigation',
+    'assistantPhoto',
     'assistantPlace',
+    'assistantWaiting',
+    'bulkActions',
     'calLarge',
     'calendarView',
+    'columnOrdering',
+    'columnOrders',
+    'composerLayout',
     'dailyBrief',
     'dateFormat',
     'density',
     'fontScale',
+    'fullscreenOnOpen',
+    'fullscreenView',
     'ganttColumns',
+    'guideLayout',
     'hiddenTaskColumns',
     'highContrast',
     'homeFocus',
@@ -207,6 +219,8 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'requestsView',
     'showArchivedProjects',
     'showEmblem',
+    'studioProgress',
+    'studioReview',
     'studioView',
     'taskWindow',
     'teamView',
@@ -238,7 +252,7 @@ test("uygulama kökü sağlayıcı veri sınırı kabuk ve kayıt durumunu birle
   assert.match(source, /<AppStateProvider\b/);
   assert.match(source, /<AppDataBoundary>/);
   assert.match(source, /<AppShell\s*\/>/);
-  assert.match(source, /<PersistenceStatus\s*\/>/);
+  assert.match(source, /<PersistenceStatus actual=\{dataMode === DATA_MODES\.ACTUAL\}\s*\/>/);
 });
 
 /**
@@ -285,7 +299,7 @@ test("veri sınırında açık yükleme hata yeniden deneme ve hazır dalları v
   assert.match(source, /dataStatus\s*===\s*['"]loading['"]/);
   assert.match(source, /dataStatus\s*===\s*['"]error['"]/);
   assert.match(source, /onClick=\{reloadData\}/);
-  assert.match(source, /\{!waiting && children\}/);
+  assert.match(source, /if \(!waiting\) return children;/);
 });
 
 test("veri sınırı kullanıcıya Türkçe durum iletisi sunar", () => {

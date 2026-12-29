@@ -26,6 +26,7 @@ function matches(option, query) {
  * @param {(query: string) => ({value: string, label: string, icon?: object}|null)} [props.createOption]
  *   Aranan ad listede yoksa sona eklenen AÇIK "ekle" seçeneğini üretir. Yazılan
  *   metin tek başına değer olmaz; kullanıcı bu satırı ayrıca seçer.
+ * @param {boolean} [props.wrap] Uzun adlar kesilmez, satıra bölünür.
  */
 export function SearchableSelect({
   value = '',
@@ -45,7 +46,8 @@ export function SearchableSelect({
   clearValue = '',
   buttonRef = null,
   popoverRef = null,
-  createOption = null
+  createOption = null,
+  wrap = false
 }) {
   const rootRef = useRef(null);
   const internalTriggerRef = useRef(null);
@@ -211,7 +213,7 @@ export function SearchableSelect({
     <div
       ref={panelRef}
       data-modal-owner={rootRef.current?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
-      className="searchable-select-panel"
+      className={`searchable-select-panel${wrap ? ' is-wrapping' : ''}`}
       role="listbox"
       onKeyDown={onKeyDown}
       style={{
@@ -304,7 +306,7 @@ export function SearchableSelect({
   ) : null;
 
   return (
-    <div ref={rootRef} className={`searchable-select ${className}`.trim()} style={{ position: 'relative', ...style }}>
+    <div ref={rootRef} className={`searchable-select${wrap ? ' is-wrapping' : ''} ${className}`.trim()} style={{ position: 'relative', ...style }}>
       <button
         ref={triggerRef}
         type="button"

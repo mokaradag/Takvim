@@ -248,7 +248,7 @@
     "report.writer": {
       "model": "DeepSeek-V4.1-Flash-1214",
       "maxOutputTokens": 65536,
-      "timeoutMs": 240000
+      "timeoutMs": 900000
     },
     "vision": {
       "model": "Qwen3-VL-8B-Instruct",

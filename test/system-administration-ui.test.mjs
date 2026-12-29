@@ -12,6 +12,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
@@ -909,6 +910,14 @@ test('eğilim boş metinleri sıfır ölçüm olarak çizmez', async (t) => {
   assert.deepEqual(sparkline.props.values, [5, 10]);
 });
 
+/** Olay tablosunu gerçek DOM'a kurar ve adı verilen olayın ayrıntı düğmesine basar. */
+function openEvent(tree, summary) {
+  const { type, props } = findElement(tree, (node) => node.type?.name === 'EventTable');
+  const table = mountDom(type, props);
+  click(button(`${summary} ayrıntısını aç`));
+  table.unmount();
+}
+
 test('başarısız onaydan sonra başka kayıt açılınca eski hata temizlenir', async (t) => {
   stubFetch(t, async (url, init) => init?.method === 'POST'
     ? Response.json({ ok: false, message: 'Önceki onay başarısız' }, { status: 409 })
@@ -926,7 +935,7 @@ test('başarısız onaydan sonra başka kayıt açılınca eski hata temizlenir'
   view.render();
   assert.match(JSON.stringify(view.output), /Önceki onay başarısız/);
   const events = findElement(view.output, (node) => node.props?.title === 'Olay geçmişi');
-  findElement(events, (node) => node.props?.['aria-label'] === 'Olay ayrıntısını aç').props.onClick();
+  openEvent(events, 'Olay');
   view.render();
   assert.doesNotMatch(JSON.stringify(view.output), /Önceki onay başarısız/);
 });
@@ -1069,7 +1078,7 @@ test('listeden düşen kayıt çekmeceyi kapatır', async (t) => {
   await immediate();
   view.render();
 
-  findElement(view.output, (node) => node.props?.['aria-label'] === 'Uygulama başlatıldı ayrıntısını aç').props.onClick();
+  openEvent(view.output, 'Uygulama başlatıldı');
   view.render();
   assert.ok(findElement(view.output, (node) => node.type?.name === 'DetailDrawer'));
 

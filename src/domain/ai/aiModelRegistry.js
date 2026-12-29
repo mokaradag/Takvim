@@ -99,6 +99,8 @@ const NUMBER_BOUNDS = Object.freeze({
   maxOutputTokens: [1, AI_MAX_OUTPUT_TOKENS],
   timeoutMs: [1000, 600000]
 });
+/** Yönetici raporu tek çağrıda bütün belgeyi yazar; toplam süresi öteki profillerden uzun olabilir. */
+export const REPORT_WRITER_TIMEOUT_BOUNDS = Object.freeze([1000, 900000]);
 
 export const AI_PROFILE_RESOLUTION_FAILURES = Object.freeze({
   UNKNOWN_PROFILE: 'UNKNOWN_PROFILE',
@@ -315,8 +317,9 @@ function validateProfiles(entries, models, add) {
     if (!enabled.ok) add(`${path}.enabled`, 'true ya da false olmalıdır');
     const maxOutputTokens = optionalInteger(entry.maxOutputTokens, NUMBER_BOUNDS.maxOutputTokens);
     if (!maxOutputTokens.ok) add(`${path}.maxOutputTokens`, 'boş ya da pozitif tam sayı olmalıdır');
-    const timeoutMs = optionalInteger(entry.timeoutMs, NUMBER_BOUNDS.timeoutMs);
-    if (!timeoutMs.ok) add(`${path}.timeoutMs`, 'boş ya da 1000-600000 arası tam sayı olmalıdır');
+    const timeoutBounds = retired || profileId === AI_REPORT_PROFILES.WRITER ? REPORT_WRITER_TIMEOUT_BOUNDS : NUMBER_BOUNDS.timeoutMs;
+    const timeoutMs = optionalInteger(entry.timeoutMs, timeoutBounds);
+    if (!timeoutMs.ok) add(`${path}.timeoutMs`, `boş ya da ${timeoutBounds.join('-')} arası tam sayı olmalıdır`);
     const modelId = typeof entry.model === 'string' ? entry.model.trim() : '';
     const model = models.get(modelId);
     if (!model) {

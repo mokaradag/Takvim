@@ -10,3 +10,22 @@ export function appZoom() {
     ? parsedZoom / 100
     : parsedZoom;
 }
+
+/** Boyut gözlemcisi yoksa yalnız açık bileşenin yerleşimini değiştiren kapları izle. */
+export function watchLayoutFallback(node, measure) {
+  const changes = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
+  const shell = node.closest('.app');
+  const body = node.closest('.main-body');
+  const attributes = { attributes: true, attributeFilter: ['class', 'style'] };
+  if (body) changes?.observe(body, { ...attributes, childList: true });
+  if (shell) changes?.observe(shell, attributes);
+  changes?.observe(document.body, attributes);
+  const settled = event => { if (event.target === shell || event.target === body) measure(); };
+  shell?.addEventListener('transitionend', settled);
+  window.addEventListener('resize', measure);
+  return () => {
+    changes?.disconnect();
+    shell?.removeEventListener('transitionend', settled);
+    window.removeEventListener('resize', measure);
+  };
+}

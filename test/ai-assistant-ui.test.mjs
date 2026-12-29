@@ -200,7 +200,7 @@ function openHistory(panel) {
   return findElement(panel.output, (node) => node.type === AssistantConversationList);
 }
 
-const FOOT_PARTS = ['AnswerLine', 'PendingLine'];
+const FOOT_PARTS = ['AnswerLine', 'PhaseLine'];
 
 /** Yanıtın tek satırlık künyesi; çizilmiyorsa `null`. */
 function answerFoot(props) {
@@ -494,6 +494,8 @@ test('hata görünümü kategorileri ayırır; kapasite yoğunluğu çökme gibi
   assert.match(view({ code: 'AI_PROVIDER_RESPONSE_INVALID', reason: 'EMPTY_COMPLETION' }).message, /görünür bir yanıt üretmeden/);
   assert.equal(view({ code: 'AI_PROVIDER_RESPONSE_INVALID', reason: 'EMPTY_COMPLETION' }).action, 'new-conversation');
   assert.equal(view({ code: 'CONFLICT', reason: 'CONVERSATION_FULL', message: 'Dolu.' }).action, 'new-conversation');
+  assert.equal(view({ code: 'CONFLICT', reason: 'CONVERSATION_FULL', message: 'Dolu.' }).message, 'Dolu.');
+  assert.match(view({ code: 'CONFLICT', reason: 'CONVERSATION_FULL' }).message, /yeni bir konuşma başlatın; bu konuşma geçmişinizde kalır/);
   assert.equal(view({ code: 'CONFLICT', reason: 'TURN_UNANSWERED' }).action, 'new-conversation');
   assert.match(view({ code: 'CONFLICT', reason: 'GENERATION_IN_PROGRESS' }).message, /başka bir pencerede/);
   assert.equal(view({ code: 'NOT_FOUND' }).action, 'new-conversation');
@@ -1081,11 +1083,18 @@ test('yanıt eylemleri yalnızca uygun durumda görünür: kopyalama tamamlanmı
   assert.match(textOf(checking), /sonucu kontrol ediliyor/);
   assert.doesNotMatch(textOf(checking), /kaydedilmedi/);
   assert.equal(findElement(checking, (node) => typeof node.type === 'function' && node.type.name === 'AnswerNotice'), null);
+  // Kullanıcının durdurduğu yanıt, arkadaki okumayı beklemeden yeniden denenebilir.
+  const stopped = mountComponent(AssistantTurn, {
+    turn: turn('stopped', { content: '', error: presentation.assistantFailureView({ code: 'REQUEST_CANCELLED' }) }),
+    reconciling: true, canRetry: true, onRetry() {}, onAction() {}
+  }).output;
+  assert.doesNotMatch(textOf(stopped), /sonucu kontrol ediliyor/);
+  assert.equal(findElement(stopped, (node) => typeof node.type === 'function' && node.type.name === 'AnswerNotice').props.retryable, true);
   const settledPartial = mountComponent(AssistantTurn, { turn: turn('interrupted'), onRetry() {}, onAction() {} }).output;
   assert.match(textOf(settledPartial), /tamamlanmadı/);
   assert.doesNotMatch(textOf(settledPartial), /kaydedilmedi/);
-  const waiting = mountComponent(AssistantTurn, { turn: turn('waiting'), phase: 'thinking', onRetry() {}, onAction() {} }).output;
-  assert.match(textOf(answerFoot({ turn: turn('waiting'), phase: 'thinking' })), /Derin düşünülüyor/);
+  const waiting = mountComponent(AssistantTurn, { turn: turn('waiting'), progress: { phase: 'thinking' }, onRetry() {}, onAction() {} }).output;
+  assert.match(textOf(answerFoot({ turn: turn('waiting'), progress: { phase: 'thinking' } })), /Derin düşünülüyor/);
   assert.equal(findElement(waiting, (node) => node.props?.['aria-busy'] === true) != null, true);
 });
 
@@ -2001,7 +2010,12 @@ test('kayıtlı kaynak bağları kesilen akışta, yeniden teslimde ve geçmişt
       run.resolve({ ok: true, done: { conversation: data.conversation, replayed: true, assistantMessage: { ...answer, content: undefined } } });
     }
     await drain();
-    const restored = state().active.turns[0].answer;
+    // Adımlar ve süre yalnız yanıtın hazırlandığı oturumda bilinir; geçmişten açılan yanıtta yoktur.
+    const { steps: _adimlar, durationMs: _sure, ...restored } = state().active.turns[0].answer;
+    if (interrupted) {
+      assert.equal(_adimlar, undefined);
+      assert.equal(_sure, undefined);
+    }
     assert.deepEqual(restored.sourceLinks, sourceLinks);
     assert.deepEqual(restored, turnsFromMessages(messages)[0].answer);
     assert.equal(restored.evidenceCards, undefined);
@@ -2327,6 +2341,31 @@ test('sunucunun kendi hata olayıyla bitirdiği tur tek okumayla uzlaşır; kopa
   assert.equal(reads, 2);
   assert.equal(state().active.turns[0].answer.status, 'complete');
   assert.equal(state().active.turns[0].answer.content, 'Kayıtlı yanıt');
+  controller.dispose();
+});
+
+test('durdurulan tur uzlaştırma sürerken yeniden denenir; süren okuma bırakılır ve tur tek kalır', async () => {
+  const { controller, api, state } = await readyController({ reconciliationDelaysMs: [1000] });
+  controller.send('Soru');
+  const run = api.turns[0];
+  const data = acceptedData(CONVERSATION_A, run, 'Soru');
+  run.emit('accepted', data);
+  let aborted = false;
+  api.loadAssistantConversationRequest = (_id, options = {}) => new Promise((resolve) => {
+    options.signal?.addEventListener('abort', () => { aborted = true; resolve({ ok: false, code: 'REQUEST_CANCELLED' }); }, { once: true });
+  });
+  controller.stop();
+  run.resolve({ ok: false, code: 'REQUEST_CANCELLED', cancelled: true });
+  await drain();
+  assert.equal(state().active.turns[0].answer.status, 'stopped');
+  assert.ok(state().reconciling[state().active.key], 'sonuç arkada okunuyor');
+  assert.equal(controller.retry(run.input.turnId).ok, true);
+  await drain();
+  assert.equal(aborted, true);
+  assert.equal(api.turns.length, 2);
+  assert.equal(api.turns[1].input.turnId, run.input.turnId);
+  assert.equal(state().active.turns.length, 1);
+  assert.equal(state().active.turns[0].answer.status, 'waiting');
   controller.dispose();
 });
 

@@ -52,10 +52,13 @@ export function writeGanttTable(stored, view, table) {
   }).join(';');
 }
 
-/** Çizilen sütunlar: seçilenler ve süzgeci etkin olanlar. Görev penceresi yandayken yalnız süzgeçliler kalır. */
-export function visibleGanttColumns(columns, filters, compact = false) {
+/**
+ * Çizilen sütunlar: seçilenler ve süzgeci etkin olanlar, `ordered` sırasıyla.
+ * Görev penceresi yandayken yalnız süzgeçliler kalır.
+ */
+export function visibleGanttColumns(columns, filters, compact = false, ordered = GANTT_COLUMNS) {
   const chosen = new Set(columns);
-  return GANTT_COLUMNS.filter((column) => (chosen.has(column.key) && !compact) || isFilterActive(filters[column.key]));
+  return ordered.filter((column) => (chosen.has(column.key) && !compact) || isFilterActive(filters[column.key]));
 }
 
 /** İç boşluklar ve satır eylemi düğmesi; CSS `.gantt-table` ile aynıdır. */
@@ -67,8 +70,8 @@ export const ganttTableWidth = (name, columns) => name + columns.reduce((total, 
  * sondaki sütun kapanır; genişletince sıradaki sütun açılır, hepsi açıkken ad uzar.
  * Sonuç yalnızca başlangıç hâline ve toplam farka bağlıdır: çizgi geri itilince tablo eski hâline döner.
  */
-export function resizeGanttTable({ name, columns }, delta, filters = {}) {
-  const keys = [...columns];
+export function resizeGanttTable({ name, columns }, delta, filters = {}, ordered = GANTT_COLUMNS) {
+  const keys = ordered.map(column => column.key).filter(key => columns.includes(key));
   let rest = name + delta;
   while (rest < MIN_NAME_WIDTH) {
     const index = keys.findLastIndex((key) => !isFilterActive(filters[key]));

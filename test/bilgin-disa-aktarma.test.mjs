@@ -56,6 +56,23 @@ test('tablo ve grafik verisi hücre hücre yazılır; art arda tablolar birleşm
   assert.match(xml, /<w:pStyle w:val="Tablo"\/><w:jc w:val="right"\/><\/w:pPr><w:r><w:t xml:space="preserve">21</);
 });
 
+test('belgede soru yanıtından, tablo başlığından ayrı sayfada kalmaz', () => {
+  const turn = { ...tur('a', 'Durum', yanit(`Giriş.\n\n_Ölçüt: Durum: Açık_\n\n| Görev | Gün |\n| --- | ---: |\n| Yük testi | 21 |\n\nSonuç.\n\n${cit(GRAFIK)}`)), contextTrimmed: true };
+  const xml = belge([turn])['word/document.xml'];
+  const bagli = [...xml.matchAll(/<w:p>.*?<\/w:p>/g)].filter(([paragraf]) => paragraf.includes('<w:keepNext/>')).map(([paragraf]) => metin(paragraf));
+  assert.deepEqual(bagli.map((satir) => satir.replace(/ · .*$/, '')), [
+    'Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.', 'Ölçüt: Durum: Açık', 'Projelere göre durum|[1]', 'Rota verisi'
+  ]);
+});
+
+test('Word listesinde ilk paragraf izleyen tabloyla aynı sayfada tutulur', () => {
+  const xml = belge([tur('a', 'Durum', yanit('- Durum özeti\n\n  | Görev | Gün |\n  | --- | ---: |\n  | Deneme | 21 |'))])['word/document.xml'];
+  const caption = xml.match(/<w:p>.*?<\/w:p>/g).find(row => row.includes('Durum özeti'));
+  assert.match(caption, /<w:numPr>/);
+  assert.match(caption, /<w:keepNext\/>/);
+  assert.match(xml, /<w:tbl>/);
+});
+
 test('kanıtı yanıta bağlı olmayan grafik ve atıf belgede de kaynak gibi görünmez', () => {
   const xml = belge([tur('a', 'Durum', yanit(`Bir görev var. 【R4】\n\n${cit({ ...GRAFIK, evidence: ['R4'] })}`))])['word/document.xml'];
   assert.doesNotMatch(xml, /Projelere göre durum|<w:tbl>|\[4\]/);
@@ -112,13 +129,64 @@ function kur(t, props = {}) {
 }
 const secenek = (ad) => [...document.querySelectorAll('.rota-assistant-export button')].find((item) => item.querySelector('strong').textContent === ad);
 
-test('yanıt yokken dışa aktarma görünmez; yanıt hazırlanırken kapalıdır ve nedeni yazılıdır', (t) => {
-  const { view } = kur(t, { turns: [tur('a', 'Soru', { status: 'waiting', content: '' })] });
-  assert.equal(view.host.querySelector('button'), null);
-  const { view: mesgul } = kur(t, { busy: true });
-  const [tetik] = mesgul.host.querySelectorAll('button');
-  assert.equal(tetik.disabled, true);
-  assert.equal(tetik.getAttribute('aria-label'), 'Yanıt tamamlanınca dışa aktarabilirsiniz');
+test('yanıt yokken dışa aktarma görünmez; ilk yanıt hazırlanırken de görünmez', (t) => {
+  for (const status of ['waiting', 'streaming']) {
+    const { view } = kur(t, { turns: [tur('a', 'Soru', { status, content: status === 'streaming' ? 'Yarım' : '' })] });
+    assert.equal(view.host.querySelector('button'), null, status);
+  }
+});
+
+const YARIM = 'Doğrulanmamış yarım metin';
+const suren = (status = 'streaming') => [...TURLAR, tur('b', 'Süren soru', { status, content: YARIM, rotaData: true, evidence: [] })];
+
+test('yanıt hazırlanırken alınan Word belgesi yalnız tamamlananları taşır ve eksiğini kendisi yazar', async (t) => {
+  const { view, kayit } = kur(t, { turns: suren() });
+  click(button(TETIK, view.host));
+  assert.match(document.querySelector('.rota-assistant-export').textContent, /Son yanıt henüz tamamlanmadı\./);
+  click(secenek('Word belgesi'));
+  const body = metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']);
+  assert.match(body, /Önce ne yapmalıyım\?/);
+  assert.match(body, /son yanıt henüz tamamlanmamıştı/);
+  assert.ok(!body.includes(YARIM) && !body.includes('Süren soru'));
+  assert.equal(kayit.istek, 0);
+});
+
+test('sonucu sunucudan kontrol edilen yanıt belgeye tamamlanmış gibi girmez', async (t) => {
+  const { view, kayit } = kur(t, { turns: suren('interrupted'), reconciling: true });
+  click(button(TETIK, view.host));
+  click(secenek('Word belgesi'));
+  const body = metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']);
+  assert.ok(!body.includes(YARIM) && !body.includes('Süren soru'));
+});
+
+test('durdurulan ve bağlantısı kesilen yanıt belgeye yarım kaldığı yazılarak girer; süren yanıt uyarısı yoktur', async (t) => {
+  for (const status of ['stopped', 'interrupted']) {
+    const { view, kayit } = kur(t, { turns: suren(status) });
+    click(button(TETIK, view.host));
+    assert.doesNotMatch(document.querySelector('.rota-assistant-export').textContent, /henüz tamamlanmadı/);
+    click(secenek('Word belgesi'));
+    const body = metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']);
+    assert.match(body, /Doğrulanmamış yarım metin.*Yanıtın bu bölümü tamamlanmadı\./, status);
+    assert.doesNotMatch(body, /henüz tamamlanmamıştı/);
+  }
+});
+
+test('yazdırma açıkken gelen yanıt kopyayı değiştirmez; yeni kopya tamamlanan yanıtı da taşır', (t) => {
+  const { view } = kur(t, { turns: suren() });
+  click(button(TETIK, view.host));
+  click(secenek('PDF'));
+  const kopya = document.querySelector('.conversation-print');
+  assert.equal(kopya.querySelectorAll('.rota-assistant-turn').length, 1);
+  assert.match(kopya.querySelector('.conversation-print-meta').textContent, /henüz tamamlanmamıştı/);
+  view.render({ title: 'Öncelikli işlerim', turns: suren('complete') });
+  assert.equal(document.querySelector('.conversation-print'), kopya);
+  assert.equal(kopya.querySelectorAll('.rota-assistant-turn').length, 1);
+  assert.ok(!kopya.textContent.includes(YARIM));
+  act(() => { window.dispatchEvent(new window.Event('afterprint')); });
+  click(button(TETIK, view.host));
+  click(secenek('PDF'));
+  assert.equal(document.querySelectorAll('.conversation-print .rota-assistant-turn').length, 2);
+  assert.ok(document.querySelector('.conversation-print').textContent.includes(YARIM));
 });
 
 test('Word dosyası tarayıcıda hazırlanıp iner; hazırlanamazsa nedeni menüde görünür', async (t) => {
@@ -299,4 +367,20 @@ test('Word iç içe alıntıda girintiyi artırır ve dış alıntıya döner', 
   const xml = belge([tur('a', 'Soru', yanit('> Bir\n>\n> > İki\n>\n> Son'))])['word/document.xml'];
   const paragraflar = xml.match(/<w:p>.*?<\/w:p>/gs).filter(p => />(Bir|İki|Son)</.test(p));
   assert.deepEqual(paragraflar.map(p => p.includes('w:left="360"')), [false, true, false]);
+});
+
+test('uzlaştırma sırasında kaydedilmiş tam yanıt dışa aktarılır', async (t) => {
+  const { view, kayit } = kur(t, { turns: [tur('a', 'Durum', yanit('Kesinleşmiş yanıt'))], reconciling: true });
+  click(button(TETIK, view.host));
+  click(secenek('Word belgesi'));
+  assert.match(metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']), /Kesinleşmiş yanıt/);
+});
+
+test('kısa Word tablosunun son satırı serbest, diğerleri bağlıdır; uzun tablo bölünebilir', () => {
+  for (const adet of [4, 16]) {
+    const tablo = '| Ad | Gün |\n| --- | --- |\n' + '| Görev | 2 |\n'.repeat(adet);
+    const dosya = belge([tur('a', 'Durum', yanit(tablo))]);
+    assert.equal(dosya['word/document.xml'].match(/w:val="TabloDevami"/g)?.length ?? 0, adet === 4 ? 6 : 0);
+    assert.match(dosya['word/styles.xml'], /w:styleId="TabloDevami"[^]*?<w:keepNext\/>/);
+  }
 });

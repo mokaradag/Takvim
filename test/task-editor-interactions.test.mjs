@@ -36,7 +36,9 @@ function input(tree, predicate) {
 function relationEditor(tree) {
   const editor = findElement(tree, (node) => node.props?.onUpdateTask);
   if (editor) return editor;
-  const section = findElement(tree, (node) => typeof node.type === 'function' && node.props?.onUpdateRelatedTask);
+  // Yeni görev penceresi alanlarını düzene `fields` ile verir; kapalı görünümde plan alanı verilmez.
+  const body = findElement(tree, (node) => node.type?.name === 'ComposerBody');
+  const section = findElement(body?.props.detailed ? body.props.fields.relations : tree, (node) => typeof node.type === 'function' && node.props?.onUpdateRelatedTask);
   return section ? relationEditor(section.type(section.props)) : null;
 }
 
@@ -439,6 +441,9 @@ test('yalnızca tekrar üretimi ve ardıl düzenlemesi de kaydedilmemiş taslak 
   assert.equal(registry.hasPendingChanges(), false);
 });
 
+/** Not alanı kendi bileşenindedir ve değeri doğrudan bildirir. */
+const holdsText = (value) => (node) => (['input', 'textarea'].includes(node.type) || node.type?.name === 'TaskNoteInput') && node.props.value === value;
+
 for (const planDetailsOpen of [false, true]) {
   for (const field of ['task', 'description']) {
     test(`plan ayrıntıları ${planDetailsOpen ? 'açıkken' : 'kapalıyken'} ${field}: ortada yazarken hiçbir çizim eski kontrollü değeri geri vermez`, () => {
@@ -451,14 +456,14 @@ for (const planDetailsOpen of [false, true]) {
         let value = original;
         let caret = 9;
         for (const typed of ['ı', 'ş', 'ğ', 'İ', 'ö']) {
-          const control = input(view.drawer.output, (node) => ['input', 'textarea'].includes(node.type) && node.props.value === value);
+          const control = input(view.drawer.output, holdsText(value));
           value = value.slice(0, caret) + typed + value.slice(caret);
           caret++;
           const frameCount = view.drawer.frames.length;
-          control.props.onChange({ target: { value, selectionStart: caret, selectionEnd: caret } });
+          control.props.onChange(typeof control.type === 'function' ? value : { target: { value, selectionStart: caret, selectionEnd: caret } });
           view.sync();
           for (const frame of view.drawer.frames.slice(frameCount)) {
-            assert.ok(findElement(frame, (node) => ['input', 'textarea'].includes(node.type) && node.props.value === value), 'Etki beklenmeden yeni değer çizilmelidir; eski değerin geri yazılması imleci taşır.');
+            assert.ok(findElement(frame, holdsText(value)), 'Etki beklenmeden yeni değer çizilmelidir; eski değerin geri yazılması imleci taşır.');
           }
           assert.equal(view.editor.output.props.task[field], value);
         }

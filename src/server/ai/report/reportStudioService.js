@@ -2,7 +2,8 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { reportChartSparseReason, projectSeriesLabels, reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { ASSISTANT_TIMING } from '../../../domain/ai/assistantContract.js';
+import { reportChartSparseReason, projectSeriesLabels, reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText, staleCaptionMentions } from '../../../domain/ai/report/reportComponentComposition.js';
 import { clearedLayoutEntries, componentConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -1421,11 +1422,17 @@ function addRevision(entry, reason, sections, nowMs) {
   while (entry.revizyonlar.length > STUDIO_DRAFT_LIMITS.maxRevisions) entry.revizyonlar.shift();
 }
 
-function changedAgainst(previous, next) {
+/**
+ * İki belge arasındaki fark. `icerik`: anlatısı ya da bileşen düzeni değişen bölümler; bunların incelemesi düşer.
+ * `tumu`: yeri değişenleri de kapsar; belge sürümü artar ve raporun onayı düşer, ama yalnızca yeri değişen bölüm
+ * incelendi olarak kalır.
+ */
+function documentChanges(previous, next) {
   const keys = new Map(previous.bolumler.map((section) => [section.kimlik, richTextSectionKey(section)]));
-  // 4I-E4A: yeri değişen bölüm de içerik değişikliğidir (sürüm artar, incelemesi ve onay düşer).
-  return next.bolumler.filter((section, index) => keys.get(section.kimlik) !== richTextSectionKey(section)
-    || previous.bolumler[index]?.kimlik !== section.kimlik).map((section) => section.kimlik);
+  const icerik = next.bolumler.filter((section) => keys.get(section.kimlik) !== richTextSectionKey(section)).map(({ kimlik }) => kimlik);
+  const tumu = next.bolumler.filter(({ kimlik }, index) => icerik.includes(kimlik) || previous.bolumler[index]?.kimlik !== kimlik)
+    .map(({ kimlik }) => kimlik);
+  return { icerik, tumu };
 }
 
 /**
@@ -1489,7 +1496,8 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       issueDecisions.push({ id: item.kimlik, keep: item.korundu });
     }
   }
-  const changed = nextDocument ? changedAgainst(entry.belge, nextDocument) : [];
+  const { icerik, tumu: changed } = nextDocument ? documentChanges(entry.belge, nextDocument) : { icerik: [], tumu: [] };
+  const unreviewed = new Set(icerik);
   const layoutIds = changed.length ? requireLayoutIdentities(entry, nextDocument, body.geriYukle !== undefined) : null;
   let composition;
   let structureOrderNote;
@@ -1511,15 +1519,11 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     }
     try {
       composition = studioComposition(preview, assets.style, presentation);
-      if (current.inceleme.size && current.plan.bilesenler) {
+      if (current.plan.bilesenler) {
         const previous = studioComposition(current, assets.style, entryPresentation(current, assets.style));
-        const before = reportCompositionCaptions(previous);
-        const after = reportCompositionCaptions(composition);
-        for (const section of composition.bolumler) {
-          if (current.inceleme.has(section.kimlik) && !changed.includes(section.kimlik)
-            && section.bloklar.some(({ kimlik }) => before.get(kimlik)?.numara !== after.get(kimlik)?.numara)) {
-            changed.push(section.kimlik);
-          }
+        // Metninde "Tablo 2" diyen bölüm, numara başka tabloya geçtiğinde kendi metni değişmeden de etkilenir.
+        for (const id of staleCaptionMentions(nextDocument.bolumler, reportCompositionCaptions(previous), reportCompositionCaptions(composition), composition)) {
+          unreviewed.add(id);
         }
       }
     } catch (error) {
@@ -1539,11 +1543,11 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     entry.belge = nextDocument;
     for (const [id, key] of layoutIds) layoutHistory(entry).set(id, key);
     entry.surum += 1;
-    // İçeriği değişen bölümün incelemesi ve taslağın onayı geçerliliğini yitirir.
-    for (const id of changed) entry.inceleme.delete(id);
+    // Raporun onayı her değişiklikte, incelemeler yalnızca etkilenen bölümlerde düşer.
+    for (const id of unreviewed) entry.inceleme.delete(id);
     entry.onay = null;
     reviewChanged = true;
-    addRevision(entry, reason, changed, committedAt);
+    addRevision(entry, reason, [...new Set([...changed, ...unreviewed])], committedAt);
   }
   for (const { section, reviewed } of reviews) {
     if (reviewed) {
@@ -1730,6 +1734,8 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
         requireText: true,
         callerInput: false,
         allowRetry: false,
+        // Yerel düzeltme bütün rapordan kısadır; tarayıcının beklediği süreyle aynı üst sınırı kullanır.
+        maxTimeoutMs: ASSISTANT_TIMING.providerMaxMs,
         beforeDispatch: async (dispatchSignal) => {
           const status = await revalidateEntry(entry, deps, dispatchSignal ?? refinementSignal);
           if (status !== 'ok') {

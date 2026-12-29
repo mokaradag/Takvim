@@ -142,7 +142,7 @@ export function RecurrenceEditor({ staged = false, task, calendar, occurrenceCou
   }
 
   return (
-    <div className="col" style={{ gap: 10 }}>
+    <div className="recurrence-editor col" style={{ gap: 10 }}>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <select
           className="input"

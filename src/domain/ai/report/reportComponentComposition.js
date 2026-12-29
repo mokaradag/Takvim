@@ -1,4 +1,4 @@
-import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextLayoutPositionValid } from './reportRichText.js';
+import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextBlockText, richTextLayoutPositionValid } from './reportRichText.js';
 import { isSnapshotProjectRow, parseIsoTimestampNanos, REPORT_SCOPE_TYPES, roundPercent, snapshotBusinessDay } from './reportRequest.js';
 import { isIsoDay } from '../isoDay.js';
 import {
@@ -1666,6 +1666,66 @@ export function reportCompositionCaptions(composition) {
     }
   }
   return captions;
+}
+
+// Açık numara dizisini tek geçişte oku. Virgülden sonra boşluk gerekir;
+// bitişik virgül ondalık ayracıdır. Nokta ve küçük harf sıra sayısını ayırır.
+const CAPTION_NUMBERS = /(?<![\p{L}\d])(?<!\d[,./:])(?:([Tt][Aa][Bb][Ll][Oo]|[Şş][Ee][Kk][İiI][Ll])\s+)?(\d+(?!\d|[,./:]\d)(?:['’]\p{L}+)?(?:\s*(?:,(?=\s)|[-–]|[Vv][Ee]|[İiI][Ll][Ee]|[Vv][Ee][Yy][Aa]|[Yy][Aa] [Dd][Aa])\s*(?!\d+['’][ıiuü]?nc[ıiuü])\d+(?!\d|[,./:]\d|\.\s+\p{Ll})(?:['’]\p{L}+)?)*)/gu;
+const NUMBER_FIRST = /^\s+numaral[ıiİ]\s+(tablo|şek[iİ]l|şekl(?=[iİe]))(?:lar|ler)?(?:[yn]?[ıiİuüae]|[dt][ae]n?|n?[ıiİuü]n|[dt][ae]k[iİ]|[iİy]?le|yla)?(?!\p{L})/iu;
+
+function mentionsChangedCaption(text, changed) {
+  const normalized = text.normalize('NFC').replace(/[‐‑]/gu, '-');
+  for (const match of normalized.matchAll(CAPTION_NUMBERS)) {
+    const [whole, prefix, numbers] = match;
+    const suffix = NUMBER_FIRST.exec(normalized.slice(match.index + whole.length))?.[1];
+    if (!prefix && !suffix) continue;
+    let previous;
+    for (const [, dash, digits] of numbers.matchAll(/(?:([-–])\s*)?(\d+)/gu)) {
+      // “Tablo 1 ve 2 numaralı Şekil” iki farklı türdür.
+      const label = (previous == null && prefix ? prefix : suffix ?? prefix).replaceAll('I', 'İ').toLocaleLowerCase('tr');
+      const affected = changed.get(label === 'şekl' ? 'şekil' : label);
+      const number = Number(digits);
+      if (affected?.has(number)) return true;
+      if (dash && affected && [...affected].some(n => n > Math.min(previous, number) && n < Math.max(previous, number))) return true;
+      previous = number;
+    }
+  }
+  return false;
+}
+
+// Her başlık, hücre ve liste öğesi bağımsızdır. Kanıt kimlikleri ve teknik alanlar metne katılmaz.
+function componentTexts({ veri }) {
+  if (!veri) return [];
+  return [veri.metin, veri.baslik, ...(veri.ogeler ?? []).map(item => item.metin),
+    ...(veri.sutunlar ?? []).map(column => column.baslik),
+    ...(veri.satirlar ?? []).flatMap(row => (row.hucreler ?? []).map(cell => cell.metin)),
+    ...(veri.kartlar ?? []).map(card => card.etiket),
+    ...(veri.seriler ?? []).flatMap(series => [series.ad, ...series.noktalar.map(point => point.etiket)])];
+}
+
+/** Kendi başlık numarası veya metnindeki bir göndergenin hedefi değişen bölümler. */
+export function staleCaptionMentions(sections, before, after, composition) {
+  const changed = new Map();
+  for (const [source, target] of [[before, after], [after, before]]) {
+    for (const [id, { etiket, numara }] of source) {
+      if (target.get(id)?.numara === numara && target.get(id)?.etiket === etiket) continue;
+      const label = etiket.toLocaleLowerCase('tr');
+      if (!changed.has(label)) changed.set(label, new Set());
+      changed.get(label).add(numara);
+    }
+  }
+  if (!changed.size) return [];
+  const composed = new Map(composition?.bolumler.map(section => [section.kimlik, section]));
+  return sections.filter((section) => {
+    const rendered = composed.get(section.kimlik);
+    const visible = rendered?.bloklar ?? [];
+    if (visible.some(({ kimlik }) => after.has(kimlik) && before.get(kimlik)?.numara !== after.get(kimlik).numara)) return true;
+    return [
+      rendered?.baslik, ...section.bloklar.map(richTextBlockText), section.one_cikan_tespit,
+      ...(section.bilesenler ?? []).flatMap(({ baslik, kaynak }) => [baslik, kaynak?.metin]),
+      ...visible.flatMap(componentTexts)
+    ].some(text => typeof text === 'string' && mentionsChangedCaption(text, changed));
+  }).map(({ kimlik }) => kimlik);
 }
 
 /** Sorun kaydının Türkçe açıklaması; bileşen metnini, göndergeyi ya da ham yükü yansıtmaz. */

@@ -295,6 +295,25 @@ function errorFields(body) {
   };
 }
 
+/** Süresini bu kadar aşarak uyanan gözcü, sayfanın beklediğini gösterir (yazdırma penceresi, uykudan dönen bilgisayar). */
+const WATCH_LATE_MS = 1000;
+/** Bekleyen sayfada biriken veri, akış durmuş sayılmadan önce bu süre içinde okunur. */
+const WATCH_WAKE_GRACE_MS = 5000;
+
+/** Veri gelmeyen akışın gözcüsü. Geç uyanan gözcü bir kez kısa süre daha bekler: geçen süre sunucunun değil, sayfanındır. */
+function createStallWatch(onStall, limitMs) {
+  let timer = null;
+  const wait = (ms, woken = false) => {
+    const due = performance.now() + ms;
+    timer = setTimeout(() => {
+      if (!woken && performance.now() - due > WATCH_LATE_MS) wait(WATCH_WAKE_GRACE_MS, true);
+      else onStall();
+    }, ms);
+  };
+  const clear = () => clearTimeout(timer);
+  return { clear, arm: () => { clear(); wait(limitMs); } };
+}
+
 /**
  * Bir turu akış olarak gönderir.
  *
@@ -324,8 +343,6 @@ export async function streamAssistantTurnRequest({
   let abortCause = signal?.aborted ? 'caller' : null;
   let stallReason = null;
   let partial = false;
-  let watchdog = null;
-  let progressWatchdog = null;
   const abort = (cause) => {
     if (!abortCause) abortCause = cause;
     controller.abort();
@@ -337,17 +354,11 @@ export async function streamAssistantTurnRequest({
     stallReason ??= reason;
     abort('stalled');
   };
-  const arm = () => {
-    clearTimeout(watchdog);
-    watchdog = setTimeout(() => stall('NO_DATA'), inactivityMs);
-  };
-  const armProgress = () => {
-    clearTimeout(progressWatchdog);
-    progressWatchdog = setTimeout(() => stall('NO_PROGRESS'), progressMs);
-  };
+  const { arm, clear: clearWatchdog } = createStallWatch(() => stall('NO_DATA'), inactivityMs);
+  const { arm: armProgress, clear: clearProgressWatchdog } = createStallWatch(() => stall('NO_PROGRESS'), progressMs);
   const cleanup = () => {
-    clearTimeout(watchdog);
-    clearTimeout(progressWatchdog);
+    clearWatchdog();
+    clearProgressWatchdog();
     signal?.removeEventListener?.('abort', onCallerAbort);
   };
   const failure = (code, extra = {}) => ({

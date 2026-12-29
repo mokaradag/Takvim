@@ -148,9 +148,9 @@ function labelOf(fact, locale) {
 }
 
 /** Sayımın nüfusunu belirleyen ölçütler; özne olarak zaten yazılan seçici tekrar edilmez. */
-function qualifierText(entries, locale, { omit = [] } = {}) {
+function qualifierItems(entries, locale, { omit = [] } = {}) {
   const owner = entries.find(({ fact }) => fact.semantic?.filters);
-  if (!owner) return '';
+  if (!owner) return [];
   let parts = factPresentation(owner.fact, locale).qualifierParts.filter((part) => !omit.includes(part.key));
   const valueText = (value, key) => ['dateFrom', 'dateTo'].includes(key) && DAY.test(value) ? formatDay(value, locale) : escapedFactText(value);
   // Aşama F: "Tarih alanı: Termin; İlk tarih: X; Son tarih: Y" üç ayrı etiket yerine tek doğal aralıktır ("Termin: X – Y").
@@ -164,8 +164,11 @@ function qualifierText(entries, locale, { omit = [] } = {}) {
     const merged = { key: 'dateRange', label: escapedFactText(field.value), value: range, preformatted: true };
     parts = [...parts.filter((part) => !['dateField', 'dateFrom', 'dateTo'].includes(part.key)), merged];
   }
-  return parts.length ? ` (${locale === 'en' ? 'criteria' : 'ölçüt'}: ${parts.map((part) => `${part.label}: ${part.preformatted ? part.value : valueText(part.value, part.key)}`).join('; ')})` : '';
+  return parts.map((part) => `${part.label}: ${part.preformatted ? part.value : valueText(part.value, part.key)}`);
 }
+
+const criteriaText = (items, locale) => (items.length ? ` (${locale === 'en' ? 'criteria' : 'ölçüt'}: ${items.join('; ')})` : '');
+const qualifierText = (entries, locale, options) => criteriaText(qualifierItems(entries, locale, options), locale);
 
 /* ── Kayıt (özet) paragrafı ───────────────────────────────── */
 
@@ -675,13 +678,14 @@ export function narrativeLabel(fact, locale = 'tr') {
 function renderRows(collection, rows, { evidenceId, locale, layout, mark = null }) {
   const { titleKey, columns, valuesOf, columnLabel, numericColumns } = rowColumns(rows, locale);
   const lang = language(locale);
-  const rowCriteria = (row) => qualifierText(row.entries, locale, { omit: row.entries[0]?.fact.semantic?.row?.project ? ['project'] : [] });
-  // Bütün satırların ortak ölçütü bir kez yazılır; satırlar arasında farklıysa her satır kendininkini taşır.
-  const criteria = rows.every((row) => rowCriteria(row) === rowCriteria(rows[0])) ? rowCriteria(rows[0]) : null;
+  const rowItems = new Map(rows.map((row) => [row, qualifierItems(row.entries, locale, { omit: row.entries[0]?.fact.semantic?.row?.project ? ['project'] : [] })]));
+  // Bütün satırların ortak ölçütleri bir kez yazılır; satırda yalnızca onu ötekilerden ayıran ölçüt kalır ("kısmi dönem").
+  const shared = rowItems.get(rows[0]).filter((item) => rows.every((row) => rowItems.get(row).includes(item)));
+  const criteria = criteriaText(shared, locale);
   const titleOf = (row) => {
     const { project, organization } = rowContext(row);
     const title = [rowTitleText(row, titleKey, valuesOf, locale), project, organization].filter(Boolean).join(' · ');
-    return escapedFactText(title) + (criteria === null ? rowCriteria(row) : '');
+    return escapedFactText(title) + criteriaText(rowItems.get(row).filter((item) => !shared.includes(item)), locale);
   };
   const cell = (facts, plain) => facts.map((fact) => (plain ? narrativeValue(fact, locale) : strongFact(fact, locale, mark))).join(facts[0]?.field.includes('wbsPath') ? ' › ' : ', ');
   // Liste satırının adı satırın kendi nüfusuna (grup), varlığına (kişi/proje) ya da görevine bağlanabilir (yalnızca işaretleyiciyle).
@@ -695,7 +699,7 @@ function renderRows(collection, rows, { evidenceId, locale, layout, mark = null 
     // Sayı sütunları sağa yaslanır: değerler basamak hizasında okunur.
     const lines = [`| ${headers.join(' | ')} |`, `| ${['---', ...columns.map((key) => (numericColumns.includes(key) ? '---:' : '---'))].join(' | ')} |`];
     for (const row of rows) lines.push(`| ${[titleOf(row), ...columns.map((key) => { const facts = valuesOf(row, key); return facts.length ? cell(facts, true) : '—'; })].join(' | ')} |`);
-    return { body: `${lines.join('\n')}\n\n_${SOURCE_NAMES[language(locale)]}_ ${citation([evidenceId])}`, criteria: criteria || '' };
+    return { body: `${lines.join('\n')}\n\n_${SOURCE_NAMES[language(locale)]}_ ${citation([evidenceId])}`, criteria };
   }
   // Aşama F: tek sayı sütunu görev grubunun kayıt sayısıysa liste satırı "Kayıt sayısı: **9**" değil "**9** görev" diye okunur.
   const countOnly = columns.length === 1 && /(^|\.)count$/.test(columns[0]) && rows.every((row) => valuesOf(row, columns[0]).every((fact) => /(^|\.)groups\./.test(fact.field)));
@@ -705,7 +709,7 @@ function renderRows(collection, rows, { evidenceId, locale, layout, mark = null 
       : `${cell(valuesOf(row, columns[0]), false)} ${locale === 'en' ? englishTasks(count) : 'görev'}`]
       : columns.map((key) => { const facts = valuesOf(row, key); return facts.length ? `${columnLabel(key)}: ${cell(facts, false)}` : null; }).filter(Boolean);
     return `- ${strong(`${titleMark(row)}${titleOf(row)}`)}${pairs.length ? ` — ${pairs.join(' · ')}` : ''} ${citation([evidenceId])}`;
-  }).join('\n'), criteria: criteria || '' };
+  }).join('\n'), criteria };
 }
 
 /* ── Zarf sayıları ────────────────────────────────────────── */

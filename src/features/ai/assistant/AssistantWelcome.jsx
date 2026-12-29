@@ -41,20 +41,18 @@ const RIMS = FACETS.map((_, index) => {
   return `M${end(from, -1)}L${end(to, 1)}`;
 });
 
-/** Yedigenin taşa dönüşmesi sayfanın ömründe bir kez oynar; sonraki karşılamalarda taş kısa bir hareketle yerleşir. */
-let emblemOpened = false;
-
-function useEntrance(reducedMotion) {
-  const [entrance, setEntrance] = useState(() => (emblemOpened ? 'is-settling' : 'is-opening'));
-  useEffect(() => {
-    emblemOpened = true;
-    if (reducedMotion) setEntrance('');
-  }, [reducedMotion]);
+/**
+ * Yedigenin taşa dönüşmesi karşılama her açıldığında bir kez oynar. Yeniden çizim, tema, arka planda yenilenen veri ve
+ * kaynak seçimi hareketi başlatmaz: taş bir kez gizlendiyse ya da hareket bittiyse son hâliyle çizilir.
+ */
+function useOpening(hidden, reducedMotion) {
+  const [opening, setOpening] = useState(!reducedMotion);
+  useEffect(() => { if (hidden || reducedMotion) setOpening(false); }, [hidden, reducedMotion]);
   // Son yüzün sayısı belirince açılış biter: ne sınıf ne çizgi kalır, yeniden çizim hareketi başlatmaz.
   const onAnimationEnd = (event) => {
-    if (event.animationName === 'rota-week-number' && event.target.closest('g')?.matches(':last-child')) setEntrance('');
+    if (event.animationName === 'rota-week-number' && event.target.closest('g')?.matches(':last-child')) setOpening(false);
   };
-  return [entrance, onAnimationEnd];
+  return [opening && !hidden && !reducedMotion, onAnimationEnd];
 }
 
 function EmblemLines() {
@@ -73,10 +71,8 @@ function FaceIris({ id, rim }) {
 }
 
 /** Yedi dönemi taşıyan taş. Sekme sırasında tek duraktır; ok tuşları yüzler arasında gezer. */
-function StoneWeek({ group, faces, onPick, reducedMotion }) {
+function StoneWeek({ group, faces, onPick, opening, onAnimationEnd }) {
   const [current, setCurrent] = useState(0);
-  const [entrance, onAnimationEnd] = useEntrance(reducedMotion);
-  const opening = entrance === 'is-opening';
   const irisId = useId();
   const move = (event) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
@@ -87,8 +83,8 @@ function StoneWeek({ group, faces, onPick, reducedMotion }) {
     event.currentTarget.querySelectorAll('[role="button"]')[next]?.focus();
   };
   return (
-    <svg className={`rota-week ${entrance}`.trim()} viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="group" aria-label={group} onKeyDown={move}
-      onAnimationEnd={entrance ? onAnimationEnd : undefined}>
+    <svg className={opening ? 'rota-week is-opening' : 'rota-week'} viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="group" aria-label={group} onKeyDown={move}
+      onAnimationEnd={opening ? onAnimationEnd : undefined}>
       {opening && <EmblemLines />}
       {faces.map((face, index) => {
         const { path, way: [x, y] } = FACETS[index];
@@ -140,13 +136,14 @@ export function useAssistantWelcome(workspace) {
 
 export function AssistantWelcome({ content, reducedMotion = false, firstName = '', pending = false, rotaSelected = true, dataReady = true, onPick }) {
   const week = content && rotaSelected && (dataReady || pending) ? content : null;
+  const [opening, onAnimationEnd] = useOpening(Boolean(content && !week), reducedMotion);
   return (
     <div className="rota-assistant-welcome">
       <div className="rota-assistant-welcome-copy">
         <h3>{welcomeGreeting(firstName)}</h3>
         <p className="rota-assistant-welcome-sub">{week ? week.sentence : pending || (rotaSelected && dataReady) ? 'Görev, proje ve ekip kayıtlarınızdan yanıtlar.' : sourceSentence({ rotaSelected, dataReady })}</p>
       </div>
-      {week ? <StoneWeek reducedMotion={reducedMotion} group={week.group} faces={week.faces} onPick={pending ? null : onPick} /> : <AssistantMark size={148} />}
+      {week ? <StoneWeek opening={opening} onAnimationEnd={onAnimationEnd} group={week.group} faces={week.faces} onPick={pending ? null : onPick} /> : <AssistantMark size={148} />}
     </div>
   );
 }

@@ -25,9 +25,26 @@ export function supportsAutomaticDataRefresh(repository) {
   return repository?.kind === 'actual-api' || repository?.kind === 'sql-server';
 }
 
-/** Kimlik ve yetki kaybı sessiz arka plan hatası olarak gizlenemez. */
-export function shouldSurfaceAutomaticRefreshFailure(error) {
-  return ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN'].includes(String(error?.code || ''));
+/** Bu süre boyunca yenilenemeyen veri "eski" sayılır. */
+export const DATA_STALE_AFTER_MS = 15 * 60 * 1000;
+
+export const refreshAccessLost = error => ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN'].includes(String(error?.code || ''))
+  || [401, 403].includes(error?.status);
+
+/** Duvar saati yalnızca aynı sayfadaki yükleme anı bilinmiyorsa kullanılır. */
+export function refreshAge(lastRefreshedAt, mark, now = Date.now()) {
+  if (mark && mark.iso === lastRefreshedAt) return performance.now() - mark.tick;
+  const timestamp = timestampOf(lastRefreshedAt);
+  return timestamp === null ? NaN : now - timestamp;
+}
+
+// Geçici arka plan hatası kullanıcıyı bölmez. Yetki kaybı ile verinin eskimesi ise gizlenemez.
+export function shouldSurfaceAutomaticRefreshFailure(error, lastRefreshedAt, now = Date.now(), mark = null) {
+  if (refreshAccessLost(error)) return true;
+  const elapsed = refreshAge(lastRefreshedAt, mark, now);
+  // Bazı tarayıcılarda monoton saat uykuda durur. İleri saat düzeltmesi de uyku gibi görünebilir; belirsiz tazelikte hatayı gizleme.
+  const wallAge = refreshAge(lastRefreshedAt, null, now);
+  return elapsed >= DATA_STALE_AFTER_MS || wallAge >= DATA_STALE_AFTER_MS;
 }
 
 function timestampOf(value) {

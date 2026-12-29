@@ -538,7 +538,8 @@
 .widget-table tr:last-child > td { border-bottom: 0; }
 .widget-table :is(th, td):first-child { padding-left: 0; }
 .widget-table :is(th, td):last-child { padding-right: 0; }
-.widget-table td:first-child { max-width: 260px; }
+.widget-table:not(.team-table, .is-scorecard) td:first-child,
+.widget-table:is(.team-table, .is-scorecard) td[data-column="name"] { max-width: 260px; }
 
 /* Kartın içinde huni, başlığın üzerine gelince ya da odakla belirir. */
 @media (hover: hover) {

@@ -523,6 +523,25 @@ test('hata bildirimi, geri alınacak önceki işlemi adıyla yazar', async (t) =
   assert.match(notice(), /Kablaj adı kaydedilemedi\.Önceki işlem: Düğümün yeni adı “Ana kart”\.Önceki işlemi geri al/);
 });
 
+test('belirsiz ekleme sonrasında Enter yalnız ağacı okur ve taslak korunur', async (t) => {
+  let okuma = 0;
+  const screen = openStructure(t, { answers: {
+    addWbsChild: () => ({ ok: false, uncertain: true }),
+    reloadData: () => ({ ok: ++okuma > 1 })
+  } });
+  select('Kart');
+  keyOnTree('Insert');
+  await type('Lehim');
+  await act(async () => nameInput().blur());
+  assert.equal(screen.calls.length, 1, 'Odak kaybı ekleme ya da okuma başlatmaz');
+  for (const beklenen of [/yenilenemedi/, /yenilendi/]) {
+    await act(async () => key('Enter', nameInput()));
+    assert.equal(nameInput().value, 'Lehim');
+    assert.match(notice(), beklenen);
+  }
+  assert.deepEqual(screen.calls.map(([ad]) => ad), ['addWbsChild', 'reloadData', 'reloadData']);
+});
+
 test('çakışan ekleme aynı taslakla, üst düğümün güncel sürümüyle yeniden denenir', async (t) => {
   const answers = [{ ok: false, error: { code: 'CONFLICT', message: 'Kayıt değişti.' } }, { ok: true }];
   const screen = openStructure(t, { answers: { addWbsChild: () => answers.shift() } });

@@ -533,7 +533,7 @@ test('model kaydı: tek yazar profili DeepSeek kullanır, dış kayıtta eksik p
       const { route } = registry.resolveModelProfile(validated.registry, profile);
       assert.equal(route.model, 'DeepSeek-V4.1-Flash-1214');
       assert.equal(route.maxOutputTokens, 65536);
-      assert.equal(route.timeoutMs, 240000);
+      assert.equal(route.timeoutMs, 900000);
       const profiles = { ...document.profiles };
       delete profiles[profile];
       const external = registry.validateModelRegistry({ ...document, profiles });
@@ -1188,7 +1188,7 @@ test('yazar ve ağ geçidi gerileme: kalite prototipi, kanıt anlık görüntüs
   const gatewayInput = { profile: 'report.writer', messages: request.messages };
   await assert.rejects(realGateway.completeChat({
     ...gatewayInput,
-    beforeDispatch: () => { clockMs += 600000; }
+    beforeDispatch: () => { clockMs += 900000; }
   }), (error) => error.code === 'AI_TIMEOUT');
   assert.equal(providerCalls, 1, 'Zamanı dolan istek sağlayıcıya gitmemelidir.');
   for (const sampling of [false, 0, '']) {
@@ -2671,7 +2671,8 @@ test('son yakınsama kök neden regresyonları: nitelendirme, kör bağlama, kan
     });
   });
   assert.equal(qual.summarizeRun(full48).sure_kapisi_gecerli, true, 'temperature: 0 geçerli kalmalıdır');
-  for (const timeout of [undefined, null, 0, -1, 999, 600001, '90000', 90000.5]) {
+  assert.equal(qual.summarizeRun(full48.map(row => ({ ...row, istek_suresi_ms: 900000 }))).sure_kapisi_gecerli, true);
+  for (const timeout of [undefined, null, 0, -1, 999, 900001, '90000', 90000.5]) {
     const summary = qual.summarizeRun(full48.map((row) => ({ ...row, istek_suresi_ms: timeout })));
     assert.equal(summary.gecerli, 48, 'Tarihsel satırlar okunabilmelidir.');
     assert.equal(summary.kimlik.nitelendirmeye_uygun, false);

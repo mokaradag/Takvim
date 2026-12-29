@@ -194,6 +194,22 @@ export function turnsFromMessages(messages = []) {
   return turns.map((turn) => (turn.answer ? turn : { ...turn, answer: { status: 'unanswered', content: '', error: null } }));
 }
 
+/** Yalnızca tarayıcının bildiği evreler; sunucunun yaptığı iş sayılmaz. */
+const LOCAL_PHASES = new Set(['sending', 'streaming', 'stopping']);
+
+/**
+ * Yeni evre gelince geride kalan adımlar, sunucunun bildirdiği sırayla; yinelenen iş bir kez yazılır. Bir turda okunan
+ * veriler birlikte okunabildiği için o turun adımları (`reading`) ancak okuma bitince tamamlanmış sayılır. Adımlar yalnızca bu
+ * oturumda tutulur, kaydedilmez.
+ */
+function advanceSteps({ phase, topic = null, steps = [], reading = [] }, next = {}) {
+  if (!phase || LOCAL_PHASES.has(phase) || (phase === next.phase && topic === (next.topic ?? null))) return { steps, reading };
+  const add = (list, step) => (list.some((item) => item.phase === step.phase && item.topic === step.topic) ? list : [...list, step]);
+  const step = { phase, topic };
+  if (phase === ASSISTANT_STREAM_PHASES.TOOLS && next.phase === phase) return { steps, reading: add(reading, step) };
+  return { steps: [...reading, step].reduce(add, steps), reading: [] };
+}
+
 /** Yeniden denenebilecek tek tur: son tur, yanıtı tamamlanmamışsa. */
 export function retryableTurnKey(turns = []) {
   const last = turns[turns.length - 1];
@@ -370,7 +386,7 @@ export function createAssistantController({
     update((current) => ({
       ...current,
       running: current.running[run.key]?.token === run.token
-        ? { ...current.running, [run.key]: { ...current.running[run.key], phase, topic } }
+        ? { ...current.running, [run.key]: { ...current.running[run.key], phase, topic, ...advanceSteps(current.running[run.key], { phase, topic }) } }
         : current.running,
       active: patchTurn(current, run, (turn) => ({ ...turn, answer: { ...turn.answer, status: phase === 'streaming' ? 'streaming' : 'waiting' } }))
     }));
@@ -508,11 +524,13 @@ export function createAssistantController({
       const receivedAt = Date.now();
       const elapsed = monotonicNow();
       update((current) => {
+        const entry = current.running[run.key];
         const active = patchTurn(current, run, (turn) => ({
           ...turn,
           user: { ...turn.user, pending: false },
           answer: {
             ...completedAnswer(assistantMessage, run.mode),
+            ...(entry?.token === run.token && { steps: advanceSteps(entry).steps, durationMs: Math.max(0, elapsed - entry.startedTick) }),
             // Sunucunun kayıtlı metni (uzlaştırma ya da kanıta dayalı yanıt) esastır.
             content: typeof assistantMessage.content === 'string' ? assistantMessage.content : text.trim(),
             ...(cards ? { evidenceCards: { value: cards, receivedAt, expiresAt: elapsed + EVIDENCE_CARD_LIMITS.ttlMs } } : {})
@@ -710,7 +728,7 @@ export function createAssistantController({
         ...current,
         // Serbest metin onayı yalnızca bu turundur: gönderimle tüketilir, sonraki tur güvenli varsayılana döner.
         includeText: false,
-        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending', startedAt: Date.now() }),
+        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending', startedAt: Date.now(), startedTick: monotonicNow(), grounded: run.source === 'rota' }),
         reconciling: { ...current.reconciling, [run.key]: undefined },
         active: { ...current.active, turns, recoveredDraft: null, notice: null },
         announcement: announce('İleti gönderildi, yanıt hazırlanıyor.')
