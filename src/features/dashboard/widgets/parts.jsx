@@ -142,7 +142,7 @@ export function TaskMark({ title, items, find, summary, label, className = '', s
       summary={summary}
       hideListHead
       emptyText="Bu kümede görev yok."
-      onViewAll={(opener) => openDetail(title, items, opener, find)}
+      onViewAll={(opener, shown) => openDetail(title, shown, opener, find)}
       renderItem={(task, index, close) => <TaskLine key={task.id} task={task} onActivate={close} />}
     >
       <button type="button" aria-label={label} tabIndex={tabIndex} style={buttonStyle}>{children}</button>

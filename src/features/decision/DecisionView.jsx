@@ -31,8 +31,8 @@ function Trust({ outlook }) {
     <span className={`trust is-${readiness.state}`}>
       <Icon size={14} aria-hidden="true" />{label}
       <InfoButton title="Bu sonuçlar neye dayanıyor?" size={14}>
-        <p>Son {outlook.weeks} haftada biten {outlook.finished} iş ve bugün açık {outlook.open.length} iş.{backtest?.origins ? ` Yöntem ${backtest.origins} geçmiş haftada sınandı: %80 aralık gerçekleşeni ${percentOf(backtest.coverage)} oranında tuttu; “bugünkü düzey sürer” varsayımına göre hata ${percentOf(Math.abs(backtest.skill))} ${backtest.skill > 0 ? 'daha az' : 'daha çok'}.` : ''}</p>
-        {deadlines.skill != null && <p>Termin olasılıkları {deadlines.size} geçmiş tahminle sınandı; genel gecikme payını söylemekten {percentOf(Math.abs(deadlines.skill))} {deadlines.skill > 0 ? 'daha isabetli' : 'daha isabetsiz'}.</p>}
+        <p>Son {outlook.weeks} haftada biten {outlook.finished} iş ve bugün açık {outlook.open.length} iş.{backtest?.origins ? ` Yöntem ${backtest.origins} geçmiş haftada sınandı: %80 aralık gerçekleşeni ${percentOf(backtest.coverage)} oranında tuttu; “bugünkü düzey sürer” varsayımına göre ${backtest.skill == null ? 'göreli hata ölçülemedi' : backtest.skill === 0 ? 'hata aynı' : `hata ${percentOf(Math.abs(backtest.skill))} ${backtest.skill > 0 ? 'daha az' : 'daha çok'}` }.` : ''}</p>
+        {deadlines.skill != null && deadlines.skill !== 0 && <p>Termin olasılıkları {deadlines.size} geçmiş tahminle sınandı; genel gecikme payını söylemekten {percentOf(Math.abs(deadlines.skill))} {deadlines.skill > 0 ? 'daha isabetli' : 'daha isabetsiz'}.</p>}
         {readiness.reasons.length > 0 && <ul>{readiness.reasons.map((reason) => <li key={reason.id}>{reasonText(reason)}</li>)}</ul>}
         <p>Silinen görevler ve değişen terminlerin ilk hâli kayıtta yoktur; bu sayılarda görünmez.</p>
       </InfoButton>
@@ -96,7 +96,7 @@ export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
     return { ...base, available: (item, page) => applicable.has(item.id) && base.available(item, page) };
   }, [source.level, applicable]);
   const data = useMemo(() => ({
-    ...source, scenarios, balance, goal, setBreakdown, onAsk
+    ...source, scenarios, balance, goal, setBreakdown, onAsk: source.insidePeople || source.selectedProject || source.teamUnavailable ? null : onAsk
   }), [source, scenarios, balance, goal, onAsk]);
   const areas = AREAS.map(([id]) => id).filter((id) => applicable.has(MAIN_QUESTIONS[id]));
   const wanted = DECISION_VIEWS[question]?.area ?? 'forecast';
@@ -105,6 +105,7 @@ export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
   return (
     <div className="decision-page">
       <Scope outlook={source.outlook} focus={source.focus} onFocus={setFocus} horizon={horizon} onHorizon={setHorizon} />
+      {source.teamUnavailable && <p role="status">Ekip kapsamı belirlenemedi.</p>}
       <Layout
         {...board} data={data} catalog={catalog} areas={areas} area={areas.includes(wanted) ? wanted : 'forecast'}
         onArea={(id) => { setArrival(null); setQuestion(MAIN_QUESTIONS[id]); }}

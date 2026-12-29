@@ -3,10 +3,10 @@
  *
  * Her kişi kendi gözlenen temposuyla, termini en yakın işten başlar. Bir işin
  * gecikmesi, sırası geldiği hafta ile termin haftası arasındaki farktır. Taşımanın
- * bir bedeli vardır: her taşıma en az `threshold` hafta gecikme kazandırmalıdır.
+ * bir bedeli vardır. Eşik toplam kazanç ile devir sayısı arasındaki tercihi belirler.
  * Bu bedelle sorun en küçük maliyetli akıştır; eksi döngüler bitene kadar
  * iyileştirilir ve düğüm gizilleri çözümün en iyi olduğunu ayrıca kanıtlar.
- * Bedel büyükten küçüğe indirildikçe verimli seçenekler (Pareto sınırı) çıkar.
+ * Bedel büyükten küçüğe indirildikçe farklı maliyetlere karşılık gelen seçenekler çıkar.
  *
  * İşin ne kadar emek istediği kayıtlı olmadığı için birim iş sayısıdır, saat
  * değildir. Tempo müsaitlik demek değildir; kullanıcı kişiyi dışarıda bırakabilir.
@@ -26,11 +26,12 @@ export function observedPace(items, personIds, weeks = 12) {
   const since = 1 - weeks * 7;
   const people = new Map(personIds.map((id) => [id, { done: 0, first: 0 }]));
   for (const { task, arrival, finish } of items) {
+    if (finish == null) continue;
     for (const id of task.assigneeIds || []) {
       const person = people.get(String(id));
       if (!person) continue;
-      if (arrival != null) person.first = Math.min(person.first, arrival);
-      if (finish != null && finish >= since) person.done += 1;
+      person.first = Math.min(person.first, arrival ?? since);
+      if (finish >= since) person.done += 1;
     }
   }
   const seen = (person) => Math.min(weeks, Math.ceil((1 - person.first) / 7));
@@ -52,7 +53,7 @@ export function weeklySlots(pace, horizon, reserved = []) {
 }
 
 /** Terminin haftası; geciken iş ilk haftadadır. */
-export const dueWeek = (due) => (due < 0 ? 0 : Math.floor(due / 7));
+export const dueWeek = (due) => (Math.max(0, Math.ceil(due / 7) - 1));
 
 /**
  * Kişinin işleri termin sırasıyla kendi temposuna yerleşir.
@@ -269,7 +270,8 @@ const totalDelay = (queues) => [...queues.values()].reduce((sum, queue) => sum +
 export function balanceWork({ jobs, people }) {
   // Bir haftalık kazanç, bütün eşitlik bozucuların toplamından ağırdır: kazancı tam `threshold`
   // olan taşıma yapılır (2 indirim), aynı projede çalışmış kişi yeğlenir (ötekine 1 ek).
-  const unit = 2 * jobs.length + 1;
+  const transfer = jobs.length + 1;
+  const unit = transfer * transfer;
   const groups = groupJobs(jobs);
   const state = buildNetwork(groups, people, unit);
   const { network } = state;
@@ -277,12 +279,16 @@ export function balanceWork({ jobs, people }) {
   const options = [{ threshold: null, moves: [], delay: totalDelay(queuesOf({ jobs, people })), proven: true }];
   const potential = new Float64Array(network.nodes);
   const priced = groups.filter((group) => group.hub);
-  for (let threshold = priced.length ? Math.max(...people.map((person) => person.slots.length)) : 0; threshold >= 1; threshold -= 1) {
-    for (const group of priced) network.reprice(group.leave, threshold * unit - 2);
+  for (let threshold = priced.length ? Math.max(...people.map((person) => person.slots.length)) : -1; threshold >= 0; threshold -= 1) {
+    // Son çözümde bir haftalık kazanç tüm devirlerden, bir devir de tüm deneyim farklarından ağırdır.
+    for (const group of priced) network.reprice(group.leave, threshold ? threshold * unit - 2 : transfer);
     network.improve(potential);
     const moves = readMoves(state);
     if (moves.length === options.at(-1).moves.length) continue;
-    options.push({ threshold, moves, delay: totalDelay(queuesOf({ jobs, people }, moves)), proven: network.isOptimal(potential) });
+    const queues = queuesOf({ jobs, people }, moves);
+    const delay = totalDelay(queues);
+    if (delay >= options.at(-1).delay) continue;
+    options.push({ threshold: threshold || 1 / transfer, moves, delay, overflow: [...queues.values()].some((row) => row.overflow), proven: network.isOptimal(potential) });
   }
   return options;
 }
@@ -294,8 +300,15 @@ export function balanceWork({ jobs, people }) {
 export function verifyPlan({ jobs, people }, { moves, delay }) {
   const issues = [];
   const known = new Set(people.map((person) => person.id));
+  const originals = new Map(jobs.map((job) => [job.id, job]));
+  if (originals.size !== jobs.length || jobs.some((job) => job.id == null || !known.has(job.owner))) {
+    return { valid: false, issues: ['Görev veya sorumlu kimliği geçersiz.'] };
+  }
   const moved = new Set();
-  for (const { job, from, to } of moves) {
+  for (const move of moves) {
+    const { from, to } = move;
+    const job = originals.get(move.job?.id);
+    if (!job) { issues.push('Görev tanınmıyor.'); continue; }
     if (moved.has(job.id)) issues.push(`${job.id}: iki kez taşınıyor`);
     if (!job.candidates?.has(to) || !known.has(to)) issues.push(`${job.id}: ${to} bu işi alamaz`);
     if (from !== job.owner || to === job.owner) issues.push(`${job.id}: sorumlusu değişmiyor`);

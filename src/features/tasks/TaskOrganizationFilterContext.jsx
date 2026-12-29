@@ -33,6 +33,10 @@ export function useTaskAssigneeIntent(assigneeId, setFilters) {
   }, [assigneeId, setFilters]);
 }
 
+export function useTaskOrganizationSetter() {
+  return useContext(TaskOrganizationFilterContext)?.setSelection;
+}
+
 export function useTaskOrganizationSelection() {
   return useContext(TaskOrganizationFilterContext)?.selection;
 }

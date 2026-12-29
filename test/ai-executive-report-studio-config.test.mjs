@@ -94,7 +94,8 @@ test('yapılandırma: kapak, sunum ve model seçimi yalnızca kapalı listeden a
   const result = validateStudioConfig(base({ sunum: { gorseller: 'ayrintili', kapak: 'acik', ekler: false }, yazim: { model: 'guclu' } }), { now: NOW });
   assert.deepEqual(result.sunum, { gorseller: 'ayrintili', kapak: 'acik', ekler: false });
   assert.equal(result.yazim.model, 'guclu');
-  for (const model of ['otomatik', 'report.writer', 'chat.tools', '']) {
+  assert.equal(validateStudioConfig(base({ yazim: { model: 'otomatik' } }), { now: NOW }).yazim.model, 'guclu');
+  for (const model of ['report.writer', 'chat.tools', '']) {
     assert.throws(() => validateStudioConfig(base({ yazim: { model } }), { now: NOW }), StudioConfigError);
   }
   for (const sunum of [{ kapak: 'turuncu' }, { gorseller: 'tam' }, { ekler: 'evet' }]) {

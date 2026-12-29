@@ -59,7 +59,7 @@ export function openLane({ outlook, scenario = null, scenarioName = 'Senaryo', p
       const line = observed.map((week, index) => [xEnd(index - shown + 1), y(week.open)]);
       const last = observed.at(-1);
       const end = forecast?.at(-1);
-      const dot = active > 0 ? forecast?.[active - 1]?.open[2] : weeks[weeks.length - 1 + active]?.open;
+      const dot = active > 0 ? forecast?.[active - 1]?.open[2] : active > -shown ? weeks[weeks.length - 1 + active]?.open : null;
       return (
         <>
           <Grid ticks={ticks} y={y} left={left} right={right} />
@@ -129,20 +129,23 @@ export const weekOffset = (day) => Math.ceil(day / 7) || 0;
 export function deliveryLane({ outlook, past, horizon, height }) {
   const weeks = new Map();
   const add = (offset, late) => {
-    const week = weeks.get(offset) ?? { due: 0, late: 0 };
+    const week = weeks.get(offset) ?? { due: 0, late: 0, unknown: 0 };
     week.due += 1;
-    week.late += late;
+    if (late == null) week.unknown += 1;
+    else week.late += late;
     weeks.set(offset, week);
   };
   // Bugün teslim edilecek açık iş henüz gecikmedi; geçmiş haftanın sayısına termini gelen olarak girer.
-  for (const { due, finish } of outlook.items) if (due != null && due <= 0) add(weekOffset(due), (finish == null ? due < 0 : finish > due) ? 1 : 0);
-  for (const { item, risk } of outlook.risks) if (item.due > 0) add(weekOffset(item.due), risk?.probability ?? 0);
+  for (const { due, finish } of outlook.items) if (due != null && (due < 0 || (due === 0 && finish != null))) add(weekOffset(due), (finish == null ? due < 0 : finish > due) ? 1 : 0);
+  for (const { item, risk } of outlook.risks) if (item.due <= horizon * 7) add(weekOffset(item.due), risk?.probability);
   const max = Math.max(3, ...[...weeks].filter(([offset]) => offset > -past && offset <= horizon).map(([, week]) => week.due));
   return {
     id: 'delivery', title: 'Teslimler', height,
     rows: (offset) => {
-      const week = weeks.get(offset) ?? { due: 0, late: 0 };
-      return [['Termini gelen', week.due, 'is-load'], [offset > 0 ? 'Gecikmesi beklenen' : 'Geciken', offset > 0 ? decimal(week.late) : week.late, 'is-late']];
+      const week = weeks.get(offset) ?? { due: 0, late: 0, unknown: 0 };
+      const estimate = week.unknown === week.due && week.due ? '—' : decimal(week.late);
+      return [['Termini gelen', week.due, 'is-load'], [offset >= 0 ? 'Ölçülenlerde beklenen gecikme' : 'Geciken', estimate, 'is-late'],
+        ...(week.unknown ? [['Ölçülemeyen', week.unknown]] : [])];
     },
     draw: ({ xEnd, step, height: size, left, right }) => {
       const ticks = niceTicks(max, 2);
@@ -174,7 +177,7 @@ const NOTE_WIDTH = 150;
 /** Haftalık sayının alışılmış aralığı; dışına çıkan hafta halkayla ve sayısıyla işaretlenir. Çoğu haftası boş geçen sayıda aralık çizilmez. */
 export function controlLane({ outlook, measure, past, height }) {
   const limits = outlook.control?.[measure];
-  const values = outlook.recent.slice(-past);
+  const values = outlook.recent.slice(-past).map((week) => ({ ...week, incoming: week.incoming + week.planned }));
   const skipped = outlook.recent.length - values.length;
   const max = Math.max(limits?.high ?? 0, ...values.map((week) => week[measure]));
   const signals = new Map((limits?.signals ?? []).map((signal) => [signal.index - skipped, signal]));
@@ -184,7 +187,7 @@ export function controlLane({ outlook, measure, past, height }) {
     rows: (offset) => {
       const week = values[values.length - 1 + offset];
       const signal = signals.get(values.length - 1 + offset);
-      return week ? [[label, week[measure], measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', `${whole(limits.low)}–${whole(limits.high)}`]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
+      return week ? [[label, week[measure], measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', `${Math.ceil(limits.low)}–${Math.floor(limits.high)}`]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
     },
     draw: ({ xEnd, step, height: size, left, right }) => {
       const ticks = niceTicks(max);
@@ -201,7 +204,7 @@ export function controlLane({ outlook, measure, past, height }) {
             <>
               <rect x={left} width={right - left} y={y(limits.high)} height={y(limits.low) - y(limits.high)} className="flow-usual" />
               <line x1={left} x2={right} y1={y(limits.center)} y2={y(limits.center)} className="flow-center" />
-              {side && <text x={side === 'end' ? right - 6 : left + 6} y={y(limits.high) - 5} textAnchor={side} className="viz-label is-planned">{`Olağan aralık ${whole(limits.low)}–${whole(limits.high)}`}</text>}
+              {side && <text x={side === 'end' ? right - 6 : left + 6} y={y(limits.high) - 5} textAnchor={side} className="viz-label is-planned">{`Olağan aralık ${Math.ceil(limits.low)}–${Math.floor(limits.high)}`}</text>}
             </>
           ) : <text x={left + 6} y={TOP - 5} className="viz-label is-planned">Olağan aralık için çok seyrek</text>}
           <path d={path(points)} className={`flow-measure is-${measure}`} />
@@ -221,8 +224,8 @@ const loadLevel = (weeks) => (weeks == null ? null : LOAD_STEPS.filter((step) =>
 
 /** Kolların yükü: hücre, o hafta sonunda açık işin kolun kendi temposuyla kaç haftalık olduğudur. */
 export function groupLane({ group, forecast, past, height = 26 }) {
-  const { flow: { weeks, firstWeek }, fit } = group.base;
-  const pace = fit?.pace || null;
+  const { flow: { weeks, firstWeek } } = group.base;
+  const pace = group.done || null;
   const at = (offset) => {
     if (offset > 0) return forecast?.[offset - 1]?.open[2] ?? null;
     const index = weeks.length - 1 + offset;
@@ -268,7 +271,7 @@ export function personLane({ row, queue, horizon, finished, past, height = 30 })
             if (!count) return null;
             const x = xEnd(index + 1) - step / 2 - column / 2;
             const fits = unit(count - late);
-            return <g key={index}><path d={bar(x, size - fits, column, fits)} className="flow-column is-load" />{late > 0 && <path d={bar(x, size - unit(count), column, unit(late) - (fits ? 1.5 : 0))} className="flow-column is-late" />}</g>;
+            return <g key={index}><path d={bar(x, size - fits, column, fits)} className="flow-column is-load" />{late > 0 && <path d={bar(x, size - unit(count), column, Math.max(1, unit(late) - (fits ? 1.5 : 0)))} className="flow-column is-late" />}</g>;
           })}
         </>
       );

@@ -1,4 +1,6 @@
 import 'server-only';
+import { recentTaskCutoff } from '../../../../domain/calendar/businessDate.js';
+import { isCompleteTaskView } from './rotaScope.js';
 import { flowOutlook, reasonText, RISK_DAYS } from '../../../../scheduling/flow/outlook.js';
 import { flowPressure } from '../../../../scheduling/flow/pressure.js';
 import { invalidArguments } from '../toolErrors.js';
@@ -18,7 +20,6 @@ const CALENDAR_REACH = 800;
 /** Hesaba uygun geçmişin durumu; gerekçesi Karar Destek sayfasındaki cümledir. */
 const READINESS = Object.freeze({ ready: 'Yeterli geçmiş var', limited: 'Sınırlı güven', insufficient: 'Yetersiz geçmiş' });
 
-const percent = (share) => Math.round(share * 100);
 const oneDecimal = (value) => Math.round(value * 10) / 10;
 
 const workForecast = {
@@ -48,31 +49,31 @@ const workForecast = {
     const horizon = Math.ceil(days / 7);
     const filters = normalizeTaskFilters(selectors);
     const { scope } = await call.authorization();
-    const { facts, projects, assignees } = await loadFilteredFacts(call, scope, filters, { withAssignees: true });
+    const { facts, projects, assignees } = await loadFilteredFacts(call, scope, filters, { withAssignees: true, completedSince: recentTaskCutoff(new Date(call.today)) });
     const calendar = workingCalendar(await call.sql((executor) => readCalendar(executor, scope, {
       projectId: filters.projectId ?? null, from: addDays(call.today, -CALENDAR_REACH), to: addDays(call.today, CALENDAR_REACH)
     })));
     const used = new Set(facts.map((fact) => fact.projectId));
     const outlook = flowOutlook({
       tasks: facts.map((fact) => ({ ...fact, recurrence: fact.recurrenceRule })), today: call.today, calendar, horizon,
-      partial: [...projects.values()].filter((project) => used.has(project.projectId) && project.accessLevel !== 'FULL').length
+      partial: [...projects.values()].filter((project) => used.has(project.projectId) && !isCompleteTaskView(project)).length
     });
     const { open, forecast, soon, readiness } = outlook;
     const pace = flowPressure(outlook.flow);
     const end = forecast?.at(-1).open;
     const due = outlook.risks.filter(({ item }) => item.due < RISK_DAYS);
-    const measured = due.filter(({ risk }) => risk).map(({ item, risk }) => ({
+    const measured = due.filter(({ risk }) => risk);
+    const page = measured.slice(0, limit).map(({ item, risk }) => ({
       taskId: item.task.id, title: dataText(item.task.title, 160), project: projectRef(projects.get(item.task.projectId), item.task.projectId),
-      targetFinish: item.task.targetFinish, lateProbabilityPercent: percent(risk.probability)
-    })).sort((left, right) => right.lateProbabilityPercent - left.lateProbabilityPercent || (left.targetFinish < right.targetFinish ? -1 : 1));
-    const page = measured.slice(0, limit);
+      targetFinish: item.task.targetFinish, lateProbabilityPercent: risk.probability * 100
+    }));
     const complete = page.length === measured.length;
     return {
       cardPopulation: (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, { projects, assignees, today: call.today, sets: [
         ['data.openNow', open.map(({ task }) => task)], ['data.dueNext14Days', due.map(({ item }) => item.task)]
       ] }),
       ...(complete ? {} : { rankingBoundary: {
-        collection: 'atRisk', metric: 'task.lateProbability', order: 'desc', returnedCount: page.length, nextValue: measured[page.length].lateProbabilityPercent
+        collection: 'atRisk', metric: 'task.lateProbability', order: 'desc', returnedCount: page.length, nextValue: measured[page.length].risk.probability * 100
       } }),
       data: {
         filters: {
@@ -80,6 +81,8 @@ const workForecast = {
           ...(filters.projectId ? { projectId: filters.projectId, project: filters.project } : {}),
           ...(filters.personSicil != null ? { personSicil: filters.personSicil, person: filters.person } : {}), ...(dateTo ? { dateTo } : {})
         },
+        partialAccess: readiness.reasons.some(({ id }) => id === 'partial'),
+        missingDeadlines: outlook.quality.withoutDue > 0,
         horizonWeeks: horizon,
         horizonEnd: addDays(call.today, horizon * 7),
         readiness: readiness.reasons[0]?.id ?? 'ready',
@@ -93,8 +96,10 @@ const workForecast = {
         atRisk: page,
         notes: [
           ...readiness.reasons.map(reasonText),
+          ...(days !== horizon * 7 ? [`İstenen ${dateTo} günü yerine haftanın sonu olan ${addDays(call.today, horizon * 7)} için öngörü verildi.`] : []),
+          ...(outlook.quality.withoutDue ? ['Termini belirtilmeyen açık işler risk hesabına girmez.'] : []),
           'Öngörü geçmiş akışın süreceğini varsayar; söz ya da plan değildir. Aralık, gerçekleşenin yaklaşık on durumdan sekizinde içinde kaldığı sınırlardır.',
-          'Gecikme olasılığı, terminine aynı süre kala hâlâ açık olan benzer geçmiş işlerin gecikme payıdır; nedenini açıklamaz.',
+          'Gecikme olasılığı, terminine aynı süre kala hâlâ açık olan benzer geçmiş işlerin gecikme payına genel oranın dört gözlem ağırlığıyla eklenmesinden hesaplanır.',
           'Kilometre taşları ve günü gelmemiş tekrarlar açık iş sayısına girmez.',
           ...(filters.assignee === 'team' ? ['Ekip sayısı yönettiğiniz çalışanların işleridir; yalnızca size ait işler girmez.'] : []),
           ...(due.length > measured.length ? [`${due.length - measured.length} teslim için karşılaştırılacak geçmiş iş yok; bu teslimlerin olasılığı bilinmiyor.`] : [])

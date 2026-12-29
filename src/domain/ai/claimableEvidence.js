@@ -232,7 +232,7 @@ const REGISTRY_ENTRIES = Object.freeze({
     openNow: m('forecast.now', 'tasks'), forecastOpen: m('forecast.open', 'tasks'), forecastOpenLow: m('forecast.low', 'tasks'), forecastOpenHigh: m('forecast.high', 'tasks'),
     incomingPerWeek: m('forecast.incoming', 'count'), completedPerWeek: m('forecast.completed', 'count'), dueNext14Days: m('forecast.due14', 'tasks'),
     measuredDeliveries: m('forecast.measured', 'tasks'), expectedLateLow: m('forecast.lateLow', 'tasks'), expectedLateHigh: m('forecast.lateHigh', 'tasks') }),
-    ...fields('atRisk.*', { title: c('task.title'), targetFinish: TASK.targetFinish, lateProbabilityPercent: p('task.lateProbability', 'percent') }),
+    ...fields('atRisk.*', { title: c('task.title'), targetFinish: TASK.targetFinish, lateProbabilityPercent: m('task.lateProbability', 'percent') }),
     ...fields('atRisk.*.project', { name: c('task.project'), code: c('task.project') })]
 });
 
@@ -406,6 +406,11 @@ export function evidenceSemantic(envelope, path, value, label, changeField = nul
     entity: envelope.entity || null,
     row,
     ...(envelope.tool === 'rota_task_search' && canonical === 'tasks.*.description' && envelope.data?.tasks?.[Number(parts[2])]?.descriptionClipped === true ? { descriptionClipped: true } : {}),
+    ...(envelope.tool === 'rota_work_forecast' ? { forecast: {
+      partial: envelope.data?.partialAccess === true,
+      missingDeadlines: envelope.data?.missingDeadlines === true,
+      end: envelope.data?.horizonEnd
+    } } : {}),
     renderable: true,
     displayValue: parts.at(-1) === 'rule' ? parts.slice(1, -1).reduce((data, key) => data?.[key], envelope.data)?.ruleDescription || null : null,
     filters: row?.project ? { ...(envelope.data?.filters || {}), project: row.project } : envelope.data?.filters || null,

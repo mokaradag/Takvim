@@ -834,7 +834,7 @@ function focusRequest(focus, analysis, base, today = null) {
   if (TEMPORAL_FOCUS.includes(focus)) return temporalRequest(focus, analysis, base);
   // Dönem karşılaştırmasında tarihsel karşılığı olmayan yön bugünün nüfusudur; karma soruda da terminle daraltılmaz.
   // Tarihsel grup okumaları bu yola gelmeden `historyGroups` tarafından kendi olay döneminde kurulmuştur.
-  if (analysis.compareRange) {
+  if (analysis.compareRange && focus !== 'forecast') {
     const { dateFrom: _from, dateTo: _to, ...current } = analysis;
     const { dateFrom: _baseFrom, dateTo: _baseTo, ...filters } = base.filters;
     analysis = current;
@@ -915,6 +915,9 @@ function focusRequest(focus, analysis, base, today = null) {
       // Öngörü her zaman bugünden başlar; dönemin yalnızca bitişi okunur ve aracın en uzun süresini aşmaz. Birikim, yakın teslimler
       // ve gecikebilecek işler aynı araç çağrısının üç yüzüdür.
       const { dateFrom: _from, dateTo: _to, dateField: _field, ...filters } = base.filters;
+      if (today && analysis.dateTo && analysis.dateTo <= today && analysis.focus.every((item) => item === 'forecast')) {
+        throw invalidArguments(['$.analysis.dateTo:futureWindow']);
+      }
       const last = today && analysis.dateTo > today ? [analysis.dateTo, addDays(today, FORECAST_WEEKS * 7)].sort()[0] : null;
       const read = { ...(base.entities.length ? { entities: base.entities } : {}), filters: { ...filters, ...(last ? { dateTo: last } : {}) } };
       return [

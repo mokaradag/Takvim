@@ -138,7 +138,7 @@ test('her sorunun görünümü, sorusu ve simgesi vardır; gösterim anahtarlar�
     const view = DECISION_VIEWS[id];
     assert.equal(view.question, name, 'katalogdaki ad, yönetim sorusunun kendisidir');
     assert.match(name, /\?$/);
-    for (const [legend] of view.legend ?? []) if (legend !== 'is-done') assert.ok(new RegExp(`^\\.viz-key.*\\.${legend}\\b`, 'm').test(css), `${id}: ${legend}`);
+    for (const [legend] of view.legend ?? []) if (legend !== 'is-done') assert.ok(css.split('\n').some((line) => line.startsWith('.viz-key') && line.includes(`.${legend}`) ), `${id}: ${legend}`);
   }
 });
 
@@ -377,13 +377,16 @@ test('öneri kendiliğinden kayıt değiştirmez; Devret yalnız o işi, bilinen
       const task = TASKS.find((item) => item.task === name);
       click([...first.querySelectorAll('button')].find((node) => node.textContent === 'Devret'));
       await settle();
-      assert.equal(calls.saved.length, 1, 'tek düğme tek işi aktarır');
+      assert.equal(calls.saved.length, 0, 'onaydan önce yazılmaz');
+      click(button('Devri onayla', host));
+      await settle();
+      assert.equal(calls.saved.length, 1, 'tek onay tek işi aktarır');
       const [[edit, ...more], options] = calls.saved[0];
       assert.deepEqual([more.length, edit.id, edit.version, options], [0, task.id, task.version, { taskId: task.id, external: true }]);
       assert.deepEqual(Object.keys(edit.patch).filter((field) => !/assignee|sorumlu/i.test(field)), [], 'termin, durum ya da plan değişmez');
       assert.equal(edit.patch.assigneeIds.length, 1);
       assert.notDeepEqual(edit.patch.assigneeIds, task.assigneeIds);
-      assert.match(textOf(host), new RegExp(`“${name}” .* üzerine devredildi`));
+      assert.ok(textOf(host).split(`“${name}” `).at(1)?.includes(' üzerine devredildi'));
     });
   }
 });
@@ -392,6 +395,7 @@ test('kaydedilemeyen devir başarı gibi gösterilmez', async (t) => {
   const { host } = mountPage(t, { intent: { question: 'balance' }, saveTaskEdits: () => ({ ok: false, error: { message: 'Görev başka biri tarafından değiştirildi.' } }) });
   await settle();
   click(button('Devret', host));
+  click(button('Devri onayla', host));
   await settle();
   assert.match(textOf(host), /Görev başka biri tarafından değiştirildi\./);
   assert.doesNotMatch(textOf(host), /üzerine devredildi/);
@@ -492,7 +496,7 @@ test('Bilgin kapalıyken sayfa eksiksizdir; açıkken yalnız düğmeyle, ekrand
       const asked = [];
       page.update({ onAsk: (draft) => asked.push(draft) });
       assert.deepEqual(asked, [], 'sayfa açılınca soru sorulmaz');
-      assert.equal(textOf(page.host).replaceAll('Bilgin ile değerlendir', ''), plain, 'sayılar ve cümleler aynıdır');
+      assert.equal(textOf(page.host).split('Bilgin ile değerlendir').join(''), plain, 'sayılar ve cümleler aynıdır');
       click(button('Bilgin ile değerlendir', page.host));
       assert.equal(asked.length, 1);
       assert.match(asked[0], /^Ekibimdeki/);

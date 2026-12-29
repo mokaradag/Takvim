@@ -1,4 +1,4 @@
-import { parseDate } from '../dates/index.js';
+import { parseDate, fmtISO, isValidDate } from '../dates/index.js';
 import { DEFAULT_CALENDAR, isWorkingDay } from '../calendars/index.js';
 
 /**
@@ -26,7 +26,8 @@ function createdDay(value) {
   const instant = new Date(value);
   if (Number.isNaN(instant.getTime())) return null;
   formatter ??= new Intl.DateTimeFormat('en-CA', { timeZone: DEFAULT_CALENDAR.timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  return formatter.format(instant);
+  const parts = Object.fromEntries(formatter.formatToParts(instant).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 /** Takvim gününü bugüne göre tam sayıya çevirir; okunamayan gün `null` olur. */
@@ -34,18 +35,15 @@ export function dayReader(today) {
   const origin = parseDate(today);
   const base = Date.UTC(origin.getFullYear(), origin.getMonth(), origin.getDate());
   return (value) => {
-    if (!value) return null;
-    if (value instanceof Date) return (Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) - base) / DAY_MS;
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-    if (!match) return null;
-    const [year, month, day] = match.slice(1).map(Number);
-    const time = Date.UTC(year, month - 1, day);
-    return new Date(time).getUTCDate() === day ? (time - base) / DAY_MS : null;
+    if (!value || !Number.isFinite(base)) return null;
+    const date = parseDate(value);
+    if (!isValidDate(date) || (typeof value === 'string' && fmtISO(date) !== value.slice(0, 10))) return null;
+    return (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - base) / DAY_MS;
   };
 }
 
 /** İş günü sayacının kapsadığı aralık; dışına taşan gün uçtaki değeri alır. */
-const COUNTED_FROM = -800;
+export const COUNTED_FROM = -800;
 const COUNTED_TO = 800;
 
 /**
@@ -73,10 +71,9 @@ const isSeries = (task) => Boolean(task.recurrence || task.recurrenceParentId ||
  * tekrar, oluşturulduğu gün değil kendi günü geldiğinde iş yükü olur. Bitmiş iş
  * bittiği günden sonra gelmiş sayılamaz.
  */
-function arrivalOf(task, created, finish, read) {
+function scheduledDay(task, created, read) {
   const planned = isSeries(task) ? read(task.recurrenceOccurrenceDate) ?? read(task.plannedStart) : null;
-  const arrival = planned == null ? created : Math.max(planned, created ?? planned);
-  return arrival == null || finish == null ? arrival : Math.min(arrival, finish);
+  return planned == null ? created : Math.max(planned, created ?? planned);
 }
 
 /**
@@ -96,8 +93,9 @@ export function flowHistory(tasks, today) {
     const done = task.status === 'done';
     const finish = done ? read(task.actualFinish) : null;
     if (done && (finish == null || finish > 0)) { quality.undatedFinish += 1; continue; }
-    const created = read(createdDay(task.createdAt));
-    const arrival = arrivalOf(task, created, finish, read);
+    const created = typeof task.createdAt === 'string' && read(task.createdAt) == null ? null : read(createdDay(task.createdAt));
+    const scheduled = scheduledDay(task, created, read);
+    const arrival = scheduled == null || finish == null ? scheduled : Math.min(scheduled, finish);
     const due = read(task.targetFinish);
     if (arrival == null) quality.undatedArrival += 1;
     if (!done && !(arrival > 0)) {
@@ -105,7 +103,7 @@ export function flowHistory(tasks, today) {
       if (due == null) quality.withoutDue += 1;
       if (Number(task.assigneeCount) > (task.assigneeIds || []).length) quality.hiddenAssignees += 1;
     }
-    items.push({ task, created, arrival, finish, due, planned: isSeries(task) });
+    items.push({ task, created, scheduled, arrival, finish, due, planned: isSeries(task) });
   }
   return { items, quality };
 }
@@ -162,8 +160,11 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
 /** Önümüzdeki haftalarda günü gelecek, bugünden bilinen tekrarlar. İlk hafta yarın başlar. */
 export function plannedArrivals(items, horizon, asOf = 0) {
   const counts = new Array(horizon).fill(0);
-  for (const { arrival, planned, created } of items) {
-    if (!planned || arrival == null || arrival <= asOf || (created != null && created > asOf)) continue;
+  for (const item of items) {
+    const { planned, created, finish } = item;
+    const arrival = item.scheduled ?? item.arrival;
+    if (!planned || arrival == null || arrival <= asOf || (finish != null && finish <= asOf)) continue;
+    if (created == null ? asOf < 0 : created > asOf) continue;
     const week = Math.floor((arrival - asOf - 1) / 7);
     if (week < horizon) counts[week] += 1;
   }

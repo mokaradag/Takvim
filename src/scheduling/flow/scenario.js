@@ -1,4 +1,4 @@
-import { forecastFlow } from './forecast.js';
+import { forecastFlow, tempoSamples } from './forecast.js';
 import { ascending, quantile } from './random.js';
 
 /**
@@ -35,9 +35,9 @@ export function completionShares(items, since) {
   let total = 0;
   for (const { task, finish } of items) {
     const ids = task.assigneeIds || [];
-    if (finish == null || finish < since || !ids.length) continue;
+    if (finish == null || finish < since) continue;
     total += 1;
-    for (const id of ids) shares.set(String(id), (shares.get(String(id)) ?? 0) + 1 / ids.length);
+    for (const id of ids) shares.set(String(id), (shares.get(String(id)) ?? 0) + 1 / Math.max(ids.length, Number(task.assigneeCount) || 0));
   }
   return new Map(Array.from(shares, ([id, count]) => [id, count / total]));
 }
@@ -54,23 +54,16 @@ export function recovery(forecast, target) {
 /**
  * Hedefe `confidence` olasılıkla ulaşmak için gereken tempo değişimi (yüzde).
  *
- * İkiye bölme, kendisi yeten ama bir puan eksiği yetmeyen değerde durur. Üst
- * sınırda da ulaşılamıyorsa `null` döner.
- *
- * @returns {{percent: number, probability: number}|null}
+ * Yük değişince sonraki haftanın temposu da değişir. Bu nedenle her tam yüzde ayrı sınanır.
  */
-export function requiredTempo(fit, options, { target, confidence = 0.8, limit = 100 }) {
-  const chance = (tempo) => recovery(forecastFlow(fit, { ...options, tempo: options.planned.map(() => 1 + tempo / 100) }), target).probability;
-  let [low, high] = [-100, limit];
-  let probability = chance(limit);
-  if (probability < confidence) return null;
-  while (high - low > 1) {
-    const middle = Math.floor((low + high) / 2);
-    const reached = chance(middle);
-    if (reached >= confidence) [high, probability] = [middle, reached];
-    else low = middle;
+export function requiredTempo(fit, options, { target, confidence = 0.8, limit = 100, samples = tempoSamples(fit, options, limit) }) {
+  for (let index = 0; index < samples.length; index += 1) {
+    let reached = 0;
+    for (const value of samples[index]) if (value <= target) reached += 1;
+    const probability = reached / samples[index].length;
+    if (probability >= confidence) return { percent: index - 100, probability };
   }
-  return { percent: high, probability };
+  return null;
 }
 
 const RANGE_WEEKS = 4;
@@ -100,12 +93,12 @@ export function sensitivity(fit, options, { shares = new Map(), names = new Map(
   const tempo = observedRange(fit.rows.map((row) => row.done));
   const bursts = ascending(fit.rows.map((row) => Math.max(0, row.incoming - fit.incoming)));
   const burst = Math.round(quantile(bursts, 1));
-  const [key, share] = [...shares].sort((left, right) => right[1] - left[1])[0] ?? [];
+  const [key, share] = [...shares].sort((left, right) => right[1] - left[1] || String(left[0]).localeCompare(String(right[0])))[0] ?? [];
   const rows = [
     demand && { id: 'demand', low: { demand: demand[0] }, high: { demand: demand[1] }, range: demand },
     tempo && { id: 'tempo', low: { tempo: tempo[0] }, high: { tempo: tempo[1] }, range: tempo },
     burst > 0 && { id: 'burst', low: {}, high: { burst }, range: [0, burst] },
-    share > 0 && shares.size > 1 && { id: 'away', low: {}, high: { away: [key], awayWeeks: 4 }, range: [0, 4], person: key, name: names.get(key) ?? null, share }
+    share > 0 && { id: 'away', low: {}, high: { away: [key], awayWeeks: 4 }, range: [0, 4], person: key, name: names.get(key) ?? null, share }
   ].filter(Boolean).map((row) => ({ ...row, outcomes: [outcome(row.low), outcome(row.high)] }));
   return rows.sort((left, right) => Math.abs(right.outcomes[1] - right.outcomes[0]) - Math.abs(left.outcomes[1] - left.outcomes[0]) || left.id.localeCompare(right.id));
 }

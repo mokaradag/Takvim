@@ -48,7 +48,10 @@ export function survivalCurve({ from, atRisk, events }) {
   let variance = 0;
   for (let index = 0; index < atRisk.length; index += 1) {
     const risk = atRisk[index];
-    if (!risk) break;
+    if (!risk) {
+      points.push({ day: from + index, survival, low: points.at(-1)?.low ?? survival, high: points.at(-1)?.high ?? survival, atRisk: 0 });
+      continue;
+    }
     const finished = events[index];
     survival *= 1 - finished / risk;
     if (risk > finished) variance += finished / (risk * (risk - finished));
@@ -60,4 +63,4 @@ export function survivalCurve({ from, atRisk, events }) {
 }
 
 /** Payın altına ilk inilen gün; eğri o paya inmediyse `null`: "bilinmiyor" sıfır gün değildir. */
-export const survivalDay = (points, share) => points.find((point) => point.survival <= share)?.day ?? null;
+export const survivalDay = (points, share) => points.find((point) => point.atRisk && point.survival <= share)?.day ?? null;

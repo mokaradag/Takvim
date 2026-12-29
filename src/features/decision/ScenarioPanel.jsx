@@ -84,9 +84,9 @@ export function ScenarioLevers({ scenarios, horizon, people }) {
         ))}
         {results.length < SCENARIO_LIMIT && <button type="button" onClick={scenarios.add} aria-label="Senaryo ekle" title="Senaryo ekle"><Icons.Plus size={14} /></button>}
       </div>
-      <Lever icon="Inbox" label="Gelen iş" value={assumption.demand} min={-50} max={100} step={5} origin={0} text={assumption.demand ? signedPercent(assumption.demand) : 'Bugünkü gibi'} onChange={(event) => change({ demand: Number(event.target.value) })} />
-      <Lever icon="Activity" label="Tempo" value={assumption.tempo} min={-50} max={50} step={5} origin={0} text={assumption.tempo ? signedPercent(assumption.tempo) : 'Bugünkü gibi'} onChange={(event) => change({ tempo: Number(event.target.value) })} />
-      <Lever icon="Layers" label="Tek seferlik ek iş" value={assumption.burst} min={0} max={burstLimit(scenarios.drivers)} step={5} text={assumption.burst ? `${assumption.burst} iş, ${assumption.burstWeek}. hafta` : 'Yok'} onChange={(event) => change({ burst: Number(event.target.value) })} />
+      <Lever icon="Inbox" label="Gelen iş" value={assumption.demand} min={Math.min(-50, assumption.demand)} max={Math.max(100, assumption.demand, ...presets.map(([, values]) => values.demand ?? 0))} step={1} origin={0} text={assumption.demand ? signedPercent(assumption.demand) : 'Bugünkü gibi'} onChange={(event) => change({ demand: Number(event.target.value) })} />
+      <Lever icon="Activity" label="Tempo" value={assumption.tempo} min={-100} max={Math.max(50, assumption.tempo)} step={1} origin={0} text={assumption.tempo ? signedPercent(assumption.tempo) : 'Bugünkü gibi'} onChange={(event) => change({ tempo: Number(event.target.value) })} />
+      <Lever icon="Layers" label="Tek seferlik ek iş" value={assumption.burst} min={0} max={Math.max(assumption.burst, burstLimit(scenarios.drivers))} step={1} text={assumption.burst ? `${assumption.burst} iş, ${assumption.burstWeek}. hafta` : 'Yok'} onChange={(event) => change({ burst: Number(event.target.value) })} />
       {assumption.burst > 0 && <Lever icon="Calendar" label="Ek işin haftası" value={Math.min(horizon, assumption.burstWeek)} min={1} max={horizon} text={`${assumption.burstWeek}. hafta`} onChange={(event) => change({ burstWeek: Number(event.target.value) })} />}
       <AwayPeople scenarios={scenarios} horizon={horizon} people={people} />
       {presets.length > 0 && (
@@ -110,7 +110,7 @@ export function ScenarioTable({ outlook, scenarios, target }) {
   const rows = [
     ['Açık iş (orta değer)', ({ forecast, base: first }) => [whole(forecast.at(-1).open[2]), first ? null : signed(whole(forecast.at(-1).open[2]) - whole(base))]],
     ['%80 aralık', ({ forecast }) => [range(forecast.at(-1).open)]],
-    ['Haftalık biten iş', ({ forecast }) => [whole(forecast.reduce((sum, week) => sum + week.done[2], 0) / forecast.length)]],
+    ['Haftalık biten iş', ({ forecast }) => [whole(forecast.at(-1).weeklyDone)]],
     [`Hedefe (${target}) inme olasılığı`, ({ forecast }) => [chanceOf(recovery(forecast, target).probability)]]
   ];
   return (
@@ -125,7 +125,7 @@ export function ScenarioTable({ outlook, scenarios, target }) {
 
 const goalRows = ({ target, chance, tempo }) => [
   ['Bugünkü gidişle', chance.probability, 'is-forecast'],
-  ...(chance.probability < 0.8 && tempo ? [[`Tempo %${tempo.percent} artarsa`, tempo.probability, 'is-scenario']] : [])
+  ...(chance.probability < 0.8 && tempo ? [[`Tempo ${signedPercent(tempo.percent)} olursa`, tempo.probability, 'is-scenario']] : [])
 ].map(([label, share, tone]) => ({ label, share, tone, text: `${label}, açık işin ${target} düzeyine inme olasılığı ${chanceOf(share)}` }));
 
 /** Toparlanma: hedefe %80 olasılıkla inmek için gereken tempo. */
@@ -148,7 +148,7 @@ export function RecoveryPlan({ outlook, goal }) {
       </ul>
       <p>
         {chance.week ? `Orta yol bu düzeye ${chance.week}. haftada iniyor. ` : ''}
-        {chance.probability < 0.8 && !tempo ? 'Tempo iki katına çıksa bile %80 olasılığa ulaşılamıyor; hedefi yükseltin ya da gelen işi azaltmayı deneyin.' : 'Dik çizgi %80 olasılığı gösterir.'}
+        {chance.probability < 0.8 && !tempo ? 'Denenen tempo aralığında %80 olasılığa ulaşılamıyor; hedefi yükseltin ya da gelen işi azaltmayı deneyin.' : 'Dik çizgi %80 olasılığı gösterir.'}
       </p>
     </div>
   );

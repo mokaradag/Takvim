@@ -334,7 +334,7 @@ async function loadStudioScopes(sicil, deps, bounded) {
   const eligiblePeople = admin ? catalog.members.filter((member) => member.sicil !== sicil) : managed;
   const ordinals = studioPersonScopeOrdinals([...(self ? [self] : []), ...(executive || admin ? eligiblePeople : [])]);
   const people = collate(disambiguatePeople([
-    ...(self?.name ? [{ deger: String(sicil), etiket: self.name, ust: 'Kendim' }] : [{ deger: String(sicil), etiket: 'Kendim', ust: null }]),
+    ...(self?.name ? [{ deger: String(sicil), etiket: self.name, ust: 'Kendim', kendisi: true }] : [{ deger: String(sicil), etiket: 'Kendim', ust: null, kendisi: true }]),
     ...(executive || admin ? eligiblePeople.filter((member) => member.name).map((member) => ({ deger: String(member.sicil), etiket: member.name, ust: member.team || member.unit || null })) : [])
   ].map((person) => {
     const ordinal = ordinals.get(Number(person.deger));
@@ -448,8 +448,7 @@ async function evidenceUnchanged(entry, deps, signal) {
     current = await evidenceRequest(entry, deps, signal);
   } catch (error) {
     // Toplama sürerken bir atama ya da kayıt değişmiş veya kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
-    if ((error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED') || error instanceof ReportRequestError
-      || (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE)) return false;
+    if (error instanceof ReportRequestError || (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE)) return null;
     throw error;
   }
   const { evidencePackage, serverContext } = current;
@@ -470,11 +469,11 @@ async function revalidateEntry(entry, deps, signal) {
   // 4I-E1: ek kaynak bağı Rota sorgusundan önce ve sorgusuz denetlenir.
   if (entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps)) return 'kaynak';
   try {
-    if (entry.kayitlarDegisti || !await evidenceUnchanged(entry, deps, signal)) {
-      signal?.throwIfAborted();
-      if (!await deps.evidenceVisible({ disclosure: entry.gorunurluk, sicil: entry.sicil, now: entry.veriAniDate, signal, ...deps.toolContext })) return 'yetki';
-      entry.kayitlarDegisti = true;
-    }
+    const unchanged = entry.kayitlarDegisti ? false : await evidenceUnchanged(entry, deps, signal);
+    if (!entry.gorunurluk) return 'yetki';
+    signal?.throwIfAborted();
+    if (!await deps.evidenceVisible({ disclosure: entry.gorunurluk, sicil: entry.sicil, now: entry.veriAniDate, signal, ...deps.toolContext })) return 'yetki';
+    if (!entry.kayitlarDegisti) entry.kayitlarDegisti = unchanged === null ? null : !unchanged;
     signal?.throwIfAborted();
     return entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps) ? 'kaynak' : 'ok';
   } catch (error) {
@@ -1338,7 +1337,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       if (status !== 'ok') return false;
       (revalidationSignal ?? signal)?.throwIfAborted();
       validatePlacement(deps.now().getTime());
-      return true;
+      return (await modelChoices(config, deps)).some(({ kimlik }) => kimlik === studio.yazim.model);
     };
     const written = await deps.writeDraft({
       evidencePackage,
@@ -1779,6 +1778,9 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
             invalidation = status;
             throw new AiError(AI_ERROR_CODES.AI_CANCELLED);
           }
+          if (!(await modelChoices(config, deps)).some(({ kimlik }) => kimlik === entry.yazim.model)) {
+            throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Raporu yazan model şu anda kullanılamıyor.');
+          }
         },
         onProviderAttempt: () => {
           // Son süre denetiminden sonra, sağlayıcı denemesi başlarken bir hak düşülür.
@@ -1822,6 +1824,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       throw error;
     }
     return {
+      kayitlarDegisti: entry.kayitlarDegisti,
       sozlesme: REPORT_REFINEMENT_CONTRACT,
       istemSurumu: transform ? REPORT_TRANSFORM_PROMPT_VERSION : REPORT_REFINEMENT_PROMPT_VERSION,
       bolum: section.kimlik,
@@ -1972,7 +1975,7 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
     throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   }
   const { buffer, ozet } = renderStudioWordDocument(entry, assets, entry.onay.an, logos, composition);
-  return { buffer, dosyaAdi: safeFileName(entry), ozet };
+  return { buffer, dosyaAdi: safeFileName(entry), ozet, kayitlarDegisti: entry.kayitlarDegisti };
 }
 
 /** Taslağı içeriğiyle siler (vazgeçme ya da not rızasının geri çekilmesi). */

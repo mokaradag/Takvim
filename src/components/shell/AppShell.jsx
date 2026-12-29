@@ -218,6 +218,9 @@ export default function AppShell() {
   const [planView, setPlanView] = useState(() => (isPlanView(view) ? view : 'veri'));
   // Gezinme niyeti: bir sayfanın hangi süzgeçle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
+  useEffect(() => {
+    if (view === DECISION_VIEW && viewIntent) setViewIntent(null);
+  }, [view, viewIntent]);
   // Açık listedeki görev sırası; görev penceresinin önceki / sonraki düğmeleri okur.
   const [taskSequence] = useState(createTaskSequence);
   const wideScreen = useMediaQuery(SPLIT_WINDOW_QUERY);
@@ -245,7 +248,9 @@ export default function AppShell() {
   }, [docks, closeTask, confirmTaskLeave, keepFocus, narrowSidebar, taskDocked]);
   /** Raporun kapsamından Karar Destek'e geçiş; tek projenin raporu o projenin çalışma alanını açar. */
   const openReportOutlook = useCallback(({ projectId, focus }) => {
-    selectWorkspace(projects.find((project) => sameActualId(project.id, projectId))?.id ?? null);
+    const selected = projects.find((project) => sameActualId(project.id, projectId));
+    if (projectId != null && !selected) return;
+    selectWorkspace(selected?.id ?? null);
     navigate(DECISION_VIEW, { question: 'outlook', focus });
   }, [navigate, projects, selectWorkspace]);
   const commandOpener = useRef(null);
@@ -546,7 +551,7 @@ export default function AppShell() {
           onLanesChange={(lanes) => setTweak('decisionLanes', lanes)}
           widgetStyle={t.widgetStyle}
           onWidgetStyleChange={(style) => setTweak('widgetStyle', style)}
-          onAsk={assistantEnabled ? openAssistant : null}
+          onAsk={assistantEnabled && session?.dataMode === 'actual' ? openAssistant : null}
         />
       );
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} onBalance={() => navigate(DECISION_VIEW, { question: 'balance', focus: 'team' })} />;

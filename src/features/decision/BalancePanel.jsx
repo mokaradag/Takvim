@@ -1,11 +1,11 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { RangeInput } from '../../components/RangeInput.jsx';
 import { Avatar } from '../../components/ui.jsx';
 import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { fmt } from '../../scheduling/dates/index.js';
-import { QUEUE_WEEKS } from '../../scheduling/flow/allocation.js';
+import { QUEUE_WEEKS, queueOf } from '../../scheduling/flow/allocation.js';
 import { EmptyNote, useHome, useSize } from '../dashboard/widgets/parts.jsx';
 import { decimal } from './decisionText.js';
 import { niceTicks } from './TimeChart.jsx';
@@ -13,13 +13,17 @@ import { niceTicks } from './TimeChart.jsx';
 /** Kuyruk sayılan haftalara sığmıyorsa gecikme en az bu kadardır. */
 const delayText = (delay, beyond) => `${delay}${beyond ? '+' : ''}`;
 
-export function balanceAnswer({ problem, options, plan, suggested }) {
+export function balanceAnswer({ problem, options, plan, suggested, pending }) {
+  if (pending) return 'Öneriyi görmek için açın';
   if (!problem) return 'Taşıma önerisi, atama yetkiniz olan en az iki kişi arasında hazırlanır';
+  if (!problem.jobs.length) return 'Kuyruk hesabına giren iş yok';
   if (!plan) return 'Öneriyi görmek için açın';
   const now = options[0].delay;
-  if (!now) return 'Dağılım yeterli: işler sorumlusunun temposuna sığıyor';
+  if (!now && !plan.beyond.before) return 'Dağılım yeterli: işler sorumlusunun temposuna sığıyor';
   const today = delayText(now, plan.beyond.before);
+  if (plan.beyond.before && options.length < 2) return `Kuyruk 26 haftayı aşıyor. Gecikme en az ${now} hafta`;
   if (!suggested && options.length < 2) return `Beklenen gecikme ${today} hafta; taşımak bunu azaltmıyor`;
+  if (!plan.moves.length) return `Taşıma seçilmedi. Beklenen gecikme ${today} hafta`;
   return `${plan.moves.length} taşımayla beklenen toplam gecikme ${today} haftadan ${delayText(plan.delay, plan.beyond.after)} haftaya iner`;
 }
 
@@ -29,14 +33,14 @@ export function balanceAnswer({ problem, options, plan, suggested }) {
  */
 export function BalancePart({ balance, children }) {
   const { problem, plan, request } = balance;
-  const waiting = Boolean(problem) && !plan;
+  const waiting = balance.pending || (Boolean(problem) && !plan);
   useEffect(() => {
     if (!waiting) return undefined;
     let timer = null;
     const frame = requestAnimationFrame(() => { timer = setTimeout(request); });
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [waiting, request]);
-  if (!problem) return <EmptyNote missing>Taşıma önerisi, atama yetkiniz olan en az iki kişi arasında hesaplanır.</EmptyNote>;
+  if (!problem && !waiting) return <EmptyNote missing>Taşıma önerisi, atama yetkiniz olan en az iki kişi arasında hesaplanır.</EmptyNote>;
   return plan ? children : <p className="widget-empty" role="status">Öneri hesaplanıyor…</p>;
 }
 
@@ -122,27 +126,51 @@ const queueTime = ({ weeks, overflow }) => (overflow ? `${QUEUE_WEEKS} haftadan 
 
 const Person = ({ person }) => <span className="move-person"><Avatar name={person.name} person={person} size="xs" />{person.name}</span>;
 
+function improvesQueue(giver, taker, week) {
+  const remaining = [...giver.before.dues];
+  const index = remaining.indexOf(week);
+  if (index < 0 || !taker.receives) return false;
+  remaining.splice(index, 1);
+  const source = queueOf(remaining, giver.slots);
+  const target = queueOf([...taker.before.dues, week], taker.slots);
+  return !target.overflow && source.delay + target.delay < giver.before.delay + taker.before.delay;
+}
+
 export function MoveList({ balance }) {
   const { openTask } = useHome();
   const { plan, quick } = balance;
   const rows = new Map(plan.rows.map((row) => [row.id, row]));
-  if (!plan.moves.length) return <EmptyNote>Taşınacak iş yok.</EmptyNote>;
+  const [confirmation, setConfirmation] = useState(null);
+  const [limit, setLimit] = useState(50);
   return (
     <div className="move-list">
+      <ActionNotice notice={quick.notice} onDismiss={quick.dismiss} />
+      {!plan.moves.length && <EmptyNote>Taşınacak iş yok.</EmptyNote>}
       <ul>
-        {plan.moves.map(({ job, from, to }) => {
+        {plan.moves.slice(0, limit).map((move) => {
+          const { job, from, to } = move;
           const [giver, taker] = [rows.get(from), rows.get(to)];
+          const allowed = improvesQueue(giver, taker, job.week);
+          const confirming = confirmation === move;
+          const transfer = () => {
+            setConfirmation(null);
+            if (confirming && improvesQueue(giver, taker, job.week)) quick.assign(job.item.task, to, from);
+          };
           return (
             <li key={job.id}>
               <button type="button" className="move-task" onClick={() => openTask(job.item.task)}><b>{job.item.task.task}</b><small>Termin {fmt(job.item.task.targetFinish)}</small></button>
               <span className="move-way"><Person person={giver.person} /><Icons.ArrowRight size={13} aria-label="kişisinden" /><Person person={taker.person} /></span>
               <small className="move-why">{giver.person.name} işlerini {queueTime(giver.before)}, {taker.person.name} {queueTime(taker.before)} bitiriyor{taker.projects.has(job.project) ? '; bu projede çalışmış' : ''}.</small>
-              <button type="button" className="btn sm" disabled={quick.busy} aria-label={`${job.item.task.task}: ${taker.person.name} kişisine devret`} onClick={() => quick.assign(job.item.task, to, from)}>Devret</button>
+              {allowed ? <span>
+                <button type="button" className="btn sm" disabled={quick.busy} aria-label={`${job.item.task.task}: ${taker.person.name} kişisine ${confirming ? 'devri onayla' : 'devret'}`}
+                  onClick={confirming ? transfer : () => setConfirmation(move)}>{confirming ? 'Devri onayla' : 'Devret'}</button>
+                {confirming && <button type="button" className="btn sm" onClick={() => setConfirmation(null)}>Vazgeç</button>}
+              </span> : <small>Tek başına gecikmeyi azaltmıyor. Önce diğer devirlerle kuyruk değişmeli.</small>}
             </li>
           );
         })}
       </ul>
-      <ActionNotice notice={quick.notice} onDismiss={quick.dismiss} />
+      {limit < plan.moves.length && <button type="button" className="btn sm" onClick={() => setLimit(limit + 50)}>Daha fazla göster</button>}
     </div>
   );
 }

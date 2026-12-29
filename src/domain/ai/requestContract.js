@@ -73,6 +73,7 @@ export const ENTITY_ID_FIELDS = Object.freeze({ project: 'projectId', task: 'tas
 
 /** Aynı nüfusa birlikte uygulanan mevcut seçiciler; karşılaştırma öznesi değildir. */
 const JOINT_SELECTORS = Object.freeze({
+  rota_work_forecast: ['project', 'person'],
   rota_task_search: ['project', 'person', 'wbs'], rota_task_analytics: ['project', 'person', 'wbs'],
   rota_activity_search: ['project', 'person'], rota_workload_summary: ['project', 'person'], rota_wbs_inspect: ['project', 'wbs'], rota_baseline_compare: ['project', 'baseline']
 });

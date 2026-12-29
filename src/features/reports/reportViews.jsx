@@ -421,7 +421,7 @@ export const REPORT_VIEWS = Object.freeze({
   },
   flow: {
     View: FlowChart,
-    link: decisionLink('outlook', 'Öngörü'),
+    link: decisionLink('outlook', 'Öngörü (rapor tarih süzgeci uygulanmaz)'),
     select: ({ tasks, today }) => ({ flow: cumulativeFlow(tasks, today) }),
     finding: ({ flow }) => {
       const last = flow.days.at(-1);

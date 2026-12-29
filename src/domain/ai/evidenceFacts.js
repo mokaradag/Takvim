@@ -148,6 +148,10 @@ export function factPresentation(fact, locale = 'tr') {
   else if (enumValues && leaf !== 'key') value = enumValues[value]?.[locale === 'en' ? 1 : 0] || (locale === 'en' ? 'Unknown value' : 'Bilinmeyen değer');
   else if (fact.semantic?.displayValue != null) value = fact.semantic.displayValue;
   else if (typeof value === 'boolean') value = value ? (locale === 'en' ? 'Yes' : 'Evet') : (locale === 'en' ? 'No' : 'Hayır');
+  else if (fact.semantic?.metric === 'task.lateProbability' && typeof value === 'number') {
+    const shown = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { maximumFractionDigits: 2 });
+    value = value >= 99.995 ? '>99' : value < 0.005 ? '<1' : shown.format(value);
+  }
   else if (typeof value === 'number') value = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { maximumFractionDigits: 20 }).format(value);
   else if (fact.semantic?.decimalScale != null && /^-?\d+\.\d+$/.test(String(value))) {
     const [whole, fraction] = String(value).split('.');
@@ -197,6 +201,12 @@ export function factPresentation(fact, locale = 'tr') {
   const qualifierParts = Object.entries(fact.semantic?.filters || {}).filter(([key]) => filterNames[key])
     .map(([key, value]) => ({ key, label: filterNames[key][language], value: qualifierValue(key, value) }))
     .filter((part) => part.value);
+  if (fact.semantic?.forecast && fact.field.startsWith('data.atRisk.')) {
+    const date = qualifierParts.findIndex((part) => part.key === 'dateTo');
+    if (date >= 0) qualifierParts.splice(date, 1);
+    qualifierParts.push({ key: 'deliveryWindow', label: language ? 'Due' : 'Termin', value: language ? 'next 14 days' : 'önümüzdeki 14 gün' });
+    if (fact.semantic.forecast.partial) qualifierParts.push({ key: 'partial', label: language ? 'Scope' : 'Kapsam', value: language ? 'visible tasks only' : 'yalnız görünen işler' });
+  }
   if (['actualFinish', 'createdAt'].includes(fact.semantic?.filters?.dateField) && ['project', 'assignee', 'unit', 'department'].includes(fact.semantic?.groupBy)) {
     qualifierParts.push({ key: 'historyMembership', label: locale === 'en' ? 'Grouping' : 'Gruplama', value: locale === 'en' ? 'current membership; historical membership is unavailable' : 'bugünkü üyelik; geçmişteki üyelik bilinmiyor' });
   }

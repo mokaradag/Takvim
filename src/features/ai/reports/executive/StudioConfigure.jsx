@@ -1,4 +1,6 @@
 'use client';
+import { useTaskOrganizationSetter } from '../../../tasks/TaskOrganizationFilterContext.jsx';
+import { createEmptyOrgFilter } from '../../../../domain/organization/organizationHierarchy.js';
 import React, { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { PriorityIcon } from '../../../../components/ui';
@@ -354,7 +356,8 @@ function ScopeField({ options, config, onChange, disabled, onOutlook }) {
   const warnings = options.kapsamUyarilari ?? {};
   const chosen = scope.kimlikler?.length === 1 ? scopes[scope.tur]?.find((option) => option.deger === scope.kimlikler[0]) : null;
   const project = ['proje', 'projeler'].includes(scope.tur);
-  const own = scope.tur === 'kisi' && [chosen?.ust, chosen?.etiket].includes('Kendim');
+  const own = scope.tur === 'kisi' && chosen?.kendisi;
+  const setShared = useTaskOrganizationSetter();
   return <Field label="Yetkili kapsam" id={id} hint={`${available.length} kapsam türü`}>
     <div className="ers-scope">
       <select className="ers-select" aria-labelledby={id} value={scope.tur ?? ''} onChange={(event) => setType(event.target.value)}>
@@ -385,7 +388,10 @@ function ScopeField({ options, config, onChange, disabled, onOutlook }) {
       {!selected.size && <li className="ers-token-empty">Henüz proje seçilmedi.</li>}
     </ul>}
     {(warnings.projeListesiKisaltildi || warnings.kadroListesiKisaltildi) && <p className="ers-hint">Liste uzun olduğu için kısaltıldı. Arama yalnızca gösterilen seçenekleri kapsar.</p>}
-    {onOutlook && <button type="button" className="btn ghost sm ers-field-action" onClick={() => onOutlook({ projectId: project ? chosen?.deger ?? null : null, focus: own ? 'mine' : project ? 'all' : 'team' })}><Icons.Compass size={13} aria-hidden="true" /> Karar Destek’te öngörüye bak</button>}
+    {onOutlook && chosen && (project || own) && <button type="button" className="btn ghost sm ers-field-action" disabled={disabled} onClick={() => {
+      setShared?.(createEmptyOrgFilter());
+      onOutlook({ projectId: project ? chosen.deger : null, focus: own ? 'mine' : 'all' });
+    }}><Icons.Compass size={13} aria-hidden="true" /> Karar Destek’te öngörüye bak</button>}
   </Field>;
 }
 

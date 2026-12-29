@@ -373,15 +373,16 @@ function followChatModels(profiles, models) {
   const writer = profiles.get(AI_REPORT_PROFILES.WRITER);
   if (!writer) return;
   for (const [profileId, chatProfileId] of Object.entries(FOLLOWED_CHAT_PROFILES)) {
-    const chat = profiles.get(chatProfileId);
-    if (!chat || profiles.has(profileId)) continue;
+    const explicit = profiles.get(profileId);
+    const chat = explicit ?? profiles.get(chatProfileId);
+    if (!chat) continue;
     const { contextTokens } = models.get(chat.model);
-    const limits = [writer.maxOutputTokens, contextTokens && Math.max(1, Math.floor(contextTokens / 3))].filter(Boolean);
+    const limits = [explicit ? explicit.maxOutputTokens : writer.maxOutputTokens, contextTokens && Math.max(1, Math.floor(contextTokens / 3))].filter(Boolean);
     profiles.set(profileId, Object.freeze({
       id: profileId,
       model: chat.model,
       maxOutputTokens: limits.length ? Math.min(...limits) : null,
-      timeoutMs: writer.timeoutMs,
+      timeoutMs: explicit ? explicit.timeoutMs : writer.timeoutMs,
       enabled: chat.enabled
     }));
   }
@@ -419,6 +420,10 @@ export function validateModelRegistry(document) {
 export function resolveModelProfile(registry, profileId) {
   if (!isKnownAiProfile(profileId)) {
     return { ok: false, reason: AI_PROFILE_RESOLUTION_FAILURES.UNKNOWN_PROFILE };
+  }
+  if (Object.hasOwn(FOLLOWED_CHAT_PROFILES, profileId)) {
+    const base = resolveModelProfile(registry, AI_REPORT_PROFILES.WRITER);
+    if (!base.ok) return base;
   }
   const profile = registry?.profiles?.get(profileId);
   if (!profile) return { ok: false, reason: AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED };

@@ -39,7 +39,7 @@ const TASK_COUNTS = [...Object.keys(MEASURES), 'tasks', 'taskCount', 'directTask
   'finishUnchanged', 'missingDates', 'removedSinceBaseline', 'addedSinceBaseline', 'startSlipped', 'missingTasks',
   'completedTasks', 'createdTasks', 'deletedTasks', 'updatedTasks', 'reopenedTasks'];
 const EVENT_COUNTS = ['events', 'activityEventCount', 'completionEvents', 'creationEvents'];
-const PERCENT_FIELDS = Object.freeze(['progressPercent', 'completionRatePercent']);
+const PERCENT_FIELDS = Object.freeze(['progressPercent', 'completionRatePercent', 'lateProbabilityPercent']);
 
 const WORDS = Object.freeze({
   tr: { otherOpen: 'Diğer açık görev', breakdown: 'Görev dağılımı' },

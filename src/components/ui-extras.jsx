@@ -719,7 +719,7 @@ export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, 
 let openManagedCard = null;
 
 export function HoverListCard({
-  children, title, icon, accent, summary, items = [], sortItems, renderItem, limit = Infinity,
+  children, title, icon, accent, summary, items: sourceItems = [], sortItems, renderItem, limit = Infinity,
   listLabel = 'Görevler', listHint, onViewAll, onActivate, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
   cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null, closable = false
@@ -948,6 +948,7 @@ export function HoverListCard({
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [pinned, closeNow]);
 
+  const items = typeof sourceItems === 'function' ? (show && !suspended ? sourceItems() : []) : sourceItems;
   const card = !suspended && show && ReactDOM.createPortal(
     <div
       ref={cardRef}
@@ -994,7 +995,7 @@ export function HoverListCard({
           </div>
         )}
         {!hideList && onViewAll && items.length > 0 && (
-          <button type="button" className="hover-list-all" onClick={() => { closeNow(); onViewAll(triggerRef()); }}>
+          <button type="button" className="hover-list-all" onClick={() => { closeNow(); onViewAll(triggerRef(), items); }}>
             <Icons.Maximize size={13} aria-hidden="true" />
             {items.length > limit ? `${items.length} görevin tamamını aç` : 'Ayrıntılı listeyi aç'}
           </button>

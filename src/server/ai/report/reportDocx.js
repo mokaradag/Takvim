@@ -482,8 +482,8 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
   }
   // 4I-E1: ek kaynakların içeriksiz özeti; verilmezse belge bugünküyle birebir aynıdır.
   if (raw.ekKaynaklar != null) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
-  const kayitlarDegisti = raw.kayitlarDegisti ?? false;
-  if (typeof kayitlarDegisti !== 'boolean') fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kayitlar_degisti');
+  const kayitlarDegisti = raw.kayitlarDegisti === undefined ? false : raw.kayitlarDegisti;
+  if (kayitlarDegisti !== null && typeof kayitlarDegisti !== 'boolean') fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kayitlar_degisti');
   const ekKaynaklar = sourcePackage ? summarizeSources(sourcePackage) : null;
   // 4I-E2: rapor yapısının içeriksiz özeti (başlık metni ve kaynak adı içermez); yapı yoksa `null`.
   const written = new Set(activeSections ?? plan.bolumler.map((section) => section.kimlik));
@@ -3294,8 +3294,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           // Kısa kaynak notu son gövde paragrafıyla aynı sayfada kalır; tek sayfaya sığmayacak uzun not serbestçe bölünür.
           const longNote = noteText.length > 700;
           if (!longNote) keepLastParagraphWithNext();
-          if (options.kayitlarDegisti) {
-            out.push(`<w:p><w:pPr><w:pStyle w:val="Caption"/><w:keepNext/></w:pPr>${textRun(reportRecordsChangedNote(formatInstant(pkg.veri_ani)), '<w:rPr><w:u w:val="single"/></w:rPr>')}</w:p>`);
+          if (options.kayitlarDegisti !== false) {
+            out.push(`<w:p><w:pPr><w:pStyle w:val="Caption"/><w:keepNext/></w:pPr>${textRun(reportRecordsChangedNote(formatInstant(pkg.veri_ani), options.kayitlarDegisti), '<w:rPr><w:u w:val="single"/></w:rPr>')}</w:p>`);
           }
           const noteBlock = longNote ? allowLineBreaks(block, documentNamespaces) : block;
           out.push(fill(noteBlock, name, noteText));

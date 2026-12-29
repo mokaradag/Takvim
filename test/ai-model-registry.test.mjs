@@ -598,10 +598,13 @@ test('hızlı ve dengeli rapor yazarı Bilgin modellerini izler, açık eşleme 
   assert.deepEqual(['fast', 'balanced'].map((id) => followed(`report.writer.${id}`).route.maxOutputTokens), [10000, 65536]);
   assert.deepEqual(['fast', 'balanced'].map((id) => followed(`report.writer.${id}`).route.timeoutMs), [700000, 700000]);
 
-  // Yazar kapalıysa öteki seçenekler çalışır; hiç eşlenmemişse rapor yazımı bütünüyle kapanır.
+  // Yazar kapalıysa öteki seçenekler de kapanır; hiç eşlenmemişse rapor yazımı bütünüyle kapanır.
   const paused = resolve({ ...chat, 'report.writer': { model: 'yazar', enabled: false } });
   assert.equal(paused('report.writer').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_DISABLED);
-  assert.equal(paused('report.writer.fast').ok, true);
+  assert.equal(paused('report.writer.fast').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_DISABLED);
+  const override = { 'report.writer.fast': { model: 'derin' } };
+  assert.equal(resolve(override)('report.writer.fast').ok, false);
+  assert.equal(resolve({ ...override, ...writer }, { derin: { contextTokens: 8192 } })('report.writer.fast').route.maxOutputTokens, 2730);
   const unmapped = resolve(chat);
   for (const id of Object.values(AI_REPORT_PROFILES)) assert.equal(unmapped(id).reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED);
 

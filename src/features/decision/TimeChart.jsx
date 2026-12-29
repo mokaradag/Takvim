@@ -61,7 +61,7 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
     setActive(offset);
     return offset;
   };
-  const openWeek = (element) => { if (active != null && week?.note(active)) week.open(active, element); };
+  const openWeek = (element, offset = active) => { if (offset != null && week?.note(offset)) week.open(offset, element); };
   const onKeyDown = (event) => {
     const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (event.key === 'Escape' && active != null) { event.stopPropagation(); setActive(null); return; }
@@ -84,7 +84,7 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
           ref={box} className="flow-plot" role="group" tabIndex={0} aria-label={label} aria-roledescription="zaman grafiği"
           onPointerMove={(event) => pick(event.clientX)} onPointerDown={(event) => { armed.current = event.pointerType === 'mouse' || active === pick(event.clientX); }}
           onPointerLeave={(event) => { if (event.pointerType === 'mouse') setActive(null); }}
-          onBlur={() => setActive(null)} onKeyDown={onKeyDown} onClick={(event) => { if (armed.current) openWeek(event.currentTarget); }}
+          onBlur={() => setActive(null)} onKeyDown={onKeyDown} onClick={(event) => { if (armed.current) openWeek(event.currentTarget, pick(event.clientX)); }}
         >
           <svg width={width} height={plot + AXIS} aria-hidden="true">
             <defs><clipPath id={clip}><rect x={left} y={-4} width={Math.max(0, width - left - right + 4)} height={plot + 8} /></clipPath></defs>

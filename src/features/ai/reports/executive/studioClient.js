@@ -194,7 +194,8 @@ export async function downloadStudioDocument(draftId, surum, { signal, incelemeS
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_GRACE_MS);
     }
-    return { ok: true, fileName, size: blob.size };
+    const state = response.headers.get('x-rota-snapshot');
+    return { ok: true, fileName, size: blob.size, ...(state && { kayitlarDegisti: state === 'unknown' ? null : state === 'true' }) };
   } catch {
     if (signal?.aborted) return { ok: false, code: 'REQUEST_CANCELLED', message: 'Belge indirme iptal edildi.' };
     if (controller.signal.aborted) return { ok: false, code: 'REQUEST_TIMEOUT', message: 'Belge indirme zaman aşımına uğradı. Yeniden deneyin.' };

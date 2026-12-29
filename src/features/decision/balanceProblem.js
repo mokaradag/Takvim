@@ -11,7 +11,7 @@ export const verifiedOptions = (problem, solve = balanceWork) => solve(problem).
  * ötesinde her ek taşıma en çok bir haftalık iyileşme getirir.
  */
 export function suggestedOption(options) {
-  return Math.max(0, options.findLastIndex((option) => option.threshold >= 2));
+  return Math.max(options.length > 1 ? 1 : 0, options.findLastIndex((option) => option.threshold >= 2));
 }
 
 const ownersOf = (task) => [...new Set((task.assigneeIds || []).map(String))];
@@ -26,7 +26,7 @@ const ownersOf = (task) => [...new Set((task.assigneeIds || []).map(String))];
  * @param {Array<object>} input.items yönetilen kişilerin bütün işleri (bkz. flowHistory)
  * @param {Array<object>} input.members yönetilen kişiler
  * @param {Set<string>} input.scope taşınabilecek işlerin kimlikleri
- * @param {Set<string>} input.toggled iş alma durumu kullanıcı tarafından tersine çevrilen kişiler
+ * @param {Map<string, boolean>} input.toggled kullanıcının açıkça seçtiği iş alma durumları
  * @param {(task: object) => boolean} input.canAssign
  * @param {(task: object) => Array<{value: string}>} input.candidatesFor
  */
@@ -38,8 +38,8 @@ export function balanceProblem({ items, members, scope, toggled, canAssign, cand
     const id = String(person.id);
     const { pace, known } = paces.get(id);
     return {
-      id, person, pace, known, receives: known !== toggled.has(id), projects: new Set(own.get(id).map(({ task }) => String(task.projectId))),
-      slots: weeklySlots(pace, QUEUE_WEEKS, plannedArrivals(own.get(id), BALANCE_WEEKS))
+      id, person, pace, known, receives: toggled.get(id) ?? known, projects: new Set(own.get(id).filter(({ arrival }) => arrival != null && arrival <= 0).map(({ task }) => String(task.projectId))),
+      slots: weeklySlots(pace, QUEUE_WEEKS, plannedArrivals(own.get(id), QUEUE_WEEKS))
     };
   }).filter((member) => member.pace > 0);
   if (people.length < 2) return null;

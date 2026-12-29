@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { forecastFlow } from '../../scheduling/flow/forecast.js';
+import { forecastFlow, tempoSamples } from '../../scheduling/flow/forecast.js';
 import { NEUTRAL, completionShares, recovery, requiredTempo, scenarioInputs, sensitivity } from '../../scheduling/flow/scenario.js';
 
 export const SCENARIO_LIMIT = 3;
@@ -44,10 +44,11 @@ export function useGoal(outlook) {
     const levels = recent.map((week) => week.open).sort((left, right) => left - right);
     return levels[levels.length >> 1] ?? 0;
   }, [recent]);
-  const target = chosen ?? Math.min(usual, open.length);
+  const target = Math.min(chosen ?? usual, open.length);
+  const samples = useMemo(() => (forecast ? tempoSamples(fit, options) : null), [fit, options, forecast]);
   return useMemo(() => {
     if (!forecast) return { target, setTarget, chance: null, tempo: null };
     const chance = recovery(forecast, target);
-    return { target, setTarget, chance, tempo: chance.probability >= 0.8 ? null : requiredTempo(fit, options, { target }) };
-  }, [fit, options, forecast, target]);
+    return { target, setTarget, chance, tempo: chance.probability >= 0.8 ? null : requiredTempo(fit, options, { target, samples }) };
+  }, [fit, options, forecast, target, samples]);
 }

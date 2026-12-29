@@ -1,4 +1,4 @@
-import { plannedArrivals } from './history.js';
+import { plannedArrivals, weeklyFlow } from './history.js';
 import { createRandom, quantile, seedOf } from './random.js';
 
 /**
@@ -28,19 +28,17 @@ const average = (rows, pick) => rows.reduce((sum, row) => sum + pick(row), 0) / 
 export function fitFlow({ weeks, firstWeek }, end = weeks.length - 1) {
   const rows = [];
   for (let index = Math.max(firstWeek + 1, end - FIT_WEEKS + 1); index <= end; index += 1) {
-    const { incoming, planned, done, open } = weeks[index];
-    rows.push({ incoming, done, pool: weeks[index - 1].open + incoming + planned, change: open - weeks[index - 1].open });
+    const { incoming, planned, done } = weeks[index];
+    rows.push({ incoming, done, pool: weeks[index - 1].open + incoming + planned });
   }
   const pool = average(rows, (row) => row.pool);
   const pace = average(rows, (row) => row.done);
   const spread = rows.reduce((sum, row) => sum + (row.pool - pool) ** 2, 0);
   const response = spread ? clamp(rows.reduce((sum, row) => sum + (row.pool - pool) * (row.done - pace), 0) / spread, 0, 1) : 0;
-  const drift = average(rows, (row) => row.change);
   // İki ölçü tahmin edildiği için artıklar gerçekte olduğundan küçük görünür; serbestlik derecesiyle düzeltilir.
   const freedom = Math.max(1, rows.length - 2);
   for (const row of rows) {
     row.surprise = row.done - pace - response * (row.pool - pool);
-    row.change -= drift;
   }
   const noise = rows.reduce((sum, row) => sum + row.surprise ** 2, 0) / freedom;
   const inflation = Math.sqrt(rows.length / freedom);
@@ -61,15 +59,17 @@ const flat = (horizon, value) => new Array(horizon).fill(value);
  * @param {number[]} [options.demand] gelen işin haftalık çarpanı
  * @param {number[]} [options.tempo] tamamlama temposunun haftalık çarpanı
  * @param {number[]} [options.extra] tek seferlik ek iş
- * @param {boolean} [options.steady] taban model: açık iş bugünkü düzeyinde kalır
+ * @param {number[]} [options.rates] aynı yollarla denenecek sabit tempo çarpanları
  */
-function simulate(fit, { open, planned, paths, seed, demand, tempo, extra, steady = false }) {
+function simulate(fit, { open, planned, paths, seed, demand, tempo, extra, rates = null }) {
   const horizon = planned.length;
-  const random = createRandom(seedOf(seed));
-  const result = Array.from({ length: horizon }, () => ({ open: new Float64Array(paths), incoming: new Float64Array(paths), done: new Float64Array(paths) }));
+  const seeds = createRandom(seedOf(seed));
+  const result = rates ? rates.map(() => new Float64Array(paths)) : Array.from({ length: horizon }, () => ({ open: new Float64Array(paths), incoming: new Float64Array(paths), done: new Float64Array(paths) }));
   const drawn = new Int32Array(horizon);
   const { rows } = fit;
   for (let path = 0; path < paths; path += 1) {
+    const random = createRandom(Math.floor(seeds() * 2 ** 32));
+    const levels = rates ? flat(rates.length, open) : null;
     const normal = Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
     const response = clamp(fit.response + fit.responseError * normal, 0, 1);
     let current = open;
@@ -80,16 +80,17 @@ function simulate(fit, { open, planned, paths, seed, demand, tempo, extra, stead
       const doneDraw = random();
       drawn[week] = pick < rows.length ? pick : drawn[pick - rows.length];
       const row = rows[drawn[week]];
-      if (steady) {
-        current = Math.max(0, current + row.change);
-        result[week].open[path] = current;
+      const incoming = wholeWork(row.incoming * demand[week], arrivalDraw) + planned[week] + extra[week];
+      if (rates) {
+        for (let i = 0; i < rates.length; i += 1) {
+          const pool = levels[i] + incoming;
+          levels[i] = pool - completed(fit, response, row, pool, rates[i], doneDraw);
+          if (week === horizon - 1) result[i][path] = levels[i];
+        }
         continue;
       }
-      const incoming = wholeWork(row.incoming * demand[week], arrivalDraw) + planned[week] + extra[week];
       const pool = current + incoming;
-      // Tempo yükle artar ama gözlenen en yüksek haftayı aşamaz; görülmemiş bir hız varsayılmaz.
-      const pace = clamp(fit.pace + response * (pool - fit.pool) + row.surprise, 0, fit.peak) * tempo[week];
-      const done = clamp(wholeWork(pace, doneDraw), 0, pool);
+      const done = completed(fit, response, row, pool, tempo[week], doneDraw);
       current = pool - done;
       result[week].open[path] = current;
       result[week].incoming[path] = incoming;
@@ -97,6 +98,17 @@ function simulate(fit, { open, planned, paths, seed, demand, tempo, extra, stead
     }
   }
   return result;
+}
+
+function completed(fit, response, row, pool, rate, draw) {
+  const pace = clamp(fit.pace + response * (pool - fit.pool) + row.surprise, 0, fit.peak) * rate;
+  return clamp(wholeWork(pace, draw), 0, pool);
+}
+
+/** Hedef değişse de aynı dönem sonu örnekleri kullanılabilir. */
+export function tempoSamples(fit, { open, planned, paths = DEFAULT_PATHS, seed = MODEL_VERSION, demand, extra }, limit = 100) {
+  const rates = Array.from({ length: 101 + limit }, (_, index) => 1 + (index - 100) / 100);
+  return simulate(fit, { open, planned, paths, seed, rates, demand: demand ?? flat(planned.length, 1), extra: extra ?? flat(planned.length, 0) });
 }
 
 function quantiles(sample) {
@@ -113,17 +125,14 @@ export function forecastFlow(fit, { open, planned, demand, tempo, extra, paths =
   const weeks = simulate(fit, {
     open, planned, paths, seed, demand: demand ?? flat(horizon, 1), tempo: tempo ?? flat(horizon, 1), extra: extra ?? flat(horizon, 0)
   });
-  return weeks.map((week) => ({
-    open: quantiles(week.open), incoming: quantiles(week.incoming), done: quantiles(week.done), sample: week.open
-  }));
-}
-
-/** Yüzdelik kaybı: dağılımın hem isabetini hem genişliğini ölçer; küçük olan daha iyidir. */
-function quantileLoss(actual, values) {
-  return LEVELS.reduce((sum, level, index) => {
-    const gap = actual - values[index];
-    return sum + (gap >= 0 ? level * gap : (level - 1) * gap);
-  }, 0) / LEVELS.length;
+  const totals = new Float64Array(paths);
+  return weeks.map((week, index) => {
+    for (let path = 0; path < paths; path += 1) totals[path] += week.done[path];
+    return {
+      weeklyDone: quantile(totals.slice().sort(), 0.5) / (index + 1),
+      open: quantiles(week.open), incoming: quantiles(week.incoming), done: quantiles(week.done), sample: week.open
+    };
+  });
 }
 
 const TEST_HORIZON = 4;
@@ -138,19 +147,21 @@ const MIN_FIT_WEEKS = 10;
  * `coverage`, %80 aralığın gerçekleşeni tutma payıdır; `skill` tabana göre kazançtır.
  */
 export function backtestFlow(items, flow) {
-  const { weeks, firstWeek } = flow;
+  // Geliş günü bilinmeyen işi sonradan öğrenilen bitişiyle geçmişe taşımayız.
+  const observed = items.filter((item) => item.created != null && (item.finish == null || item.created <= item.finish));
+  const history = observed.length === items.length ? flow : weeklyFlow(observed, flow.weeks.length);
+  const { weeks, firstWeek } = history;
   const total = { loss: 0, baseline: 0, inside: 0, size: 0 };
   let origins = 0;
   for (let origin = firstWeek + MIN_FIT_WEEKS; origin < weeks.length - TEST_HORIZON; origin += 1) {
-    const fit = fitFlow(flow, origin);
-    const options = { open: weeks[origin].open, planned: plannedArrivals(items, TEST_HORIZON, weeks[origin].end), paths: TEST_PATHS, seed: `${MODEL_VERSION}:${origin}` };
+    const fit = fitFlow(history, origin);
+    const options = { open: weeks[origin].open, planned: plannedArrivals(observed, TEST_HORIZON, weeks[origin].end), paths: TEST_PATHS, seed: `${MODEL_VERSION}:${origin}` };
     const forecast = forecastFlow(fit, options);
-    const steady = simulate(fit, { ...options, steady: true });
     origins += 1;
     forecast.forEach((week, step) => {
       const actual = weeks[origin + 1 + step].open;
-      total.loss += quantileLoss(actual, week.open);
-      total.baseline += quantileLoss(actual, quantiles(steady[step].open));
+      total.loss += Math.abs(actual - week.open[2]);
+      total.baseline += Math.abs(actual - options.open);
       if (actual >= week.open[0] && actual <= week.open[4]) total.inside += 1;
       total.size += 1;
     });

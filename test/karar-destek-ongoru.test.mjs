@@ -497,3 +497,39 @@ test('öngörü girdiyi değiştirmez', () => {
   assert.doesNotThrow(() => flowOutlook({ tasks: Object.freeze(tasks), today: TODAY }));
   assert.equal(seedOf('akis-1'), seedOf('akis-1'));
 });
+
+test('benzer örneği olmayan teslim sıfır gecikme olarak sayılmaz', () => {
+  const tasks = [gorev(1, { created: -240, due: 1 }), gorev(2, { created: -6, due: -4, finish: -3 })];
+  const result = flowOutlook({ tasks, today: TODAY });
+  assert.deepEqual(result.soon, { total: 1, measured: 0, unknown: 1, expected: null, low: null, high: null });
+  const mixed = flowOutlook({ tasks: [...tasks, gorev(3, { created: -2, due: 0 })], today: TODAY });
+  assert.equal(mixed.soon.measured, 1);
+  assert.equal(mixed.soon.unknown, 1);
+  assert.equal(mixed.soon.expected, mixed.risks[0].risk.probability);
+});
+
+test('geçici boş risk kümesinden sonra gecikmeli giriş hesaba katılır', () => {
+  const table = hazardTable([{ enter: 1, exit: 1, event: false }, { enter: 3, exit: 3, event: true }], 1, 3);
+  assert.deepEqual(survivalCurve(table).map(({ atRisk, survival }) => [atRisk, survival]), [[1, 1], [0, 1], [1, 0]]);
+});
+
+test('pazartesi başında cumartesi biten iş kapalı, gün içinde biten iş açıktır', () => {
+  const rows = kayitlar([-10, -8, -7].map((finish) => gorev(finish, { created: -11, finish, due: -8 })));
+  const history = deadlineHistory(rows, workday);
+  const [current] = kayitlar([gorev('açık', { created: -4, due: -1 })]);
+  const risk = lateRisk(history, current, workday, -1);
+  assert.deepEqual([risk.size, risk.late], [2, 1]);
+});
+
+test('geçersiz gün taşmaz ve erken tamamlanan tekrar geçmişte bilinen gününde görünür', () => {
+  const items = kayitlar([gorev(1, { created: -23, finish: -12, recurrenceOccurrenceDate: '2026-12-23', targetFinish: '2026-02-30' })]);
+  assert.equal(items[0].due, null);
+  assert.deepEqual(plannedArrivals(items, 2, -14), [0, 1]);
+  assert.deepEqual(plannedArrivals(items, 2, -7), [0, 0]);
+});
+
+test('ufuk uzatılınca ortak haftaların benzetim yolları korunur', () => {
+  const model = fitFlow({ weeks: bilinenAkis({ random: createRandom(99), demand: 10 }), firstWeek: 0 });
+  const run = (length) => forecastFlow(model, { open: 15, planned: Array(length).fill(0), paths: 100 });
+  assert.deepEqual(run(4), run(12).slice(0, 4));
+});

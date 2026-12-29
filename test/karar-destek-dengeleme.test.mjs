@@ -20,7 +20,7 @@ test('kuyruk termin sırasıyla kişinin haftalık iş yerine yerleşir', () => 
   assert.deepEqual(queueOf([0], [0, 0, 1]), { delay: 2, late: [1, 0, 0], weeks: 3, overflow: false }, 'iş yeri olmayan hafta beklenir');
   assert.deepEqual(queueOf([0, 0, 0, 0], [1, 1]), { delay: 3, late: [3, 0], weeks: 2, overflow: true }, 'sığmayan iş son haftada toplanır ve söylenir');
   assert.equal(queueOf([0, 0], [1, 1]).overflow, false, 'tam sığan kuyruk taşmaz');
-  assert.deepEqual([-20, 0, 6, 7, 13].map(dueWeek), [0, 0, 0, 1, 1]);
+  assert.deepEqual([-20, 0, 6, 7, 8, 13, 56].map(dueWeek), [0, 0, 0, 0, 1, 1, 7]);
 });
 
 test('kesirli tempo haftalara yayılır; yinelenen iş önce yerleşir ve taşarsa sonraki haftayı tutar', () => {
@@ -96,13 +96,14 @@ test('çözücü, bütün dağılımların tek tek denenmesiyle aynı en iyi son
   }
 });
 
-test('ilk seçeneğin eşiği, taşıma başına kazancın kendisidir', () => {
+test('ilk seçeneğin eşiği ortalama kazancı aşmaz', () => {
   const random = createRandom(23);
   let seen = 0;
   for (let trial = 0; trial < 120; trial += 1) {
     const [today, first] = balanceWork(rastgeleSorun(random));
     if (!first) continue;
-    assert.equal(today.delay - first.delay, first.threshold * first.moves.length);
+    if (first.threshold >= 1) assert.equal(today.delay - first.delay, first.threshold * first.moves.length);
+    else assert.ok(today.delay - first.delay >= first.threshold * first.moves.length);
     seen += 1;
   }
   assert.ok(seen > 40);
@@ -200,7 +201,7 @@ const sorun = (tasks, extra = {}) => {
   const options = [{ value: '1' }, { value: '2' }, { value: '3' }, { value: '99' }];
   return balanceProblem({
     items: flowHistory([...gecmis, ...tasks], TODAY).items, members: uyeler, scope: new Set(tasks.map((task) => String(task.id))),
-    toggled: new Set(), canAssign: () => true, candidatesFor: () => options, ...extra
+    toggled: new Map(), canAssign: () => true, candidatesFor: () => options, ...extra
   });
 };
 
@@ -231,7 +232,7 @@ test('kapsam yalnız taşınabilecek işi seçer; kişinin yükü bütün görü
 
 test('dışarıda bırakılan kişi iş almaz ama kendi işi hesapta kalır', () => {
   const tasks = Array.from({ length: 12 }, (_, index) => gorev(`y${index}`, { created: -5, due: 0, assigneeIds: [1] }));
-  const problem = sorun(tasks, { toggled: new Set(['2']) });
+  const problem = sorun(tasks, { toggled: new Map([['2', false]]) });
   assert.deepEqual(problem.people.map((person) => person.receives), [true, false, true]);
   const options = balanceWork(problem);
   assert.ok(options.length > 1);
@@ -244,7 +245,7 @@ test('geçmişi olmayan kişi önerilmez, kullanıcı isterse katar; tek kişili
   const base = { members, candidatesFor: () => [{ value: '4' }] };
   assert.equal(sorun(tasks, base).people.find((person) => person.id === '4').receives, false);
   assert.equal(sorun(tasks, base).jobs[0].candidates, null);
-  assert.deepEqual([...sorun(tasks, { ...base, toggled: new Set(['4']) }).jobs[0].candidates], ['4']);
+  assert.deepEqual([...sorun(tasks, { ...base, toggled: new Map([['4', true]]) }).jobs[0].candidates], ['4']);
   assert.equal(sorun(tasks, { members: uyeler.slice(0, 1) }), null);
 });
 
@@ -255,4 +256,21 @@ test('dengeleme görev kayıtlarını değiştirmez', () => {
   const options = balanceWork(problem);
   for (const option of options) queuesOf(problem, option.moves);
   assert.equal(JSON.stringify(tasks), before);
+});
+
+test('bir haftalık kazanç iki devir gerektirse de en düşük gecikme seçeneği bulunur', () => {
+  const people = ['a', 'b', 'c'].map((id) => ({ id, projects: new Set(), slots: weeklySlots(id === 'c' ? 0.5 : 1, 26) }));
+  const jobs = ['a', 'a', 'b', 'b'].map((owner, index) => ({
+    id: String(index), owner, week: owner === 'a' ? 0 : 1, due: owner === 'a' ? 1 : 8, project: 'p', candidates: new Set(['a', 'b', 'c'])
+  }));
+  const problem = { people, jobs };
+  const best = balanceWork(problem).at(-1);
+  assert.equal(best.delay, 0);
+  assert.equal(best.moves.length, 2);
+  assert.ok(verifyPlan(problem, best).valid);
+  const [first, second] = best.moves;
+  const forged = { ...first, job: { ...first.job, id: 'yok' } };
+  assert.equal(verifyPlan(problem, { ...best, moves: [forged, second] }).valid, false);
+  const restricted = jobs.map((job) => job.id === first.job.id ? { ...job, candidates: new Set() } : job);
+  assert.equal(verifyPlan({ people, jobs: restricted }, best).valid, false);
 });

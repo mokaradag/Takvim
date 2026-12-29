@@ -374,6 +374,7 @@ const TASK_ROW_FILTER = `(@wbsId IS NULL OR t.WbsId = @wbsId)
       TRANSLATE(CONCAT(t.Title, N' ', COALESCE(t.Keyword, N'')), N'İIı', N'iii') COLLATE Latin1_General_100_CI_AI
     ) > 0)
     AND (@openOnly = 0 OR ${STATUS_SQL} <> 'done')
+    AND (@completedSince IS NULL OR ${STATUS_SQL} <> 'done' OR t.ActualFinish IS NULL OR t.ActualFinish >= @completedSince)
     AND (@targetFrom IS NULL OR t.TargetFinish >= @targetFrom)
     AND (@targetTo IS NULL OR t.TargetFinish <= @targetTo)
     AND (LEN(@statusCsv) = 0 OR EXISTS (

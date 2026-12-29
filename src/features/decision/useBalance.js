@@ -18,7 +18,7 @@ export function useBalance({ tasks, people, today, insidePeople }) {
   const quick = useQuickAssign();
   const { canAssign, candidatesFor } = quick;
   const { tasks: allTasks, assignmentScopeSicils } = useAppState();
-  const [toggled, setToggled] = useState(() => new Set());
+  const [toggled, setToggled] = useState(() => new Map());
   const [chosen, setChosen] = useState(null);
   const [requested, setRequested] = useState(false);
   const members = useMemo(() => {
@@ -30,9 +30,10 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     const ids = new Set(members.map((person) => String(person.id)));
     return flowHistory(allTasks.filter((task) => (task.assigneeIds || []).some((id) => ids.has(String(id)))), today).items;
   }, [allTasks, members, today]);
-  const problem = useMemo(() => (members.length < 2 ? null : balanceProblem({
+  const pending = !requested && members.length >= 2 && items.length * members.length > INSTANT_SIZE;
+  const problem = useMemo(() => (members.length < 2 || pending ? null : balanceProblem({
     items, members, scope: new Set(tasks.map((task) => String(task.id))), toggled, canAssign, candidatesFor
-  })), [items, members, tasks, toggled, canAssign, candidatesFor]);
+  })), [items, members, tasks, toggled, canAssign, candidatesFor, pending]);
   const wanted = requested || (problem && problem.jobs.length * problem.people.length <= INSTANT_SIZE);
   const options = useMemo(() => (problem && wanted ? verifiedOptions(problem) : EMPTY), [problem, wanted]);
   const suggested = suggestedOption(options);
@@ -41,19 +42,22 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     const option = options[step];
     if (!option) return null;
     const [before, after] = [queuesOf(problem), queuesOf(problem, option.moves)];
-    const rows = problem.people.map((member) => ({ ...member, before: before.get(member.id), after: after.get(member.id) }))
+    const counts = new Map();
+    for (const { person } of problem.people) counts.set(person.name, (counts.get(person.name) ?? 0) + 1);
+    const rows = problem.people.map((member) => ({ ...member,
+      person: counts.get(member.person.name) > 1 ? { ...member.person, name: `${member.person.name} (${member.id})` } : member.person, before: before.get(member.id), after: after.get(member.id) }))
       .sort((left, right) => right.before.delay - left.before.delay || right.before.weeks - left.before.weeks);
     return { ...option, rows, beyond: { before: rows.filter((row) => row.before.overflow).length, after: rows.filter((row) => row.after.overflow).length } };
   }, [problem, options, step]);
   const toggle = useCallback((id) => {
     setChosen(null);
     setToggled((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
+      const next = new Map(current);
+      next.set(id, !problem.people.find((member) => member.id === id).receives);
       return next;
     });
-  }, []);
+  }, [problem]);
   /** Büyük ekipte çözüm, Dengeleme gösterilince istenir. */
   const request = useCallback(() => setRequested(true), []);
-  return { items, problem, options, suggested, step, plan, quick, choose: setChosen, toggle, request };
+  return { items, pending, problem, options, suggested, step, plan, quick, choose: setChosen, toggle, request };
 }

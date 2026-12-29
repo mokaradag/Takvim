@@ -59,14 +59,14 @@ test('payları toplamı yuvarlamayla biri aşan ekipte tempo eksiye düşmez', (
   assert.deepEqual(scenarioInputs({ away: ['1', '2'], awayWeeks: 1 }, 2, new Map([['1', 0.6], ['2', 0.6]])).tempo, [0, 1]);
 });
 
-test('kişinin payı bitirdiği iştir; ortak iş bölünür, sorumlusuz ve eski iş sayılmaz', () => {
+test('kişinin payı bitirdiği iştir; ortak iş bölünür, sorumlusuz iş yalnız paydaya girer, eski iş sayılmaz', () => {
   const shares = completionShares(kayitlar([
     gorev('a', { created: -20, finish: -5 }), gorev('b', { created: -20, finish: -5, assigneeIds: ['1', '2'] }),
     gorev('c', { created: -20, finish: -5, assigneeIds: ['2'] }), gorev('d', { created: -20, finish: -5, assigneeIds: ['3'] }),
     gorev('acik', { created: -20 }), gorev('sorumlusuz', { created: -20, finish: -5, assigneeIds: [] }), gorev('eski', { created: -200, finish: -150 })
   ]), -83);
-  assert.deepEqual([...shares], [['1', 0.375], ['2', 0.375], ['3', 0.25]]);
-  assert.equal([...shares.values()].reduce((sum, share) => sum + share, 0), 1);
+  assert.deepEqual([...shares], [['1', 0.3], ['2', 0.3], ['3', 0.2]]);
+  assert.equal([...shares.values()].reduce((sum, share) => sum + share, 0), 0.8);
   assert.equal(completionShares([], -83).size, 0);
 });
 
@@ -127,4 +127,20 @@ test('duyarlılık, varsayımları geçmişte görülen aralıkla dener ve etkis
 test('geçmişi oynamayan akışta denenmemiş varsayımın aralığı uydurulmaz', () => {
   const weeks = Array.from({ length: 20 }, (_, index) => ({ end: (index - 19) * 7, incoming: 0, planned: 0, done: 0, open: 7 }));
   assert.deepEqual(sensitivity(fitFlow({ weeks, firstWeek: 0 }), { open: 7, planned: [0, 0] }), []);
+});
+
+test('en yüksek tempo başarısız olsa da hedefi tutan ilk tam yüzde bulunur', () => {
+  const weeks = Array.from({ length: 27 }, (_, i) => ({ planned: 4 + i % 2, done: 4 + i % 2, open: 10, incoming: 0 }));
+  const model = fitFlow({ weeks, firstWeek: 0 });
+  const input = { open: 10, planned: [0, 0, 4, 4], paths: 100 };
+  const chance = (tempo) => recovery(forecastFlow(model, { ...input, ...scenarioInputs({ tempo }, 4) }), 9).probability;
+  assert.equal(chance(100), 0);
+  assert.equal(chance(50), 1);
+  const first = Array.from({ length: 201 }, (_, i) => i - 100).find((value) => chance(value) >= 0.8);
+  assert.deepEqual(requiredTempo(model, input, { target: 9 }), { percent: first, probability: chance(first) });
+});
+
+test('görünmeyen ortak ve atanmamış iş payı görünür kişiye dağıtılmaz', () => {
+  const rows = kayitlar([gorev(1, { finish: -1, assigneeCount: 2 }), gorev(2, { finish: -2, assigneeIds: [] })]);
+  assert.equal(completionShares(rows, -3).get('1'), 0.25);
 });

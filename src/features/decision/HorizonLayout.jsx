@@ -56,24 +56,40 @@ function finishedByPerson(items, past) {
 }
 
 /** Haftanın arkasındaki işler: geçmişte bitenler, ileride termini gelen açık işler. */
-function weekTasks(items) {
+function weekTasks(items, problem) {
   const weeks = new Map();
   for (const { task, finish, due } of items) {
-    const offset = finish != null ? weekOffset(finish) : due > 0 ? weekOffset(due) : null;
+    const offset = finish != null ? weekOffset(finish) : !problem && due > 0 ? weekOffset(due) : null;
     if (offset == null) continue;
     if (!weeks.has(offset)) weeks.set(offset, []);
     weeks.get(offset).push(task);
   }
+  if (problem) {
+    const unique = new Set();
+    for (const { item, week } of problem.jobs) {
+      if (unique.has(item.task.id)) continue;
+      unique.add(item.task.id);
+      if (!weeks.has(week + 1)) weeks.set(week + 1, []);
+      weeks.get(week + 1).push(item.task);
+    }
+  }
   return weeks;
 }
 
-function useWeeks(items) {
+function useWeeks(items, problem = null) {
   const { today, openDetail } = useHome();
-  const weeks = useMemo(() => weekTasks(items), [items]);
+  const weeks = useMemo(() => weekTasks(items, problem), [items, problem]);
+  const dueLabel = (offset) => problem && offset === 1 ? 'gecikenler ve ilk haftanın teslimleri' : 'termini gelen açık işler';
   return {
     note: (offset) => { const count = weeks.get(offset)?.length; return count ? `${offset > 0 ? 'Termini gelen' : 'Biten'} ${count} işi aç` : null; },
     open: (offset, element) => openDetail(
-      `${weekLabel(today, offset * 7)}: ${offset > 0 ? 'termini gelen açık işler' : 'biten işler'}`, weeks.get(offset), { current: element }
+      `${weekLabel(today, offset * 7)}: ${offset > 0 ? dueLabel(offset) : 'biten işler'}`, weeks.get(offset), { current: element },
+      (next) => {
+        if (next.today.getTime() !== today.getTime()) return [];
+        const source = problem ? next.balance : next.outlook;
+        if (problem && !source.problem) return [];
+        return weekTasks(source.items, source.problem).get(offset) ?? [];
+      }
     )
   };
 }
@@ -88,7 +104,7 @@ function FlowCanvas({ mode, lanes }) {
   const left = narrow ? 34 : 164;
   const week = useWeeks(outlook.items);
   const scenario = mode === 'scenario' ? scenarios.current.forecast : null;
-  const loads = useMemo(() => (lanes.includes('groups') && mode === 'forecast' ? groups.slice(0, GROUP_LIMIT).map((group) => ({
+  const loads = useMemo(() => (lanes.includes('groups') && mode === 'forecast' ? [...groups].sort((a, b) => Number(b.state === 'growing') - Number(a.state === 'growing') || (b.net ?? 0) - (a.net ?? 0)).slice(0, GROUP_LIMIT).map((group) => ({
     group, forecast: group.base.fit ? forecastFlow(group.base.fit, group.base.options) : null
   })) : []), [groups, lanes, mode]);
   const list = [
@@ -99,7 +115,7 @@ function FlowCanvas({ mode, lanes }) {
   ].filter(Boolean);
   return (
     <div className={`course-canvas is-${mode}`} ref={ref} style={{ '--left': `${left}px` }}>
-      {width > 0 && <TimeChart lanes={list} past={past} horizon={outlook.forecast ? horizon : 0} today={today} week={week} fill={false} gap={20} left={left} names={narrow ? 'above' : 'beside'} label={`Geçmişten geleceğe iş akışı. ${CHART_LABEL}`} />}
+      {width > 0 && <TimeChart lanes={list} past={past} horizon={outlook.forecast || lanes.includes('delivery') || loads.some((row) => row.forecast) ? horizon : 0} today={today} week={week} fill={false} gap={20} left={left} names={narrow ? 'above' : 'beside'} label={`Geçmişten geleceğe iş akışı. ${CHART_LABEL}`} />}
     </div>
   );
 }
@@ -112,7 +128,7 @@ function BalanceCanvas({ proposed }) {
   const left = narrow ? 118 : 164;
   const { items } = balance;
   const finished = useMemo(() => finishedByPerson(items, past), [items, past]);
-  const week = useWeeks(items);
+  const week = useWeeks(items, balance.problem);
   const none = new Array(past).fill(0);
   return (
     <div className="course-canvas is-balance" ref={ref} style={{ '--left': `${left}px` }}>
@@ -187,7 +203,7 @@ export function HorizonLayout({ data, area, areas, onArea, arrival, catalog, lay
           <Answers data={data} mode={area} />
           {areas.length > 1 && <Segmented label="Görünüm" value={area} onChange={onArea} options={AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => [id, label, Icons[MODE_ICONS[id]]])} />}
         </header>
-        {recorded && (
+        {(recorded || area === 'balance') && (
           <div className={`course-main${side ? ' has-side' : ''}`}>
             <div className="course-surface">
               {area === 'balance' ? <BalancePart balance={data.balance}><BalanceCanvas proposed={proposed} /></BalancePart> : <FlowCanvas mode={area} lanes={drawn} />}

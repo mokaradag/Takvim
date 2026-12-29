@@ -5,9 +5,9 @@ import { fmt } from '../../scheduling/dates/index.js';
 import { getStatus } from '../../scheduling/metrics/index.js';
 import { similarItems } from '../../scheduling/flow/deadlines.js';
 import { reasonText } from '../../scheduling/flow/outlook.js';
-import { EmptyNote, TaskMark, useFit, useHome, useSize } from '../dashboard/widgets/parts.jsx';
+import { EmptyNote, TaskMark, useCategoryRows, useFit, useHome, useSize } from '../dashboard/widgets/parts.jsx';
 import { BREAKDOWNS } from './decisionScope.js';
-import { decimal, lacksDueDates, percentOf, signed, signedPercent, whole } from './decisionText.js';
+import { chanceOf, decimal, lacksDueDates, percentOf, signed, signedPercent, whole } from './decisionText.js';
 import { controlLane, flowLane, openLane } from './flowLanes.jsx';
 import { TimeChart } from './TimeChart.jsx';
 
@@ -73,57 +73,61 @@ function Likelihood({ risk }) {
 
 export function RiskList({ model, large = false }) {
   const { today, openTask } = useHome();
-  const rows = large ? model.rows : model.rows.slice(0, 40);
-  const fit = useFit(rows, { rowHeight: 46, fallback: 6, large });
+  const { rows } = model;
+  const fit = useCategoryRows(rows, large, 46, 6);
   if (!rows.length) return lacksDueDates(model.outlook) ? <EmptyNote missing>Açık işlerin hiçbirinde termin yok.</EmptyNote> : <EmptyNote>Termini yaklaşan açık iş yok.</EmptyNote>;
   return (
-    <ul className="risk-list" ref={fit.ref}>
+    <><ul className={large ? "risk-list is-large" : "risk-list"} ref={fit.ref}>
       {fit.rows.map(({ item, risk }) => (
         <li key={item.task.id}>
           <button type="button" className="risk-task" onClick={() => openTask(item.task)}>
             <StatusIcon id={getStatus(item.task, today).id} />
-            <span><b>{item.task.task}</b><small>{fmt(item.task.targetFinish)}, {dueNote(item)} · {(item.task.sorumlu || []).join(', ') || 'Sorumlusu yok'}</small></span>
+            <span><b>{item.task.task}</b><small>{fmt(item.task.targetFinish)}, {dueNote(item)} · {(item.task.sorumlu || []).join(', ') || (item.task.assigneeCount ? 'Sorumlu bilgisi görünmüyor' : 'Sorumlusu yok')}</small></span>
           </button>
           {risk ? (
             <TaskMark
-              className="risk-evidence" title={`${item.task.task}: benzer işler`} items={similarItems(model.outlook.history, item, risk).map((row) => row.task)}
-              label={`Gecikme olasılığı ${percentOf(risk.probability)}, aralık ${percentOf(risk.low)}–${percentOf(risk.high)}; benzer işleri göster`}
-              summary={<p>Bu işe {item.planned ? 'tekrarlayan iş olarak ' : ''}benzeyen ve terminine {risk.left} iş günü kala açık olan <b>{risk.size}</b> işin <b>{risk.late}</b> tanesi gecikti.</p>}
+              className="risk-evidence" title={`${item.task.task}: benzer işler`} items={() => similarItems(model.outlook.history, item, risk).map((row) => row.task)}
+              find={(current) => {
+                const row = current.outlook.risks.find((entry) => entry.item.task.id === item.task.id);
+                return row?.risk ? similarItems(current.outlook.history, row.item, row.risk).map((entry) => entry.task) : [];
+              }}
+              label={`Gecikme olasılığı ${chanceOf(risk.probability)}, aralık ${chanceOf(risk.low)}–${chanceOf(risk.high)}; benzer işleri göster`}
+              summary={<p>Bu işe {item.planned ? 'tekrarlayan iş olarak ' : ''}benzeyen ve terminine {risk.left} iş günü kala açık olan <b>{risk.size}</b> işin <b>{risk.late}</b> tanesi gecikti. Genel oran dört gözlem ağırlığıyla eklendi.</p>}
             >
-              <Likelihood risk={risk} /><em>{percentOf(risk.probability)}</em>
+              <Likelihood risk={risk} /><em>{chanceOf(risk.probability)}</em>
             </TaskMark>
           ) : <span className="risk-evidence is-missing">Benzer iş yok</span>}
         </li>
       ))}
-    </ul>
+    </ul>{fit.pagination}</>
   );
 }
 
 export function AgingList({ model, large = false }) {
   const { openTask } = useHome();
   const { rows } = model;
-  const fit = useFit(rows, { rowHeight: 40, fallback: 6, large, reserved: 24 });
+  const fit = useCategoryRows(rows, large, 40, 6);
   if (!rows.length) return model.outlook.open.length ? <EmptyNote missing>Geldiği gün bilinmeyen işin yaşı hesaplanamaz.</EmptyNote> : <EmptyNote>Yaşı izlenecek iş yok.</EmptyNote>;
-  const max = Math.max(...fit.rows.map((row) => Math.max(row.age, row.most ?? 0))) * 1.06;
+  const max = Math.max(...fit.rows.map((row) => Math.max(row.age, row.half ?? 0, row.most ?? 0))) * 1.06;
   const at = (value) => `${(value / max) * 100}%`;
   return (
     <div className={`age-list${large ? ' is-large' : ''}`} ref={fit.ref}>
       <ul>
         {fit.rows.map((row) => (
           <li key={row.item.task.id}>
-            <button type="button" onClick={() => openTask(row.item.task)} aria-label={`${row.item.task.task}: ${row.age} iş günüdür açık${row.share == null ? '' : `, benzer işlerin ${percentOf(row.share)} payı bu kadar sürdü`}`}>
+            <button type="button" onClick={() => openTask(row.item.task)} aria-label={`${row.item.task.task}: ${row.lowerBound ? 'en az ' : ''}${row.age} iş günüdür açık${row.share == null ? '' : `, benzer işlerin ${percentOf(row.share)} payı bu kadar sürdü`}`}>
               <span className="age-name">{row.item.task.task}</span>
               <span className="age-track">
                 {row.half != null && <i className="is-half" style={{ width: at(row.half) }} />}
                 {row.most != null && <i className="is-most" style={{ left: at(row.half ?? 0), width: at(row.most - (row.half ?? 0)) }} />}
                 <b className={row.unusual ? 'is-unusual' : undefined} style={{ width: at(row.age) }} />
               </span>
-              <em>{row.age} gün</em>
+              <em>{row.age}{row.lowerBound && '+'} gün</em>
               {large && <small>{row.share == null ? 'karşılaştırma yok' : row.unusual ? `benzerlerin ${percentOf(row.share)} payı bu kadar sürdü` : 'olağan'}</small>}
             </button>
           </li>
         ))}
-      </ul>
+      </ul>{fit.pagination}
     </div>
   );
 }
@@ -141,7 +145,7 @@ export function PressureList({ model, large = false }) {
   const longest = Math.max(1, ...groups.map((group) => group.weeksOfWork ?? 0));
   const at = (value) => `${50 + (value / reach) * 48}%`;
   return (
-    <div className="pressure" ref={fit.ref}>
+    <div className={large ? "pressure is-large" : "pressure"} ref={fit.ref}>
       <div className="pressure-head">
         <select className="input" aria-label="Karşılaştırma" value={breakdown} onChange={(event) => setBreakdown(event.target.value)}>{breakdowns.map((id) => <option key={id} value={id}>{BREAKDOWNS[id].label}</option>)}</select>
         <span aria-hidden="true">Açık iş, kendi temposuyla</span><span aria-hidden="true"><i>eriyor</i><i>birikiyor</i></span><span />

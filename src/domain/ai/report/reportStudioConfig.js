@@ -63,7 +63,8 @@ export function reportApprovalNote(approved, editedCount = 0, components = false
 }
 
 /** Kayıtlar veri anından sonra değiştiğinde raporda ve Word belgesinde altı çizili yazılan not. */
-export function reportRecordsChangedNote(dataTime) {
+export function reportRecordsChangedNote(dataTime, changed = true) {
+  if (changed === null) return `Bu rapor ${dataTime} verileriyle yazılmıştır. Güncel kayıtlarla karşılaştırma tamamlanamadı.`;
   return `Bu rapor ${dataTime} verileriyle yazılmıştır. Kapsamdaki kayıtlar bu andan sonra değişmiştir.`;
 }
 
@@ -118,8 +119,8 @@ export const STUDIO_LABELS = Object.freeze({
   bolumler: Object.freeze({ riskler: 'Riskler, Engeller ve Bağımlılıklar', oncelikler: 'Önümüzdeki Dönem Öncelikleri' }),
   model: Object.freeze({ hizli: 'Hızlı', dengeli: 'Dengeli', guclu: 'Güçlü' }),
   modelAciklama: Object.freeze({
-    hizli: 'Bilgin’in standart modeli. En kısa sürede yazar.',
-    dengeli: 'Bilgin’in Derin düşünme modeli. Süre ile derinliği dengeler.',
+    hizli: 'Kısa sürede yazmaya öncelik verir.',
+    dengeli: 'Süre ile derinliği dengeler.',
     guclu: 'Rapor yazımına ayrılan en güçlü model. Yazım uzun sürebilir.'
   }),
   hedefKitle: REPORT_AUDIENCE_LABELS,
@@ -192,7 +193,7 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
   if (!editorial.ok) {
     throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Editoryal tercih geçersiz.', [`$.yazim.${editorial.reason}:invalid`]);
   }
-  const model = enumValue(yazimRaw.model, STUDIO_MODEL_CHOICES, STUDIO_DEFAULT_MODEL, '$.yazim.model');
+  const model = enumValue(yazimRaw.model === 'otomatik' ? 'guclu' : yazimRaw.model, STUDIO_MODEL_CHOICES, STUDIO_DEFAULT_MODEL, '$.yazim.model');
 
   const sunumRaw = input.sunum ?? {};
   if (!isPlainObject(sunumRaw)) throw new StudioConfigError('STUDIO_INVALID', 'Sunum tercihleri bir nesne olmalıdır.', ['$.sunum:object_required']);

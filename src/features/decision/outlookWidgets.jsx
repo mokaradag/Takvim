@@ -6,6 +6,10 @@ import { DECISION_VIEWS } from './decisionViews.jsx';
 const fromHome = (question) => ({
   ...DECISION_VIEWS[question],
   select: (home) => ({ ...DECISION_VIEWS[question].select({ ...home, outlook: sharedOutlook({ ...home, tasks: home.horizonTasks }) }) }),
+  finding: (model, home) => {
+    const partial = model.outlook.readiness.reasons.some((reason) => reason.id === 'partial');
+    return DECISION_VIEWS[question].finding(model, home) + (partial ? '. Kısmi erişim, yalnız görünen işler' : '');
+  },
   link: decisionLink(question)
 });
 

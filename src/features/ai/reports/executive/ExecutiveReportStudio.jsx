@@ -127,6 +127,11 @@ function consentNotice(result) {
 }
 
 /** Sunucunun durum yanıtını ve varsa aynı sürümün kompozisyonunu taslak görünümüne işler. */
+function snapshotState(draft, status) {
+  if (draft.kayitlarDegisti || status.kayitlarDegisti === undefined) return draft.kayitlarDegisti;
+  return status.kayitlarDegisti;
+}
+
 function mergeStatus(draft, status) {
   if (!draft || !status || status.surum < draft.surum
     || (status.surum === draft.surum && status.incelemeSurumu < draft.incelemeSurumu)) return draft;
@@ -156,7 +161,7 @@ function mergeStatus(draft, status) {
     incelemeSurumu: status.incelemeSurumu ?? draft.incelemeSurumu,
     durum: status.durum,
     onay: status.onay,
-    kayitlarDegisti: status.kayitlarDegisti,
+    kayitlarDegisti: snapshotState(draft, status),
     sunum: { ...draft.sunum, onayNotu, kaynakNotu, ...(orderNote === undefined ? {} : { yapiDuzeniNotu: orderNote }) },
     revizyonlar: status.revizyonlar ?? draft.revizyonlar,
     kompozisyon: status.kompozisyon ?? draft.kompozisyon,
@@ -1315,10 +1320,10 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         setRunOutcome({ kind: 'failed' });
         announce('Rapor oluşturulamadı.');
         const code = sourceFailure === 'degisti' && result.code !== 'SOURCE_MAPPING_UNKNOWN' ? 'SOURCE_SELECTION_CHANGED' : result.code;
-        if (code === 'STUDIO_ASSETS_UNAVAILABLE') setOptionsAttempt((attempt) => attempt + 1);
+        if (['STUDIO_ASSETS_UNAVAILABLE', 'STUDIO_MODEL_UNAVAILABLE'].includes(code)) setOptionsAttempt((attempt) => attempt + 1);
         const kept = result.retryable && !sourceFailure && !result.draftId && !invalidRef.current?.purge
           ? ` ${submittedSources ? 'Yapılandırmanız ve kaynaklarınız' : 'Yapılandırmanız'} duruyor. Yeniden denemek üretimi baştan başlatır.` : '';
-        setNotice({ ton: 'hata', baslik: studioErrorTitle(code, result.details?.neden), metin: result.message + kept, secenekleriYenile: code === 'STUDIO_ASSETS_UNAVAILABLE',
+        setNotice({ ton: 'hata', baslik: studioErrorTitle(code, result.details?.neden), metin: result.message + kept, secenekleriYenile: ['STUDIO_ASSETS_UNAVAILABLE', 'STUDIO_MODEL_UNAVAILABLE'].includes(code),
           yeniden: Boolean(result.retryable), draftId: result.draftId });
       }
       return;
@@ -1611,6 +1616,10 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     }
     const lifecycle = draftLifecycle.current;
     const result = await downloadStudioDocument(current.kimlik, current.surum, { signal, incelemeSurumu: current.incelemeSurumu });
+    if (result.ok && isCurrent(current) && draftLifecycle.current === lifecycle && draftRef.current.surum === current.surum) {
+      const live = draftRef.current;
+      installDraft({ ...live, kayitlarDegisti: snapshotState(live, result) });
+    }
     if (!result.ok && isCurrent(current)) {
       if (['STUDIO_NOT_APPROVED', 'STUDIO_VERSION_CONFLICT', 'STUDIO_EXPORT_RECHECK'].includes(result.code)) {
         onApprovalRecheck?.();
@@ -1674,10 +1683,11 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     }
   }, [flushSave, handleFailure, isCurrent, reloadDraft, announce, setSaveState]);
 
-  const updateRefinementQuota = useCallback((draftId, quota) => {
+  const updateRefinementQuota = useCallback((draftId, quota, status = {}) => {
     const current = draftRef.current;
-    if (!isCurrent(current) || current.kimlik !== draftId || quota >= current.model.kalanDuzeltme) return;
-    installDraft({ ...current, model: { ...current.model, kalanDuzeltme: quota, duzeltmeCagrisi: current.model.duzeltmeCagrisi + current.model.kalanDuzeltme - quota } });
+    if (!isCurrent(current) || current.kimlik !== draftId || (status.taslakSurumu && status.taslakSurumu !== current.surum)) return;
+    quota = Math.min(quota, current.model.kalanDuzeltme);
+    installDraft({ ...current, kayitlarDegisti: snapshotState(current, status), model: { ...current.model, kalanDuzeltme: quota, duzeltmeCagrisi: current.model.duzeltmeCagrisi + current.model.kalanDuzeltme - quota } });
   }, [installDraft, isCurrent]);
 
   const refreshRefinementQuota = useCallback(async (id) => {
@@ -1685,7 +1695,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     if (!isCurrent(current) || current.kimlik !== id) return;
     const result = await loadStudioDraft(id);
     if (!isCurrent(current)) return;
-    if (result.ok) updateRefinementQuota(id, result.taslak.model.kalanDuzeltme);
+    if (result.ok) updateRefinementQuota(id, result.taslak.model.kalanDuzeltme, result.taslak);
     else if (invalidFromFailure(result)) handleFailure(result);
   }, [handleFailure, isCurrent, updateRefinementQuota]);
 
@@ -2114,9 +2124,9 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         : { label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
       {invalid.message}
     </Banner>}
-    {draft?.kayitlarDegisti && stage !== 'yapilandir' && !invalid && !generation && !verifyingDraft && <Banner tone="uyari"
+    {(draft?.kayitlarDegisti || draft?.kayitlarDegisti === null) && stage !== 'yapilandir' && !invalid && !generation && !verifyingDraft && <Banner tone="uyari"
       title={<><u>{draft.rapor.veriAni}</u> verileriyle yazıldı</>} action={{ label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
-      Kapsamdaki kayıtlar bu andan sonra değişti. Taslağı kullanmaya devam edebilirsiniz; bu not Word belgesinde de yer alır.
+      {draft.kayitlarDegisti ? 'Kapsamdaki kayıtlar bu andan sonra değişti.' : 'Güncel kayıtlarla karşılaştırma tamamlanamadı.'} Taslağı kullanmaya devam edebilirsiniz; bu not Word belgesinde de yer alır.
     </Banner>}
     {conflict && !verifyingDraft && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
       {saveState.pending ? 'Çakışmayı önlemek için bu penceredeki son düzenleme kaydedilmedi.'

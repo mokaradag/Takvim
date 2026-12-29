@@ -132,6 +132,21 @@ export function resolveTaskCreationAccess(state = {}, requestedProjectId = null)
 
 export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
   const task = (state.tasks || []).find((item) => String(item.id) === String(taskId)) || null;
+  return mutationAccess(state, task, patch, (id) => (state.tasks || []).some((item) => String(item?.recurrenceParentId || '') === id));
+}
+
+/** Aynı veri kesitindeki çok sayıda okuma için görevler ve tekrar ilişkileri bir kez dizinlenir. */
+export function indexedTaskAccess(state) {
+  const byId = new Map();
+  const parents = new Set();
+  for (const task of state.tasks || []) {
+    if (!byId.has(String(task.id))) byId.set(String(task.id), task);
+    parents.add(String(task.recurrenceParentId || ''));
+  }
+  return (id) => mutationAccess(state, byId.get(String(id)), {}, (key) => parents.has(key));
+}
+
+function mutationAccess(state, task, patch, hasChildren) {
   if (!task) {
     return { ok: false, code: 'TASK_NOT_FOUND', field: 'taskId', message: 'Güncellenecek görev bulunamadı.' };
   }
@@ -153,9 +168,7 @@ export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
     && String(task.assigneeIds[0]) === currentUserId
     && (isTaskCreator || Boolean(task.isCurrentUserAssignee))
     && canCreateTasksInProject(state, task.projectId);
-  const hasRecurrenceChildren = (state.tasks || []).some((item) => (
-    String(item?.recurrenceParentId || '') === String(task.id)
-  ));
+  const hasRecurrenceChildren = hasChildren(String(task.id));
   const canEditSelfRecurrence = selfRecurrence && !hasRecurrenceChildren;
   const limitedCreator = isTaskCreator && !hasFullSourceProject;
   // Görevde görünen bir Sicil yöneticinin personel atama kapsamı dışında kalabilir.

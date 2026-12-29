@@ -331,6 +331,7 @@ function taskFacts(db, params) {
     if (params.recurringOnly && !task.RecurrenceRule && !task.RecurrenceParentTaskId) return false;
     if (text && charindex(text, `${task.Title} ${task.Keyword || ''}`) === 0) return false;
     if (params.openOnly && canonicalStatus(task.Status) === 'done') return false;
+    if (params.completedSince && canonicalStatus(task.Status) === 'done' && day(task.ActualFinish) && day(task.ActualFinish) < day(params.completedSince)) return false;
     const target = day(task.TargetFinish);
     if (params.targetFrom && !(target && target >= day(params.targetFrom))) return false;
     if (params.targetTo && !(target && target <= day(params.targetTo))) return false;

@@ -27,11 +27,12 @@ function readiness({ weeks, finished, quality, partial, backtest }) {
     weeks < MIN_WEEKS && { id: 'weeks', value: Math.max(0, weeks), needed: MIN_WEEKS },
     finished < MIN_FINISHED && { id: 'finished', value: finished, needed: MIN_FINISHED }
   ].filter(Boolean);
+  if (missing.length && partial > 0) missing.push({ id: 'partial', value: partial });
   if (missing.length) return { state: 'insufficient', reasons: missing };
   const undated = quality.undatedFinish + quality.undatedArrival;
   const reasons = [
     weeks < FULL_WEEKS && { id: 'short', value: weeks, needed: FULL_WEEKS },
-    backtest?.origins > 0 && backtest.skill <= 0 && { id: 'skill' },
+    backtest?.origins > 0 && (backtest.skill == null || backtest.skill <= 0) && { id: 'skill' },
     backtest?.origins > 0 && backtest.coverage < MIN_COVERAGE && { id: 'coverage', value: backtest.coverage },
     undated > quality.total * MAX_UNDATED && { id: 'undated', value: undated },
     partial > 0 && { id: 'partial', value: partial }
@@ -40,7 +41,7 @@ function readiness({ weeks, finished, quality, partial, backtest }) {
 }
 
 /** Gerekçelerin tek metni; sayfa da Bilgin de aynı cümleyi yazar. */
-const REASONS = Object.freeze({
+const REASONS = new Map(Object.entries({
   weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Günü bilinen geçmiş iş kaydı yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
@@ -48,8 +49,8 @@ const REASONS = Object.freeze({
   coverage: ({ value }) => `Geçmişte %80 aralığın gerçekleşeni tutma payı %${Math.round(value * 100)} oldu; aralık dar kalabilir.`,
   undated: ({ value }) => `${value} işin geliş ya da bitiş günü yazılı değil.`,
   partial: ({ value }) => `${value} projeye kısmi erişiminiz var; yalnız görebildiğiniz işler sayılır.`
-});
-export const reasonText = (reason) => REASONS[reason.id](reason);
+}));
+export const reasonText = (reason) => REASONS.get(reason.id)?.(reason) ?? '';
 
 /**
  * Bir iş kümesinin haftalık akışı ve öngörünün ölçüleri. Kapsamın bütünü de her
@@ -59,7 +60,7 @@ export function flowBase(items, horizon) {
   const flow = weeklyFlow(items);
   const open = openItems(items);
   const weeks = flow.weeks.length - flow.firstWeek;
-  const finished = flow.weeks.reduce((sum, week) => sum + week.done, 0);
+  const finished = flow.weeks.slice(flow.firstWeek).reduce((sum, week) => sum + week.done, 0);
   return {
     items, open, flow, weeks, finished,
     fit: weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,
@@ -88,20 +89,28 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
   const reach = Math.max(horizon * 7, RISK_DAYS);
   const risks = items.filter((item) => item.finish == null && item.due != null && item.due >= 0 && item.due <= reach)
     .map((item) => ({ item, risk: lateRisk(history, item, workday) }))
-    .sort((left, right) => (right.risk?.probability ?? -1) - (left.risk?.probability ?? -1) || left.item.due - right.item.due);
+    .sort((left, right) => (right.risk?.probability ?? -1) - (left.risk?.probability ?? -1) || left.item.due - right.item.due || String(left.item.task.id).localeCompare(String(right.item.task.id)));
   const soon = risks.filter(({ item }) => item.due < RISK_DAYS);
   const measured = soon.filter(({ risk }) => risk);
 
-  const [incoming, done] = ['incoming', 'done'].map((measure) => controlChart(recent.map((week) => week[measure])));
+  const incoming = controlChart(recent.map((week) => week.incoming + week.planned));
+  const done = controlChart(recent.map((week) => week.done));
+  const start = (flow.weeks[flow.firstWeek]?.end ?? 6) - 6;
+  const observed = items.filter(({ finish, arrival }) => (finish == null || finish >= start) && !(arrival > 0));
+  const sample = {
+    total: observed.length + quality.undatedFinish,
+    undatedFinish: quality.undatedFinish,
+    undatedArrival: observed.filter(({ arrival }) => arrival == null).length
+  };
 
   return {
     ...base, version: MODEL_VERSION, horizon, quality, workday, backtest, history,
-    readiness: readiness({ weeks: base.weeks, finished: base.finished, quality, partial, backtest }),
+    readiness: readiness({ weeks: base.weeks, finished: base.finished, quality: sample, partial, backtest }),
     forecast: fit ? forecastFlow(fit, options) : null,
     control: incoming || done ? { incoming, done } : null,
     recent,
     late: open.filter((item) => item.due != null && item.due < 0),
-    risks, soon: { total: soon.length, unknown: soon.length - measured.length, ...countDistribution(measured.map(({ risk }) => risk.probability)) },
+    risks, soon: { total: soon.length, unknown: soon.length - measured.length, measured: measured.length, ...(measured.length ? countDistribution(measured.map(({ risk }) => risk.probability)) : { low: null, high: null, expected: null }) },
     deadlines: validateDeadlines(items, workday),
     aging: workAging(items, open, workday)
   };

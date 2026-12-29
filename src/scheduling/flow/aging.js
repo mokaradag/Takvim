@@ -1,4 +1,4 @@
-import { HISTORY_START, workdaysBetween } from './history.js';
+import { COUNTED_FROM, HISTORY_START, workdaysBetween } from './history.js';
 import { hazardTable, survivalCurve, survivalDay } from './survival.js';
 
 /**
@@ -17,7 +17,7 @@ export const UNUSUAL_SHARE = 0.1;
 export const MIN_AT_RISK = 10;
 
 function durationCurve(items, workday) {
-  const spells = items.filter((item) => item.arrival != null && item.arrival <= 0 && (item.finish == null || item.finish >= HISTORY_START)).map(({ arrival, finish }) => ({
+  const spells = items.filter((item) => item.arrival != null && item.arrival > COUNTED_FROM && item.arrival <= 0 && (item.finish == null || item.finish >= HISTORY_START)).map(({ arrival, finish }) => ({
     enter: arrival < HISTORY_START ? workdaysBetween(workday, arrival, HISTORY_START) : 1,
     // Hafta sonu gelip aynı gün biten iş de bir gün sürmüş sayılır.
     exit: Math.max(1, workdaysBetween(workday, arrival, finish ?? 0)), event: finish != null
@@ -32,9 +32,13 @@ export function workAging(items, open, workday) {
     const curve = curves.get(item.planned);
     const age = Math.max(1, workdaysBetween(workday, item.arrival, 0));
     // `age` gününe açık ulaşan işlerin payı, bir önceki günün sonundaki paydır.
-    const point = age > 1 ? curve.points[age - 2] : { survival: 1, atRisk: curve.points[0]?.atRisk ?? 0 };
-    const share = point && point.atRisk >= MIN_AT_RISK ? point.survival : null;
-    return { item, age, share, unusual: share != null && share < UNUSUAL_SHARE, half: curve.half, most: curve.most };
+    const lowerBound = item.arrival <= COUNTED_FROM;
+    const enough = !lowerBound && curve.points[age - 1]?.atRisk >= MIN_AT_RISK;
+    const share = enough ? (age === 1 ? 1 : curve.points[age - 2].survival) : null;
+    return {
+      item, age, lowerBound, share, unusual: share != null && share <= UNUSUAL_SHARE + Number.EPSILON,
+      half: enough ? curve.half : null, most: enough ? curve.most : null
+    };
   });
   return { curves, rows: rows.sort((left, right) => (left.share ?? 1) - (right.share ?? 1) || right.age - left.age) };
 }

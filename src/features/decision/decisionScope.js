@@ -1,4 +1,4 @@
-import { directorateKey, departmentKey, orgKeyLabel, unitKey } from '../../domain/organization/organizationHierarchy.js';
+import { directorateKey, departmentKey, orgKeyLabel, orgKeyParentLabel, unitKey } from '../../domain/organization/organizationHierarchy.js';
 
 /**
  * Kapsam ve kırılım: hangi işler sorulur, hangi kollar karşılaştırılır?
@@ -41,7 +41,13 @@ export function breakdownsOf(items, people, projects) {
         groups.get(key).items.push(item);
       }
     }
-    if (groups.size > 1) result[level] = [...groups.values()];
+    if (groups.size <= 1) continue;
+    const counts = new Map();
+    for (const { name } of groups.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    result[level] = [...groups.values()].map((group) => {
+      const parent = keyOf && counts.get(group.name) > 1 && orgKeyParentLabel(group.id, level);
+      return parent ? { ...group, name: `${group.name} · ${parent}` } : group;
+    });
   }
   return result;
 }

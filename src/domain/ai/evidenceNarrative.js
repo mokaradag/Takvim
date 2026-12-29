@@ -47,7 +47,7 @@ const NOUNS = Object.freeze({
   rota_portfolio_summary: ['proje', 'projects'], rota_person_search: ['kişi', 'people'], rota_workload_summary: ['kişi', 'people'],
   rota_activity_search: ['hareket', 'events'], rota_schedule_requests: ['talep', 'requests'], rota_assignment_requests: ['kayıt', 'records'],
   rota_outlook_status: ['abonelik', 'subscriptions'], rota_wbs_inspect: ['düğüm', 'nodes'],
-  rota_work_forecast: ['gecikme olasılığı hesaplanan teslim', 'deliveries with a probability of being late']
+  rota_work_forecast: ['görev', 'tasks']
 });
 const TASK_ROWS = new Set(['tasks', 'mostSlipped', 'mostConnected', 'predecessors', 'successors', 'candidates']);
 /** Satırın göreve göre rolü (bağımlılığın yönü): tek satırda önek, listede başlık. */
@@ -100,7 +100,11 @@ const strong = (text) => `**${text}**`;
 const strongFact = (fact, locale, mark = null, role = 'value') => strong(`${mark ? mark(fact, role) || '' : ''}${narrativeValue(fact, locale)}`);
 const citation = (ids) => [...new Set(ids)].map((id) => `【${id}】`).join('');
 const capitalize = (text) => (text ? `${text[0].toLocaleUpperCase('tr-TR')}${text.slice(1)}` : text);
-const cased = (text, locale, change) => (text ? `${text[0][change](locale === 'en' ? 'en-US' : 'tr-TR')}${text.slice(1)}` : text);
+function cased(text, locale, upper = true) {
+  if (!text) return text;
+  const lang = locale === 'en' ? 'en-US' : 'tr-TR';
+  return (upper ? text[0].toLocaleUpperCase(lang) : text[0].toLocaleLowerCase(lang)) + text.slice(1);
+}
 const isCount = (fact) => typeof fact.value === 'number';
 const englishTasks = (fact) => (fact.value === 1 ? 'task' : 'tasks');
 
@@ -256,18 +260,19 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
  * Akış öngörüsü: bugünkü sayı, dönem sonundaki olası aralık ve haftalık akış tek anlatıdır; öngörü hiçbir zaman kesin sayı gibi
  * yazılmaz. Geçmiş yetersizse (`null`) yalnızca bugünkü sayı ve öngörünün neden verilmediği söylenir.
  */
-function forecastSentences(take, { scope, locale, qualifiers, managed = false, mark = null }) {
+function forecastSentences(take, { scope, locale, qualifiers, filters, info, project, mark = null }) {
   const en = locale === 'en';
   const of = (rel) => take((name) => name === rel)[0]?.fact;
   const shown = (fact) => strongFact(fact, locale, mark);
   const known = (...facts) => facts.every((fact) => fact && isCount(fact));
   const between = (low, high) => (en ? `between ${shown(low)} and ${shown(high)}` : `${shown(low)} ile ${shown(high)} arasında`);
-  const has = /^(the |your (team|unit|department|directorate)$)/.test(scope) ? 'has' : 'have';
+  const managed = filters?.assignee === 'team';
+  const has = managed || project || resolvedPerson(filters) ? 'has' : 'have';
   const sentences = [];
-  const say = (head, clause) => { if (head || clause) sentences.push(`${cased([head, clause].filter(Boolean).join('; '), locale, 'toLocaleUpperCase')}.`); };
+  const say = (head, clause) => { if (head || clause) sentences.push(`${cased([head, clause].filter(Boolean).join('; '), locale)}.`); };
 
   const [now, weeks, middle, low, high, readiness] = ['openNow', 'horizonWeeks', 'forecastOpen', 'forecastOpenLow', 'forecastOpenHigh', 'readiness'].map(of);
-  const grade = readiness && strong(cased(narrativeValue(readiness, locale), locale, 'toLocaleLowerCase'));
+  const grade = readiness && strong(cased(narrativeValue(readiness, locale), locale, false));
   const forecast = known(low, high);
   const today = !known(now) ? '' : en ? `${scope} ${has} ${now.value ? shown(now) : 'no'} open ${englishTasks(now)} today${qualifiers}`
     : `bugün ${scope} ${now.value ? `${shown(now)} açık iş var` : 'açık iş yok'}${qualifiers}`;
@@ -275,13 +280,16 @@ function forecastSentences(take, { scope, locale, qualifiers, managed = false, m
     const when = known(weeks) ? (en ? `in ${shown(weeks)} ${weeks.value === 1 ? 'week' : 'weeks'}` : `${shown(weeks)} hafta sonra`) : (en ? 'at the end of the period' : 'dönem sonunda');
     say(today, en ? `if past flow continues, there will probably be ${between(low, high)} open tasks ${when}${known(middle) ? `, with a middle estimate of ${shown(middle)}` : ''}`
       : `geçmişteki akış sürerse ${when} açık iş sayısı büyük olasılıkla ${between(low, high)} olur${known(middle) ? `, orta tahmin ${shown(middle)}` : ''}`);
+  } else if ([middle, low, high].some((fact) => known(fact))) {
+    const single = [middle, low, high].filter((fact) => known(fact)).map((fact) => `${labelOf(fact, locale)}: ${shown(fact)}`);
+    say(today, single.join(', '));
   } else {
     const asked = Boolean(low || high || middle);
     say(today, !asked ? '' : grade ? (en ? `the history for a forecast is ${grade}` : `öngörü için geçmiş ${grade}`) : (en ? 'there is not enough history for a forecast' : 'öngörü için yeterli geçmiş yok'));
   }
 
   // Karar Destek'teki "Ekibim" yöneticinin kendi işlerini de sayar; iki sayının farkı burada söylenir.
-  if (managed && today) sentences.push(en ? 'Tasks assigned only to you are not counted.' : 'Yalnızca size ait işler bu sayılara girmez.');
+  if (managed) sentences.push(en ? 'Tasks assigned only to you are not counted.' : 'Yalnızca size ait işler bu sayılara girmez.');
 
   const [incoming, done] = ['incomingPerWeek', 'completedPerWeek'].map(of);
   if (known(incoming, done)) {
@@ -297,9 +305,16 @@ function forecastSentences(take, { scope, locale, qualifiers, managed = false, m
     const partly = known(measured) && measured.value !== due.value;
     const range = known(lateLow, lateHigh) && (lateLow.value === lateHigh.value ? shown(lateHigh) : between(lateLow, lateHigh));
     say(soon, !range ? (en ? 'there is no comparable past work to estimate delays' : 'gecikme olasılığı için karşılaştırılacak geçmiş iş yok')
-      : lateHigh.value === 0 ? (en ? 'a delay is unlikely' : 'gecikme beklenmiyor')
+      : lateHigh.value === 0 ? (en ? `a delay is unlikely${partly ? ` among the ${shown(measured)} measured deliveries` : ''}` : `${partly ? `ölçülebilen ${shown(measured)} işte ` : ''}gecikme beklenmiyor`)
         : en ? `${range} of ${partly ? `the ${shown(measured)} with comparable past work` : 'these'} will probably be late`
           : `${partly ? `karşılaştırılabilir geçmişi olan ${shown(measured)} işten` : 'bunlardan'} geciken sayısı büyük olasılıkla ${range} olur`);
+  }
+  if (!today && sentences.length) sentences.unshift(`${en ? 'Scope' : 'Kapsam'}: ${scope}${qualifiers}.`);
+  if (info?.partial) sentences.push(en ? 'Access is partial. Only visible tasks are counted.' : 'Erişim kısmi. Yalnız görünen işler sayıldı.');
+  if (info?.missingDeadlines && due) sentences.push(en ? 'Open tasks without deadlines are excluded from delivery risk.' : 'Termini olmayan açık işler teslim riski hesabına katılmadı.');
+  if (info?.end && filters?.dateTo && info.end !== filters.dateTo && forecast) {
+    const end = formatDay(info.end, locale);
+    sentences.push(en ? `The forecast runs to the end of the week on ${end}.` : `Öngörü, haftanın son günü olan ${end} tarihine uzanır.`);
   }
   return sentences;
 }
@@ -485,10 +500,10 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
   if (record.tool === 'rota_work_forecast' && !record.row) {
     // Kapsam cümlenin öznesidir; öngörünün bitişi hafta sayısıyla söylenir. Yalnızca özneye dönüşmeyen ölçüt yazılır.
     const filters = record.entries[0]?.fact.semantic?.filters;
-    const scoped = ['me', 'team'].includes(filters?.assignee) || resolvedPerson(filters) ? ['assignee', 'teamLevel', 'person', 'personSicil'] : [];
+    const scoped = !projectSubject(record) && (['me', 'team'].includes(filters?.assignee) || resolvedPerson(filters)) ? ['assignee', 'teamLevel', 'person', 'personSicil'] : [];
     const omit = [...scoped, 'dateTo', ...(projectSubject(record) ? ['project'] : [])];
     qualified = true;
-    sentences.push(...forecastSentences(take, { scope: scopePhrase(record, locale, { mark }), locale, qualifiers: qualifierText(record.entries, locale, { omit }), managed: filters?.assignee === 'team', mark }));
+    sentences.push(...forecastSentences(take, { scope: scopePhrase(record, locale, { mark }), locale, qualifiers: qualifierText(record.entries, locale, { omit }), filters, info: record.entries[0]?.fact.semantic?.forecast, project: projectSubject(record), mark }));
   }
 
   const totals = take((rel, fact) => {

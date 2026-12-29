@@ -80,7 +80,7 @@ function capped(rows = [], limit) {
 
 export async function readTaskFacts(executor, scope, {
   projectId = null, projectIds = [], taskIds = [], wbsId = null, seriesId = null, recurringOnly = false, text = '',
-  openOnly = false, targetFrom = null, targetTo = null, createdByMe = false, hasDescription = false, includeUndated = false,
+  openOnly = false, completedSince = null, targetFrom = null, targetTo = null, createdByMe = false, hasDescription = false, includeUndated = false,
   statuses = [], priorities = [], milestone = null, deadline = null,
   dateField = null, dateFrom = null, dateTo = null, today = null, cutOffUtc = null,
   assigneeMode = 'any', personSicil = null, teamLevel = null, assigneeSicils = [], includeHasDescription = true,
@@ -94,6 +94,7 @@ export async function readTaskFacts(executor, scope, {
   request.input('recurringOnly', sql.Bit, recurringOnly ? 1 : 0);
   request.input('text', sql.NVarChar(120), text || '');
   request.input('openOnly', sql.Bit, openOnly ? 1 : 0);
+  request.input('completedSince', sql.Date, completedSince);
   request.input('targetFrom', sql.Date, targetFrom);
   request.input('targetTo', sql.Date, targetTo);
   request.input('statusCsv', sql.VarChar(80), statuses.join(','));

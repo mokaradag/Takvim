@@ -10,7 +10,8 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTodayKey } from '../../hooks/useTodayKey';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { parseDate } from '../../scheduling/dates';
-import { useAllProjects, useCalendars, useCurrentUser, usePeople, useTaskActions, useTasks } from '../../state/hooks';
+import { useTaskOrganizationSetter } from '../tasks/TaskOrganizationFilterContext.jsx';
+import { useAssignmentScopeSicils, useAllProjects, useCalendars, useCurrentUser, usePeople, useTaskActions, useTasks } from '../../state/hooks';
 import { TaskListHost } from '../dashboard/TaskListHost.jsx';
 import { LoadMap } from './LoadMap.jsx';
 import { PeopleTable } from './PeopleTable.jsx';
@@ -39,6 +40,8 @@ const distinct = (rows, field) => [...new Set(rows.flatMap((row) => row[field]))
 export function TeamView({ view: viewPreference = 'harita', onViewChange, onBalance = null }) {
   const tasks = useTasks();
   const people = usePeople();
+  const setShared = useTaskOrganizationSetter();
+  const managed = new Set(Array.from(useAssignmentScopeSicils(), String));
   const projects = useAllProjects();
   const calendars = useCalendars();
   const currentUser = useCurrentUser();
@@ -147,7 +150,8 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange, onBala
           onSelectLevel={selectOrgLevel}
           view={view}
           onView={(next) => { setOpenPersonId(null); onViewChange(next); }}
-          onBalance={onBalance}
+          onBalance={onBalance && people.filter((person) => managed.has(String(person.id)) && matchesOrgFilter(person, orgFilter)).length >= 2
+            ? () => { setShared?.(orgFilter); onBalance(); } : null}
         />
 
         <TeamFacts

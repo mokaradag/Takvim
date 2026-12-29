@@ -35,7 +35,7 @@ export function useBoardData() {
     return ids;
   }, [unloadedTasks, schedule, selectedProject]);
   return useMemo(() => ({
-    workspaceTasks, people, projects, calendars, schedule, baselines, snapshots, today, currentUserId, openTask,
+    workspaceTasks, selectedProject, people, projects, calendars, schedule, baselines, snapshots, today, currentUserId, openTask,
     calendar: resolveProjectCalendar(selectedProject, calendars, homeCalendar(calendars)),
     missingProjects, historyMissing: missingProjects.size > 0
   }), [workspaceTasks, people, projects, calendars, schedule, baselines, snapshots, today, currentUserId, openTask, selectedProject, missingProjects]);

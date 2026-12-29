@@ -368,12 +368,12 @@ test('yeniden doğrulama: kanıt yeniden toplanamayacak kadar büyüse de görü
   await withStudioStack({}, async ({ deps }) => {
     const { view } = await generate(deps);
     const limited = { ...deps, async buildEvidence() { throw new ToolError(TOOL_ERROR_CODES.RESULT_TOO_LARGE); } };
-    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: limited })).kayitlarDegisti, true);
-    // Değiştiği bir kez görülen kanıt yeniden toplanmaz; yalnızca görünürlüğü denetlenir.
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: limited })).kayitlarDegisti, null);
+    // Karşılaştırma tamamlanmadıysa sonraki okumada yeniden denenir.
     let collected = 0;
     const counting = { ...deps, buildEvidence(options) { collected += 1; return buildExecutiveReportEvidence(options); } };
-    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: counting })).kayitlarDegisti, true);
-    assert.equal(collected, 0);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: counting })).kayitlarDegisti, false);
+    assert.equal(collected, 1);
   });
 });
 
@@ -1319,7 +1319,7 @@ test('kadro kırpılırsa yönetici adı korunur; yönetici kendi direktörlük 
     }
     const executiveOptions = await svc.loadStudioOptions({ deps });
     assert.deepEqual(executiveOptions.kapsam.kisi.find(({ deger }) => deger === String(YONETICI)),
-      { deger: String(YONETICI), etiket: executive.DisplayName, ust: 'Kendim' });
+      { deger: String(YONETICI), etiket: executive.DisplayName, ust: 'Kendim', kendisi: true });
   });
 });
 
@@ -1369,5 +1369,15 @@ test('inceleme sürümü gönderilmese de Word isteği başladığı andaki onay
     }
     await rejected;
     assert.ok((await svc.exportStudioDraft({ deps, draftId, body: { surum: first.surum } })).buffer.length > 0);
+  });
+});
+
+test('kanıt özeti değişmese de görünürlük kaybı taslağı geçersiz kılar', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const revoked = { ...deps, evidenceVisible: async () => false };
+    await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps: revoked }),
+      (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki');
+    assert.equal(studioStoreStatus().drafts, 0);
   });
 });

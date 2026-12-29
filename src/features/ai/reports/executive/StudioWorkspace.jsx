@@ -725,7 +725,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
       setRefine((state) => state && ({ ...state, status: 'error', error: { title: studioErrorTitle(result.code), text: result.message } }));
       return;
     }
-    onRefinementQuota(saved.kimlik, result.oneri.model.kalanDuzeltme);
+    onRefinementQuota(saved.kimlik, result.oneri.model.kalanDuzeltme, result.oneri);
     setRefine((state) => state && ({ ...state, status: 'ready', proposal: result.oneri, key: result.oneri.bolumAnahtari }));
     announce('Düzeltme önerisi hazır. Karşılaştırıp kabul edebilir ya da reddedebilirsiniz.');
   };
@@ -1111,7 +1111,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
-        {draft.kayitlarDegisti && <p className="ers-source-note"><u>{reportRecordsChangedNote(draft.rapor.veriAni)}</u></p>}
+        {(draft.kayitlarDegisti || draft.kayitlarDegisti === null) && <p className="ers-source-note"><u>{reportRecordsChangedNote(draft.rapor.veriAni, draft.kayitlarDegisti)}</u></p>}
         <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler), Boolean(draft.duzen && arranged.size)))} />
         <AppendixTable appendix={draft.sunum.ekler} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>

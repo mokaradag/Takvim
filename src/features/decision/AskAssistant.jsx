@@ -8,5 +8,5 @@ import { questionForAssistant } from './decisionText.js';
  */
 export function AskAssistant({ data, question, className = 'btn ghost' }) {
   const draft = data.onAsk && questionForAssistant(question, data);
-  return draft ? <button type="button" className={className} onClick={() => data.onAsk(draft)}><AssistantMark size={15} />Bilgin ile değerlendir</button> : null;
+  return draft ? <button type="button" className={className} title={data.focus === 'team' ? 'Bilgin, yalnızca size atanmış işleri ekip hesabına katmaz.' : undefined} onClick={() => data.onAsk(draft)}><AssistantMark size={15} />Bilgin ile değerlendir</button> : null;
 }

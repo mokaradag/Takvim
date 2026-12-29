@@ -27,7 +27,7 @@ function Foot({ inert, legend, hidden, name, onMore, link = null }) {
     <footer className="widget-foot" inert={inert}>
       {legend && <Legend items={legend} />}
       {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
-      {link && !hidden && home.navigate && <button type="button" className="widget-more" onClick={() => home.navigate(link.view, link.intent(home))}>{link.label}<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
+      {link && home.navigate && <button type="button" className="widget-more" onClick={() => home.navigate(link.view, link.intent(home))}>{link.label}<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
     </footer>
   );
 }

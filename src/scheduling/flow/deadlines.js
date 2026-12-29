@@ -1,4 +1,4 @@
-import { HISTORY_START, workdaysBetween } from './history.js';
+import { COUNTED_FROM, HISTORY_START, workdaysBetween } from './history.js';
 
 /**
  * Termin güvenilirliği: açık bir işin terminini kaçırma olasılığı.
@@ -19,7 +19,7 @@ const PRIOR_WEIGHT = 4;
 const LEAD_RATIO = 2;
 const Z80 = 1.2816;
 
-const measurable = (item) => item.due != null && item.arrival != null && item.arrival <= item.due;
+const measurable = (item) => item.due != null && item.arrival != null && item.arrival > COUNTED_FROM && item.arrival <= item.due;
 const missed = (item) => item.finish == null || item.finish > item.due;
 
 /**
@@ -32,12 +32,14 @@ const missed = (item) => item.finish == null || item.finish > item.due;
 export function deadlineHistory(items, workday, asOf = -1) {
   const rows = [];
   for (const item of items) {
+    if (asOf < -1 && item.created == null) continue;
     if (!measurable(item) || item.due > asOf || item.due < HISTORY_START || (item.created != null && item.created > asOf)) continue;
     // Pencereden önce bitmiş iş her yüklemede bulunmaz; kayıt ne kadar eskiye gidiyorsa sonuç ona göre değişmemelidir.
     if (item.finish != null && item.finish < HISTORY_START) continue;
     rows.push({
       item, lead: Math.max(1, workdaysBetween(workday, item.arrival, item.due)), late: missed(item),
-      spare: item.finish == null || item.finish > asOf ? -Infinity : workdaysBetween(workday, item.finish, item.due)
+      spare: item.finish == null || item.finish > asOf ? -Infinity
+        : workdaysBetween(workday, item.finish, item.due) + Number(workday(item.finish) === workday(item.finish - 1) && item.finish < item.due)
     });
   }
   return { rows, tables: new Map() };
@@ -90,6 +92,7 @@ export function lateRisk(history, item, workday, from = 0) {
   const [shortest, longest] = leadRange(lead);
   const between = (counts) => counts[Math.min(last, longest)] - counts[Math.min(last, shortest - 1)];
   const [size, late] = [between(table.all), between(table.late)];
+  if (!size) return null;
   const general = (table.late[last] + 1) / (total + 2);
   const weight = size + PRIOR_WEIGHT;
   const probability = (late + PRIOR_WEIGHT * general) / weight;
@@ -115,14 +118,18 @@ export function wilson(share, size) {
  * Beklenen sayı tek başına yanıltır; %80 aralık aynı dağılımdan okunur.
  */
 export function countDistribution(probabilities) {
-  let shares = [1];
+  const shares = new Float64Array(probabilities.length + 1);
+  shares[0] = 1;
+  let first = 0;
+  let last = 0;
+  // Her adımda iki uçta en çok makine duyarlılığının n'de biri kadar kütleyi dışarıda bırak.
+  const tail = Number.EPSILON / Math.max(1, probabilities.length);
   for (const probability of probabilities) {
-    const next = new Array(shares.length + 1).fill(0);
-    shares.forEach((share, index) => {
-      next[index] += share * (1 - probability);
-      next[index + 1] += share * probability;
-    });
-    shares = next;
+    last += 1;
+    for (let k = last; k > first; k -= 1) shares[k] = shares[k] * (1 - probability) + shares[k - 1] * probability;
+    shares[first] *= 1 - probability;
+    if (shares[first] < tail) shares[first++] = 0;
+    if (shares[last] < tail) shares[last--] = 0;
   }
   const at = (level) => {
     let total = 0;
@@ -151,8 +158,10 @@ export function validateDeadlines(items, workday) {
     const history = deadlineHistory(items, workday, asOf);
     if (history.rows.length < MIN_HISTORY) continue;
     const base = history.rows.reduce((sum, row) => sum + (row.late ? 1 : 0), 0) / history.rows.length;
-    for (const item of items) {
-      if (!measurable(item) || item.arrival > asOf || (item.created != null && item.created > asOf)) continue;
+    for (const record of items) {
+      if (record.created == null || record.created > asOf) continue;
+      const item = record.planned ? { ...record, arrival: record.scheduled ?? record.arrival } : record;
+      if (!measurable(item) || (!item.planned && item.arrival > asOf)) continue;
       if (item.due <= asOf || item.due > asOf + LOOKAHEAD || item.due >= 0 || (item.finish != null && item.finish <= asOf)) continue;
       const risk = lateRisk(history, item, workday, asOf + 1);
       if (!risk) continue;

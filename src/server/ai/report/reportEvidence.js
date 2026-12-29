@@ -2182,10 +2182,12 @@ export async function isReportEvidenceVisible({
       const epoch = turn.authorizationEpoch();
       if (peopleFingerprint(auth, scope) !== disclosure.people
         || disclosure.projects.some(({ projectId, rank }) => projectRank(scope, projectId) < rank)) return false;
-      if (disclosure.selectedProjectIds.length) {
-        const rows = await turn.sql(deadline.signal, (executor) => readReportProjectsBySelectors(executor, scope, disclosure.selectedProjectIds));
+      const projects = [...new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)])];
+      for (let start = 0; start < projects.length; start += VISIBILITY_CHUNK) {
+        const ids = projects.slice(start, start + VISIBILITY_CHUNK);
+        const rows = await turn.sql(deadline.signal, (executor) => readReportProjectsBySelectors(executor, scope, ids));
         const active = new Set(rows.map((row) => canonicalActualId(row.ProjectId)));
-        if (disclosure.selectedProjectIds.some((projectId) => !active.has(projectId))) return false;
+        if (ids.some((projectId) => !active.has(projectId))) return false;
       }
       for (let offset = 0; offset < disclosure.taskIds.length; offset += VISIBILITY_CHUNK) {
         const chunk = disclosure.taskIds.slice(offset, offset + VISIBILITY_CHUNK);

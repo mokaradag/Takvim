@@ -118,7 +118,7 @@ test('yanıt aralığı söz gibi değil olasılık olarak söyler ve kesilen li
   const answer = await answerTo(t, lead, { scope: 'team', focus: ['forecast'] }, 'tr');
   assert.ok(answer.includes(`Bugün ekibinizde **${data.openNow}** açık iş var; geçmişteki akış sürerse **8** hafta sonra açık iş sayısı büyük olasılıkla **${data.forecastOpenLow}** ile **${data.forecastOpenHigh}** arasında olur, orta tahmin **${data.forecastOpen}**. Yalnızca size ait işler bu sayılara girmez.`), answer);
   assert.ok(answer.includes(`Toplam ${data.measuredDeliveries} görevden, gecikme olasılığı en yüksek olandan başlayarak ilk 5 tanesi aşağıda.`), answer);
-  assert.ok(data.atRisk.every((row) => answer.includes(`%${row.lateProbabilityPercent}`)));
+  assert.ok(data.atRisk.every((row) => answer.includes(`%${row.lateProbabilityPercent.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`)));
   assert.match(answer, /yalnızca bugünkü gidişi anlatır\. .*Senaryolar bölümünde/, 'koşullu bir sorunun yanıtı sanılmaz');
 });
 
@@ -126,11 +126,40 @@ test('İngilizce yanıtın öngörü cümlelerinde Türkçe metin kalmaz', async
   const answer = await answerTo(t, lead, { scope: 'team', focus: ['forecast'], dateFrom: TODAY, dateTo: '2027-02-28' }, 'en');
   assert.match(answer, /Your team has \*\*\d+\*\* open tasks today; if past flow continues, there will probably be between \*\*\d+\*\* and \*\*\d+\*\* open tasks in \*\*12\*\* weeks/);
   assert.match(answer, /Confidence in this forecast is \*\*limited; /);
-  assert.doesNotMatch(answer.split('\n').filter((line) => !line.startsWith('|')).join('\n').replaceAll('Karar Destek', ''), /[çğıöşüİ]/);
+  assert.doesNotMatch(answer.split('\n').filter((line) => !line.startsWith('|')).join('\n').split('Karar Destek').join(''), /[çğıöşüİ]/);
 });
 
 test('geçmiş yetersizken yanıt nedenini söyler, sayı uydurmaz', async (t) => {
   const answer = await answerTo(t, newcomer, { scope: 'self', focus: ['forecast'] }, 'tr');
   assert.ok(answer.includes('Bugün sorumlusu olduğunuz açık iş yok; öngörü için geçmiş **yetersiz; kayıtlar 12 haftadan kısa**.'), answer);
   assert.doesNotMatch(answer, /orta tahmin|büyük olasılıkla/);
+});
+
+test('proje ile kişi birlikte seçilince kesişim ve istenen kısmi hafta korunur', async (t) => {
+  const work = workOf(new Set([String(member)]));
+  const projectId = work[0].projectId;
+  const selected = work.filter((task) => task.projectId === projectId);
+  const { data } = await forecastFor(t, lead, { projectId, personSicil: member, dateTo: '2026-11-20' });
+  assert.equal(data.horizonEnd, '2026-11-25');
+  assert.equal(data.filters.dateTo, '2026-11-20');
+  assertSameAsPage(data, pageOutlook(selected, { horizon: 1, partial: partialFor(lead, selected) }));
+});
+
+test('yalnız eksiksiz risk sıralamasının görevleri gösterim sırasıyla takip kümesine alınır', async (t) => {
+  const { data } = await forecastFor(t, lead, { assignee: 'team' });
+  const ids = data.atRisk.slice(0, 2).map((row) => row.taskId);
+  assert.equal(ids.length, 2);
+  for (const complete of [true, false]) await t.test(complete ? 'tam liste' : 'kesilmiş liste', async (inner) => {
+    const seed = decisionSupportSeed(TODAY);
+    if (complete) {
+      for (const task of seed.tasks) {
+        if (task.Status !== 'done' && task.TargetFinish >= TODAY && !ids.includes(task.TaskId)) task.TargetFinish = '2027-01-12';
+      }
+    }
+    const { ask } = phase4eConversation(inner, { sicil: lead, seed, now: NOW });
+    const result = await ask({ text: 'Ekibimin öngörüsü nedir?', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'team', focus: ['forecast'] } } });
+    const row = result.evidence.find((entry) => entry.data?.atRisk);
+    assert.equal(row.complete, complete);
+    assert.deepEqual(result.evidence.find((entry) => entry.resultScope)?.resultScope?.taskIds, complete ? ids : undefined);
+  });
 });

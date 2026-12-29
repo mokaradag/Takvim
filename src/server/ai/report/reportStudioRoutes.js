@@ -181,7 +181,7 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
 }
 
 /** Word belgesi yanıtı: ek olarak indirilir, içerik türü kesin, önbelleğe alınmaz, MIME koklama kapalı. */
-export function studioDocumentResponse({ buffer, dosyaAdi }) {
+export function studioDocumentResponse({ buffer, dosyaAdi, kayitlarDegisti }) {
   return new Response(buffer, {
     status: 200,
     headers: {
@@ -189,6 +189,7 @@ export function studioDocumentResponse({ buffer, dosyaAdi }) {
       'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       'content-disposition': `attachment; filename="${dosyaAdi}"`,
       'x-content-type-options': 'nosniff',
+      'x-rota-snapshot': kayitlarDegisti === null ? 'unknown' : String(Boolean(kayitlarDegisti)),
       'content-length': String(buffer.length)
     }
   });

@@ -4,7 +4,7 @@ Karar Destek, kullanıcının zaten görebildiği görevlerden üç soruya yanı
 değişirse ne olur, iş daha iyi dağıtılabilir mi? Bu belge yöntemleri, veri gereklerini, sınırları ve sayfanın kurallarını
 anlatır. Aşamanın durumu [Birleşik Deneyim Yol Haritası](BIRLESIK-DENEYIM-YOL-HARITASI.md) §6'dadır.
 
-**Değişmezler**
+## Değişmezler
 
 - Yeni API ucu, tablo, geçiş, arka plan işi, bağımlılık, özellik bayrağı ve saklama yeri yoktur. Hesap, tarayıcıda yüklü yetkili
   görevlerle tarayıcıda; Bilgin için aynı işlevle ve kullanıcının yetkisiyle sunucuda yapılır.
@@ -63,11 +63,13 @@ tahmin edilmez, günü gelince eklenir. Sonuç ortanca, %50 ve %80 aralıktır.
 
 **Geriye dönük sınama.** Geçmişteki her haftada model yalnız o haftaya kadar bilinenlerle kurulur, sonraki dört haftayı söyler ve
 gerçekleşenle karşılaştırılır. Taban model "bugünkü düzey sürer" der. İki sonuç ekranda yazar: tabana göre kazanç ve %80 aralığın
-gerçekleşeni tutma payı.
+gerçekleşeni tutma payı. Kazanç, ortanca öngörünün ortalama mutlak hatasının sabit açık iş sayısına göre azalmasıdır.
+Taban hatası sıfırsa göreli kazanç tanımsızdır. Geliş günü bilinmeyen işler geçmiş sınamaya alınmaz. Geçmiş atamalar saklanmadığından kişi kapsamı bugünkü atamalara dayanır.
 
 **Termin riski.** "Terminine şu kadar iş günü kala hâlâ açık olan benzer işlerin kaçı gecikti?" sorusunun yanıtıdır. Benzer iş, aynı
 türden (tek seferlik ya da yinelenen) ve tanınan süresi iki katı içinde kalan iştir. Az örnekte genel pay dört gözlem ağırlığıyla
-eklenir; aralık Wilson %80 aralığıdır. Termini açıkken geçmiş iş gecikmiş sayılır, dışarıda bırakılmaz. Ekranda olasılığın yanında
+eklenir. Benzer iş yoksa olasılık hesaplanmaz. Toplam gecikme aralığı yalnızca ölçülebilen teslimleri kapsar.
+Düzeltilmiş pay için Wilson %80 aralığı kullanılır. Termini açıkken geçmiş iş gecikmiş sayılır, dışarıda bırakılmaz. Ekranda olasılığın yanında
 kaç benzer işin kaçının geciktiği durur ve o işler açılabilir. Önümüzdeki 14 günün toplamı, eşit olmayan olasılıkların dağılımından
 (Poisson-binom) okunur. Yöntem son 26 haftada, her işe aynı genel payı söyleyen tabanla Brier puanı üzerinden karşılaştırılır.
 
@@ -83,10 +85,10 @@ yanında sekiz hafta işaretlenir. Haftalarının yarısı boş geçen seride ol
 ## 4. Senaryolar (7B)
 
 Varsayımlar: gelen iş ve tempo (yüzde), tek seferlik ek iş ve haftası, bir ya da birden çok kişinin birkaç hafta yokluğu. Kişinin
-etkisi, son 12 haftada bitirilen işlerdeki payıdır.
+etkisi, son 12 haftada bitirilen işlerdeki payıdır. Atanmayan iş de paydaya girer. Gizli ortakların payı görünür kişilere aktarılmaz.
 
 - Bütün senaryolar temel öngörüyle **aynı rastgele haftaları** yaşar; aradaki fark şans değil varsayımdır.
-- **Hedef**: verilen açık iş sayısına dönem sonunda inme olasılığı ve bunun %80 olması için gereken tempo değişimi. Ulaşılamıyorsa öyle yazar.
+- **Hedef**: verilen açık iş sayısına dönem sonunda inme olasılığı ve bunun %80 olması için gereken tempo değişimi. Yük ile tempo birbirini etkilediğinden −%100 ile +%100 arasındaki her tam yüzde aynı benzetim yollarında sınanır.
 - **Duyarlılık**: her varsayım tek başına, geçmişte gerçekten görülen dört haftalık ortalamaların %10–%90 aralığına çekilir.
   Çubukların boyu bu yüzden birbiriyle karşılaştırılabilir.
 - En çok üç senaryo yan yana durur. Senaryolar yalnız açık sayfada, bellekte yaşar; saklanmaz ve kayda yazılmaz. Ekranda varsayım altın
@@ -96,10 +98,11 @@ etkisi, son 12 haftada bitirilen işlerdeki payıdır.
 
 Her kişi kendi gözlenen temposuyla ve termini en yakın işten başlar. Bir işin gecikmesi, sırasının geldiği hafta ile termin haftası
 arasındaki farktır. Aranan, toplam gecikmeyi en az taşımayla en çok azaltan dağılımdır; en küçük maliyetli akış olarak çözülür.
+Son çözümde önce gecikme, eşitlikte devir sayısı, ardından deneyimsiz atama sayısı en aza indirilir.
 Taşıma bedeli büyükten küçüğe indikçe seçenekler çıkar: az taşımadan çoğa, her biri kendi taşıma sayısı için en iyisi. Kuyruk 26 hafta sayılır; daha
 uzunu son haftada toplanır, gecikmesi alt sınır olduğu için `+` ile yazılır ve kaç kişide böyle olduğu söylenir.
 
-**Kurallar**
+### Kurallar
 
 - Yalnız termini sekiz hafta içinde, tek sorumlulu, başlamamış ve kullanıcının yeniden atayabildiği iş taşınır. Alıcılar, görev penceresindeki
   sorumlu seçicinin sunduğu kişilerdir. Ortak iş her sorumlusunun kuyruğunda yer tutar, taşınmaz.
@@ -110,7 +113,7 @@ uzunu son haftada toplanır, gecikmesi alt sınır olduğu için `+` ile yazıl�
 **Doğrulama.** Çözüm, düğüm gizilleriyle en iyi olduğu kanıtlandıysa ve kısıtlarla gecikme kişi kişi, çözücünün iç durumu kullanılmadan
 yeniden hesaplanıp tutuyorsa gösterilir. Kanıtlanamayan seçenek gösterilmez. "En iyi" sözü yalnız bu modelin içindedir.
 
-**Devret** tek bir işi, listede yerinde sorarak devreder. Toplu uygulama ve kendiliğinden atama yoktur.
+**Devret** tek başına gecikmeyi azaltan bir işi listede onay isteyerek devreder. Diğer öneriler kuyruk değişince yeniden değerlendirilir. Toplu uygulama ve kendiliğinden atama yoktur.
 
 ## 6. Sayfa
 
@@ -144,7 +147,7 @@ kendi düzeni, görevi değişince de korunur.
 | --- | --- |
 | Ana sayfa | **Açık iş öngörüsü** ekip lideri ve üstünün Standart düzenindedir; **Gecikme olasılığı** katalogdadır. Değiştirilmiş düzenlere eklenmez |
 | Ekip | **Dağılımı dengele**, Dengeleme bölümünü açar |
-| Projeler · Özet, Raporlar | Aynı kapsamla ilgili soruya geçiş |
+| Projeler · Özet, Raporlar | Temsil edilebilir kapsamla geçiş yapılır. Rapor tarih süzgeci öngörünün gözlem penceresini değiştirmez. |
 | Bilgin | `rota_work_forecast` ([Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) §10.20). Sayfa, soruyu Bilgin'in yazma alanına koyar; gönderen kullanıcıdır |
 | Yönetici Raporu | Yapılandırmada geçiş. Kanıt paketi değişmedi: öngörü ve senaryo sayıları rapora girmez |
 

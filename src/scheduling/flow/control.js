@@ -28,7 +28,7 @@ export function controlChart(values) {
   if (values.length < MIN_CONTROL_WEEKS) return null;
   const center = median(values);
   // Çoğu haftası boş geçen sayıda her dolu hafta sınır dışı görünürdü; olağan aralık söylenmez.
-  if (!center) return null;
+  if (!center || values.filter((value) => !value).length * 2 >= values.length) return null;
   const changes = values.slice(1).map((value, index) => Math.abs(value - values[index]));
   const reach = MEDIAN_FACTOR * median(changes) || MEAN_FACTOR * (changes.reduce((sum, value) => sum + value, 0) / changes.length);
   const low = Math.max(0, center - reach);

@@ -1995,7 +1995,8 @@ function completedResultScope(turn, verdict, displayed = null) {
     : turn.answers.filter((answer) => !partial || answer.verdict.kind === 'grounded');
   const candidates = sources.filter(({ request }) => SINGLE_TASK_TOOLS.includes(request?.population?.tool)
     && request.entities.length === 1 && request.entities[0].type === 'task'
-    || ['list', 'rank'].includes(request?.operation) && request.population.tool === 'rota_task_search');
+    || ['list', 'rank'].includes(request?.operation) && request.population.tool === 'rota_task_search'
+    || request?.operation === 'rank' && request.population.tool === 'rota_work_forecast' && request.population.collection === 'atRisk');
   if (candidates.length !== 1 || candidates[0].verdict.kind !== 'grounded') return null;
   const { request, verdict: selected, entries: sourceEntries } = candidates[0];
   // Yalnızca başı gösterilen listede "bunlar" hem gösterilen satırlar hem bütün nüfus olabilir: eksik küme gönderge olarak saklanmaz.
@@ -2010,17 +2011,23 @@ function completedResultScope(turn, verdict, displayed = null) {
       .map((entry) => (entry.payload?.entity?.type === 'task' && entry.payload.entity.id === entry.args?.taskId ? entry.payload.entity.id : null)));
     return subjects.size === 1 && !subjects.has(null) ? taskResultScope({ type: 'task', taskIds: [...subjects] }) : null;
   }
+  const risk = tool === 'rota_work_forecast';
+  if (risk && (request[PARTIAL_HEAD] || entries.filter((entry) => entry.tool === tool).length !== 1)) return null;
+  const collection = risk ? 'atRisk' : 'tasks';
   const taskIds = new Set();
   // Satır sırası kullanıcının gördüğü sıradır: atfedilen kanıt sırası, kanıt içinde satır (sıralamada sıralama) sırası.
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   for (const entry of selected.citedIds.map((id) => byId.get(id))) {
-    if (!entry || entry.tool !== 'rota_task_search') continue;
+    if (!entry || entry.tool !== tool) continue;
     const evidence = requestEvidence(request, [entry], turn.context.today).get(entry.id);
     if (!evidence?.populationMatch || !evidence.dimensionsMatch) return null;
-    const rows = entry.payload?.data?.tasks || [];
+    const rows = entry.payload?.data?.[collection] || [];
     const indexes = request.operation === 'rank'
-      ? (rankedRowIndexes(request, entry.tool, entry.payload, 'tasks', 'tasks') || [])
+      ? (rankedRowIndexes(request, entry.tool, entry.payload, collection, collection) || [])
       : rows.map((_, index) => index);
+    if (risk && (!entry.payload.complete || entry.payload.truncated || indexes.length !== rows.length
+      || rows.length !== entry.payload.data.measuredDeliveries || rows.some((row) => !row.taskId)
+      || rows.length !== new Set(rows.map((row) => row.taskId)).size)) return null;
     // Geçmiş okuyucusu yalnız kanıtın kendi sırasındaki kesintisiz başı kabul eder.
     if (request[PARTIAL_HEAD] && indexes.some((index, i) => index !== i || !rows[index]?.taskId)) return null;
     for (const index of indexes) taskIds.add(rows[index]?.taskId);
