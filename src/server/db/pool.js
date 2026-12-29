@@ -1,5 +1,6 @@
 import 'server-only';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { raceWithSignal } from '../observability/boundedExecution.js';
 import { getSqlDriver, setSqlDriverForTests, sql } from './driver.js';
@@ -152,7 +153,7 @@ export async function withSqlTransaction(work, {
           'İşlem eşzamanlı bir kayıtla çakıştı. Lütfen yeniden deneyin.', { cause: error });
       }
       // SQL Server'ın geri aldığı işlemin tamamı yeni bağlantı işlemiyle yinelenir.
-      await delay(60 * (2 ** attempt) + Math.random() * 60, undefined, { signal });
+      await delay(60 * (2 ** attempt) + randomInt(60), undefined, { signal });
     }
   }
 }
