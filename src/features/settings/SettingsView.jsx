@@ -1,4 +1,5 @@
 'use client';
+import { watchLayoutFallback } from '../../lib/zoom.js';
 import { useEffect, useRef, useState } from 'react';
 import { AccentDots } from '../../components/AccentDots.jsx';
 import { DENSITIES, FONT_SCALES, THEMES } from '../../components/appearanceOptions.js';
@@ -45,8 +46,7 @@ function SectionTabs({ active, onSelect }) {
     };
     measure();
     if (typeof ResizeObserver !== 'function') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
+      return watchLayoutFallback(tabs, measure);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(tabs);

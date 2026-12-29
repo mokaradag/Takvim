@@ -1001,7 +1001,11 @@ for (const layout of ['yanyana', 'kart']) test(`inceleme yalnızca başarılı o
   t.mock.method(window.Element.prototype, 'getBoundingClientRect', function olcu() {
     return this.id === 'ers-review-section-title' ? { top: -420, bottom: -400 } : measure.call(this);
   });
-  const view = mountDom(StudioReview, { layout, draft, doc, onReviewed: () => saved.promise });
+  let confirmed;
+  const view = mountDom(StudioReview, { layout, draft, doc, onReviewed: (id, value, version, accept) => {
+    if (confirmed) accept(confirmed);
+    return saved.promise;
+  } });
   const status = () => view.host.querySelector('.ers-visually-hidden[role="status"]').textContent;
   const section = () => view.host.querySelector('#ers-review-section-title').textContent;
   try {
@@ -1038,6 +1042,14 @@ for (const layout of ['yanyana', 'kart']) test(`inceleme yalnızca başarılı o
     assert.equal(section(), 'Sonuç');
     assert.equal(status(), '');
     assert.equal(view.host.scrollTop, 230);
+
+    confirmed = draft.bolumler.map((item, index) => ({ ...item, incelendi: index < 2 }));
+    click(view.host.querySelector('.ers-review-item'));
+    const reviewButton = button('Bu bölümü inceledim', view.host);
+    reviewButton.focus();
+    await act(async () => click(reviewButton));
+    assert.equal(section(), 'Sonuç', 'Sunucuda incelenmiş ikinci bölüm yeniden açılmaz');
+    assert.equal(status(), 'Sıradaki bölüm: Sonuç');
   } finally { view.unmount(); }
 });
 

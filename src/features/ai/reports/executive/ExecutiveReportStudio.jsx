@@ -1444,7 +1444,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     reviewChain.current = pending;
     return pending;
   }, []);
-  const setReviewed = useCallback((sectionId, reviewed, version) => {
+  const setReviewed = useCallback((sectionId, reviewed, version, onConfirmed) => {
     const lifecycle = draftLifecycle.current;
     return queueReview(async () => {
       if (draftLifecycle.current !== lifecycle) return false;
@@ -1481,6 +1481,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         installDraft(mergeStatus(draftRef.current, result.durum));
       }
       setNotice((previous) => previous?.operation === 'review' ? null : previous);
+      onConfirmed?.(draftRef.current.bolumler);
       return true;
     });
   }, [flushSave, handleFailure, installDraft, isCurrent, queueReview]);

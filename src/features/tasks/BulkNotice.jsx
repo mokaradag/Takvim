@@ -8,7 +8,9 @@ export function BulkNotice({ tone, text, onDismiss, trigger }) {
       <button type="button" className="icon-btn" aria-label="Sonucu kapat" title="Kapat" onClick={event => {
         const target = trigger?.current;
         const fallback = event.currentTarget.closest('.tasks-bulk-bar')?.querySelector('button:not(:disabled)');
-        (target && !target.disabled ? target : fallback)?.focus({ preventScroll: true });
+        const control = target && !target.disabled ? target : fallback;
+        control?.focus({ preventScroll: true });
+        control?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         onDismiss();
       }}><Icons.Close size={13} aria-hidden="true" /></button>
     </div>

@@ -406,6 +406,7 @@ export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.len
       if (stateRef.current?.via === 'secim' && !cardRef.current?.contains(document.activeElement)) setState(null);
     };
     const key = (event) => {
+      if (event.target?.closest?.('.page-help-card')) return;
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented || (!stateRef.current && !pendingShow.current)) return;
       event.preventDefault();
       dismiss();

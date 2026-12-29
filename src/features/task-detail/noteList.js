@@ -14,7 +14,7 @@ const lineEnd = (text, at) => {
 };
 const readMarker = (line) => {
   const match = MARKER.exec(line);
-  return match && { length: match[0].length, indent: match[1], bullet: match[2], number: match[3] && BigInt(match[3]), mark: match[4] };
+  return match && { length: match[0].length, digits: match[3]?.length, indent: match[1], bullet: match[2], number: match[3] && BigInt(match[3]), mark: match[4] };
 };
 
 const nestedLine = (line, indent) => line.startsWith(indent) && /^[\p{Zs}\t]/u.test(line.slice(indent.length)) && line.trim() !== '';
@@ -101,7 +101,7 @@ export function toggleNoteList(text, start, end, kind) {
 export function continueNoteList(text, caret) {
   const from = lineStart(text, caret);
   const marker = markerAt(text, from);
-  if (!marker || caret < from + marker.length) return null;
+  if (!marker || caret < from + marker.indent.length + (marker.digits ?? 0) + 2) return null;
   const empty = !text.slice(from + marker.length, lineEnd(text, caret)).trim();
   if (empty && marker.bullet) {
     return { from, to: lineEnd(text, caret), insert: '', start: from, end: from };
@@ -123,7 +123,7 @@ export function continueNoteList(text, caret) {
       continue;
     }
     if (!next || next.number !== order || next.indent !== marker.indent) break;
-    rest += `\n${next.indent}${empty ? order - 1n : order + 1n}${next.mark} ${line.slice(next.length)}`;
+    rest += `\n${next.indent}${empty ? order - 1n : order + 1n}${line.slice(next.indent.length + next.digits)}`;
     to = end;
     order += 1n;
   }

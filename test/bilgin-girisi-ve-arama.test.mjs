@@ -303,3 +303,16 @@ test('Tam ad eşleşmesi karma harf dönüşümünün önünde kalır', t => {
   submit();
   assert.deepEqual(calls.open, ['b']);
 });
+
+test('komut paletindeki tam ekran seçimi etiket değişince başka bir komuta kaymaz', () => {
+  const props = screenActive => ({ screenActive, onToggleScreen() {}, onClose() {}, tasks: [] });
+  const view = mountDom(CommandPalette, props(false), { currentUser: null });
+  try {
+    const input = document.querySelector('.cmd-input');
+    const selected = () => document.querySelector('.cmd-results [aria-selected="true"]')?.textContent;
+    for (let i = 0; i < 40 && !selected()?.includes('Tam ekran'); i++) key('ArrowDown', input);
+    assert.match(selected(), /Tam ekran/);
+    view.render(props(true));
+    assert.match(selected(), /Tam ekrandan çık/);
+  } finally { view.unmount(); }
+});

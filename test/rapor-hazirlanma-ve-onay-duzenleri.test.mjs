@@ -15,6 +15,19 @@ test('tanınmayan düzen tercihi varsayılan rapor düzenine döner', () => {
   assert.deepEqual([undefined, null, 'panel', {}].map(resolveStudioReviewLayout), Array(4).fill('yanyana'));
 });
 
+test('tarayıcı uykuda durunca toplam süre sunucuda tamamlanan evrenin gerisine düşmez', t => {
+  const now = 13000;
+  t.mock.method(performance, 'now', () => now);
+  const start = recordGenerationStage({ startedAt: 0 }, { asama: 'kanit', durum: 'basladi', gecenMs: 0 }, 1000);
+  const complete = recordGenerationStage(start, { asama: 'kanit', durum: 'tamamlandi', gecenMs: 30000 }, 11000);
+  for (const [generation, expected] of [[complete, '0:32'], [recordGenerationStage(start,
+    { asama: 'kanit', durum: 'tamamlandi', gecenMs: 8000 }, 11000), '0:13']]) {
+    const view = mountDom(StudioGenerating, { generation, onCancel() {} });
+    try { assert.equal(view.host.querySelector('[role="timer"]').textContent, expected); }
+    finally { view.unmount(); }
+  }
+});
+
 test('biten adımın süresi sunucunun iki bildiriminin farkıdır; ölçülmeyen süre uydurulmaz', () => {
   let generation = { startedAt: 0, stages: {}, times: {} };
   const report = (asama, durum, gecenMs, at) => { generation = recordGenerationStage(generation, { asama, durum, gecenMs }, at); };

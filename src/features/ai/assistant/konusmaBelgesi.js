@@ -28,11 +28,11 @@ function answerNotes({ status, error, content, finishReason }) {
 }
 
 /**
- * Sonucu kesinleşmiş turlar. Hazırlanmakta olan ya da sonucu sunucudan kontrol edilen (`reconciling`) son yanıt,
+ * Sonucu kesinleşmiş turlar. Hazırlanmakta olan ya da tamamlanmadan sunucudan kontrol edilen (`reconciling`) son yanıt,
  * sorusuyla birlikte dışarıda kalır: yarım metin belgeye tamamlanmış gibi giremez.
  */
 export const settledTurns = (turns, reconciling = false) => turns.filter(({ answer }, index) => answer && !RUNNING.has(answer.status)
-  && !(reconciling && index === turns.length - 1));
+  && !(reconciling && answer.status !== 'complete' && index === turns.length - 1));
 
 /** Belgeye giren turlar; yanıtsız kalan soru nedeniyle birlikte yazılır. */
 export function exportedTurns(turns) {

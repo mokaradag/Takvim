@@ -1,4 +1,5 @@
 'use client';
+import { watchLayoutFallback } from '../../lib/zoom.js';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { matchesTaskDeletionTarget, taskDeletionAccessIssue, taskDeletionTarget } from '../../state/taskDeletion.js';
@@ -58,11 +59,11 @@ function SelectedTaskActions({ selectedTasks, placement, actualDataMode, clear, 
     measure();
     const fallback = typeof ResizeObserver !== 'function';
     const observer = fallback ? new MutationObserver(measure) : new ResizeObserver(measure);
-    if (fallback) window.addEventListener('resize', measure);
+    const stop = fallback ? watchLayoutFallback(bar, measure) : null;
     observer.observe(bar, fallback ? { subtree: true, childList: true, characterData: true } : undefined);
     return () => {
       observer.disconnect();
-      if (fallback) window.removeEventListener('resize', measure);
+      stop?.();
       page.style.removeProperty('--bulk-size');
     };
   }, [placement]);

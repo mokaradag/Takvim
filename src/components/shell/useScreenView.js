@@ -87,12 +87,13 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
 
   const [starting, setStarting] = useState(() => Boolean(openAtStart) && !openedAtStart);
   useEffect(() => {
-    if (!starting || !ready) return undefined;
+    if (!ready) return undefined;
+    openedAtStart = true;
+    if (!starting) return undefined;
     const start = (event) => {
       if (event?.type === 'keydown' && (event.isComposing || event.keyCode === 229 || event.repeat || event.key === 'Escape' || /^F\d/.test(event.key) || event.ctrlKey || event.metaKey || event.altKey)) return;
       // Sayfanın kendi ürettiği tıklama (dosya indirme gibi) kullanıcı eylemi sayılmaz; tarayıcı onu reddeder.
       if (event && navigator.userActivation?.isActive === false) return;
-      openedAtStart = true;
       setStarting(false);
       enter();
     };

@@ -1668,20 +1668,25 @@ export function reportCompositionCaptions(composition) {
   return captions;
 }
 
-/** Metinde anılan başlık numaraları: "Tablo 2'de", "Şekil 1 ve 3". Belgenin kendi başlık etiketidir; anlam çıkarılmaz. */
-const CAPTION_MENTION = /(?<![\p{L}\d])(?:(tablo|şekil)\s+(\d+(?:['’]\p{L}+)?(?:\s*(?:,\s*\d+(?!\d|\.\s|[./:]\d)|(?:[-–]|ve|ile|veya|ya da)\s*\d+(?!\d|[./:]\d))(?:['’]\p{L}+)?)*)|(\d+)\s+numaralı\s+(tablo|şekil)(?!\p{L}))/gu;
+// Açık numara dizisini tek geçişte oku. Virgülden sonra boşluk gerekir;
+// bitişik virgül ondalık ayracıdır. Nokta ve küçük harf sıra sayısını ayırır.
+const CAPTION_NUMBERS = /(?<![\p{L}\d])(?<!\d[,./:])(?:([Tt][Aa][Bb][Ll][Oo]|[Şş][Ee][Kk][İiI][Ll])\s+)?(\d+(?!\d|[,./:]\d)(?:['’]\p{L}+)?(?:\s*(?:,(?=\s)|[-–]|[Vv][Ee]|[İiI][Ll][Ee]|[Vv][Ee][Yy][Aa]|[Yy][Aa] [Dd][Aa])\s*(?!\d+['’][ıiuü]?nc[ıiuü])\d+(?!\d|[,./:]\d|\.\s+\p{Ll})(?:['’]\p{L}+)?)*)/gu;
+const NUMBER_FIRST = /^\s+numaral[ıi]\s+(tablo|şekil|şekl(?=[ie]))(?:lar|ler)?(?:[yn]?[ıiuüae]|[dt][ae]n?|n?[ıiuü]n|[dt][ae]ki|[iy]?le|yla)?(?!\p{L})/iu;
 
-// Yalnızca kompozisyonda gerçekten yer alan numaralar gezilir. Metindeki üst uç sınırsız döngü kuramaz.
 function mentionsChangedCaption(text, changed) {
-  for (const [, label, group, ordinal, target] of text.normalize('NFC').toLocaleLowerCase('tr').matchAll(CAPTION_MENTION)) {
-    const numbers = group ?? ordinal;
-    const affected = changed.get(label ?? target);
-    if (!affected) continue;
+  const normalized = text.normalize('NFC').replace(/[‐‑]/gu, '-').replace(/İ/g, 'i');
+  for (const match of normalized.matchAll(CAPTION_NUMBERS)) {
+    const [whole, prefix, numbers] = match;
+    const suffix = NUMBER_FIRST.exec(normalized.slice(match.index + whole.length))?.[1];
+    if (!prefix && !suffix) continue;
     let previous;
     for (const [, dash, digits] of numbers.matchAll(/(?:([-–])\s*)?(\d+)/gu)) {
+      // “Tablo 1 ve 2 numaralı Şekil” iki farklı türdür.
+      const label = (previous == null && prefix ? prefix : suffix ?? prefix).toLocaleLowerCase('tr');
+      const affected = changed.get(label === 'şekl' ? 'şekil' : label);
       const number = Number(digits);
-      if (affected.has(number)) return true;
-      if (dash && [...affected].some((n) => n > Math.min(previous, number) && n < Math.max(previous, number))) return true;
+      if (affected?.has(number)) return true;
+      if (dash && affected && [...affected].some(n => n > Math.min(previous, number) && n < Math.max(previous, number))) return true;
       previous = number;
     }
   }

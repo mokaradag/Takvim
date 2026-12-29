@@ -1153,7 +1153,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 .app[data-assistant] ~ .persistence-status {
   bottom: auto;
-  top: 10px;
+  top: calc(var(--topbar-actual-h, var(--topbar-h)) + 56px);
   max-height: min(40%, 240px);
 }
 

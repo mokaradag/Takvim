@@ -49,7 +49,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   const wbs = useWorkspaceWbs();
   const schedule = useProjectSchedule(project.id);
   const schedules = schedule?.tasks || NOTHING;
-  const { openTask } = useTaskActions();
+  const { openTask, reloadData } = useTaskActions();
   const todayKey = useTodayKey();
   const gridId = useId();
   const layout = wbsLayout(view);
@@ -211,11 +211,20 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     // Çakışan ekleme, üst düğümün güncel sürümüyle yeniden denenir; ilk deneme açılıştaki kayda bağlıdır.
     const node = (naming.retry && dropIndex.byId.get(naming.parentId)) || naming.original;
     if (naming.uncertain) {
-      writes.fail('Önceki ekleme doğrulanamadı. Verileri kontrol edin ve yeni işlem için önce taslaktan vazgeçin.');
+      let refreshed;
+      try { refreshed = await reloadData({ preserveFailedTaskUpdates: true }); }
+      catch { refreshed = null; }
+      writes.fail(refreshed?.ok && !refreshed.skipped
+        ? 'Ağaç yenilendi. Eklemeyi kontrol edin. Yeni işlem başlatmak için Esc ile taslaktan vazgeçin.'
+        : 'Ağaç yenilenemedi. Taslak korunuyor. Enter ile yalnızca verileri yeniden okuyabilirsiniz.');
       return false;
     }
     const result = await (naming.kind === 'add' ? writes.add(node, name) : writes.rename(node, name));
-    if (result?.uncertain && naming.kind === 'add') setNaming((current) => current === naming ? { ...current, uncertain: true } : current);
+    if (result?.uncertain && naming.kind === 'add') {
+      setNaming((current) => current?.draft === naming.draft ? { ...current, uncertain: true } : current);
+      writes.fail('Ekleme doğrulanamadı. Taslak korunuyor. Enter ile eklemeyi yinelemeden ağacı yenileyin.');
+      return false;
+    }
     if (result?.error?.code === 'CONFLICT' && naming.kind === 'add') setNaming((current) => current === naming ? { ...current, retry: true } : current);
     const saved = reportFailure(result, 'Ad kaydedilemedi.');
     if (saved) closeNaming();
@@ -459,7 +468,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
                       <div role="row" aria-level={row.depth + 1} aria-rowindex={index + 2} className="wbs-row is-adding" data-row={row.id}>
                         <div role="gridcell" className="wbs-name" style={{ '--depth': row.depth }}>
                           <span className="plan-fold" /><Icons.Plus size={14} className="tone-teal" aria-hidden="true" />
-                          <WbsNameInput draft={naming.draft} initial="" label="Yeni düğümün adı" busy={writes.busy} onSubmit={submitName} onCancel={closeNaming} />
+                          <WbsNameInput draft={naming.draft} uncertain={naming.uncertain} initial="" label="Yeni düğümün adı" busy={writes.busy} onSubmit={submitName} onCancel={closeNaming} />
                         </div>
                       </div>
                     ) : (

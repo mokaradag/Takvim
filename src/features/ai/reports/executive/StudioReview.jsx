@@ -122,7 +122,12 @@ function DocumentReview({ review, active }) {
             const headingId = `${TITLE_ID}-${section.kimlik}`;
             return <section key={section.kimlik} className={`ers-review-part${view.reviewed ? ' is-reviewed' : ''}`} aria-labelledby={headingId}>
               <ReviewSection review={{ ...review, cardOwner }} view={view} active={active} number={view.number} headingId={headingId} action={<ReviewToggle review={review} view={view} onToggle={async () => {
-                if (await review.toggle(view)) review.setAnnouncement(review.waiting > 1 ? `${view.meta.baslik} incelendi.` : 'Bütün bölümler incelendi.');
+                let waitingAfter = review.waiting > 1;
+                const saved = await review.toggle(view, sections => {
+                  const reviewed = new Set(sections.filter(item => item.incelendi).map(item => item.kimlik));
+                  waitingAfter = review.reviewable.some(item => !reviewed.has(item.kimlik));
+                });
+                if (saved) review.setAnnouncement(waitingAfter ? `${view.meta.baslik} incelendi.` : 'Bütün bölümler incelendi.');
               }} />} />
             </section>;
           })}
@@ -275,7 +280,7 @@ function ReviewBar({ review, onIssue, children }) {
     }
   }, [ready, approved, blocking]);
   return <div ref={bar} tabIndex={-1} onFocus={() => { focused.current = true; }}
-    onBlur={event => { if (event.relatedTarget) focused.current = false; }}
+    onBlur={event => { if (event.relatedTarget || (event.target.isConnected && !event.target.disabled)) focused.current = false; }}
     className={`ers-review-bar${ready ? ' is-ready' : ''}`} role="group" aria-label="İnceleme ve onay">
     {ready ? <ApprovalStatement review={review} />
       : approved ? <p className="ers-approved-line"><Icons.Check size={14} aria-hidden="true" /> Rapor onaylandı · Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>

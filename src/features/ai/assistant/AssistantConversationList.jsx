@@ -20,10 +20,11 @@ import { conversationAge, conversationStamp, relativeTimeLabel } from './assista
 
 /** Süzgeç, başlıkların bir bakışta taranamadığı listede görünür. */
 const FILTER_FROM = 8;
-export const fold = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
+export const fold = (text) => String(text ?? '').normalize('NFC').replace(/[’‘]/g, "'").toLocaleLowerCase('tr-TR');
 
 function ConversationRow({ item, stamp, active, unread, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
   const cancelRef = useRef(null);
+  const deletionStamp = stamp && [conversationAge(item.updatedAt, now), stamp].filter(Boolean).join(' · ');
   const deleteRef = useRef(null);
   const wasConfirming = useRef(false);
   useEffect(() => {
@@ -39,7 +40,7 @@ function ConversationRow({ item, stamp, active, unread, generating, deleting, co
     return (
       <li className="rota-assistant-history-item is-confirming">
         <p className="rota-assistant-history-confirm" id={`rota-assistant-delete-${item.id}`}>
-          <strong>“{item.title}”</strong>{stamp && <> (<time dateTime={item.updatedAt}>{stamp}</time>)</>} silinsin mi? Konuşma ve iletileri kalıcı olarak silinir.
+          <strong>“{item.title}”</strong>{stamp && <> (<time dateTime={item.updatedAt}>{deletionStamp}</time>)</>} silinsin mi? Konuşma ve iletileri kalıcı olarak silinir.
         </p>
         <div className="rota-assistant-history-confirm-actions">
           <button ref={cancelRef} type="button" className="btn ghost sm" onClick={onCancelDelete} disabled={deleting}>Vazgeç</button>
@@ -83,7 +84,7 @@ function ConversationRow({ item, stamp, active, unread, generating, deleting, co
         className="rota-assistant-icon-action"
         onClick={onAskDelete}
         disabled={deleting}
-        aria-label={`“${item.title}”${stamp ? ` (${stamp})` : ''} konuşmasını sil`}
+        aria-label={`“${item.title}”${stamp ? ` (${deletionStamp})` : ''} konuşmasını sil`}
         title="Sil"
       >
         <Icons.Trash size={14} aria-hidden="true" />

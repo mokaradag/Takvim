@@ -62,6 +62,14 @@ test('kanıt katmanındaki ve iç kaydırma alanındaki hareket konuşmanın izl
     act(() => k.alan.dispatchEvent(new window.WheelEvent('wheel', { ...hareket, bubbles: true })));
     assert.ok(k.dugme(), 'yatay kaydırma izlemeyi başlatmaz');
   }
+  const dokun = (type, ...touches) => act(() => k.alan.dispatchEvent(new window.TouchEvent(type, { touches, bubbles: true })));
+  const nokta = (clientX, clientY, identifier = 1) => ({ clientX, clientY, identifier });
+  dokun('touchstart', nokta(0, 80));
+  dokun('touchmove', nokta(70, 72));
+  assert.ok(k.dugme(), 'Yatay dokunma izlemeyi açmaz.');
+  dokun('touchstart', nokta(70, 72), nokta(20, 30, 2));
+  dokun('touchmove', nokta(20, 27, 2));
+  assert.ok(k.dugme(), 'Parmak değişmesi dikey hareket değildir.');
   cevir(kart.firstChild, 120);
   assert.ok(k.dugme(), 'portal olayı konuşmaya ait değildir');
   const ic = k.alan.querySelector('strong');
@@ -72,6 +80,13 @@ test('kanıt katmanındaki ve iç kaydırma alanındaki hareket konuşmanın izl
   assert.equal(k.olcu.ust, 500);
   k.kaydir(80);
   cevir(k.alan, -120);
+  ic.scrollTop = 200;
+  ic.style.overflowY = 'hidden';
+  ic.scrollTop = 0;
+  cevir(ic, 120);
+  assert.equal(k.dugme(), null, 'Kırpılmış metin kaydırma sahibi değildir.');
+  cevir(k.alan, -120);
+  ic.style.overflowY = 'auto';
   ic.scrollTop = 200;
   cevir(ic, 120);
   assert.equal(k.dugme(), null, 'iç alanın altında konuşma yeniden izlenir');

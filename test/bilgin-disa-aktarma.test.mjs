@@ -368,3 +368,19 @@ test('Word iç içe alıntıda girintiyi artırır ve dış alıntıya döner', 
   const paragraflar = xml.match(/<w:p>.*?<\/w:p>/gs).filter(p => />(Bir|İki|Son)</.test(p));
   assert.deepEqual(paragraflar.map(p => p.includes('w:left="360"')), [false, true, false]);
 });
+
+test('uzlaştırma sırasında kaydedilmiş tam yanıt dışa aktarılır', async (t) => {
+  const { view, kayit } = kur(t, { turns: [tur('a', 'Durum', yanit('Kesinleşmiş yanıt'))], reconciling: true });
+  click(button(TETIK, view.host));
+  click(secenek('Word belgesi'));
+  assert.match(metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']), /Kesinleşmiş yanıt/);
+});
+
+test('kısa Word tablosunun son satırı serbest, diğerleri bağlıdır; uzun tablo bölünebilir', () => {
+  for (const adet of [4, 16]) {
+    const tablo = '| Ad | Gün |\n| --- | --- |\n' + '| Görev | 2 |\n'.repeat(adet);
+    const dosya = belge([tur('a', 'Durum', yanit(tablo))]);
+    assert.equal(dosya['word/document.xml'].match(/w:val="TabloDevami"/g)?.length ?? 0, adet === 4 ? 6 : 0);
+    assert.match(dosya['word/styles.xml'], /w:styleId="TabloDevami"[^]*?<w:keepNext\/>/);
+  }
+});

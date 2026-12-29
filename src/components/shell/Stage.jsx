@@ -47,15 +47,23 @@ export function Stage({
 }) {
   const companyLogo = useCompanyLogo();
   const fullscreen = useBrowserFullscreen();
+  const main = useRef(null);
+  const exitFocused = useRef(false);
+  useEffect(() => {
+    if (fullscreen || exitFocus || !exitFocused.current) return;
+    exitFocused.current = false;
+    if (document.activeElement === document.body) (main.current?.querySelector('h1[tabindex]') ?? main.current)?.focus({ preventScroll: true });
+  }, [fullscreen, exitFocus]);
   return (
     <div className={`stage theme-dark${className ? ` ${className}` : ''}`} onKeyDown={onKeyDown} {...rest}>
       {backdrop}
-      <header className="stage-head">
+      <header className="stage-head" onFocus={event => { exitFocused.current = event.target.matches('.screen-exit'); }}
+        onBlur={event => { if (event.target.isConnected) exitFocused.current = false; }}>
         <span className="stage-brand"><AppLogo size={26} /> MERGEN Rota</span>
         {(fullscreen || exitFocus) && !rest['aria-hidden'] && <ScreenExitButton label={exitFocus ? 'Görünümden çık' : undefined} onExit={exitFocus || leaveBrowserFullscreen} />}
         <CompanyLogo className="stage-company-logo" {...companyLogo} />
       </header>
-      <main className="stage-main" aria-labelledby={labelledBy}>{children}</main>
+      <main ref={main} tabIndex={-1} className="stage-main" aria-labelledby={labelledBy}>{children}</main>
       {footer && <footer className="stage-foot">{footer}</footer>}
     </div>
   );

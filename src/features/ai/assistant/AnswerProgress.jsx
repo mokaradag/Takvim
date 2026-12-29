@@ -13,23 +13,23 @@ import { generationPhaseLabel, passedStepLabels } from './assistantPresentation.
 /** Bekleme uzarsa geçen süre yazılır; kısa beklemede sayaç görünmez. */
 const ELAPSED_FROM_MS = 5000;
 
-function Elapsed({ startedAt }) {
-  const [now, setNow] = useState(Date.now);
+function Elapsed({ startedAt, startedTick }) {
+  const [now, setNow] = useState(() => startedTick == null ? Date.now() : performance.now());
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(startedTick == null ? Date.now() : performance.now()), 1000);
     timer.unref?.();
     return () => clearInterval(timer);
-  }, []);
-  return now - startedAt >= ELAPSED_FROM_MS ? <span className="rota-assistant-elapsed" aria-hidden="true">{elapsedLabel(now - startedAt)}</span> : null;
+  }, [startedTick]);
+  return now - (startedTick ?? startedAt) >= ELAPSED_FROM_MS ? <span className="rota-assistant-elapsed" aria-hidden="true">{elapsedLabel(now - (startedTick ?? startedAt))}</span> : null;
 }
 
 /** Sunucunun bildirdiği evre ve uzayan beklemede geçen süre. */
-export function PhaseLine({ written, phase, topic, startedAt }) {
+export function PhaseLine({ written, phase, topic, startedAt, startedTick }) {
   const label = generationPhaseLabel(phase || (written ? null : 'sending'), topic) || (written ? 'Yanıt yazılıyor…' : 'Yanıt bekleniyor…');
   return (
     <>
       <span key={label} className="rota-assistant-phase">{label}</span>
-      {startedAt && <Elapsed key={startedAt} startedAt={startedAt} />}
+      {startedAt && <Elapsed startedTick={startedTick} key={startedTick ?? startedAt} startedAt={startedAt} />}
     </>
   );
 }

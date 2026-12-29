@@ -124,6 +124,14 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   assert.deepEqual(etkilenen(bolum('a', '2 tablo, 3 şekil ve Tablo 2026 yılı.'), bolum('b', 'Altyapıtablo 2 anılmaz.')), [], 'sayı ve ek sözcük gönderge değildir');
   assert.deepEqual(etkilenen(bolum('b', 'Tablo 1’de ve 2’de'), bolum('c', '2 numaralı Tablo’daki değer')), ['b', 'c']);
   assert.deepEqual(etkilenen(bolum('a', 'Tablo 1, 2. çeyrek'), bolum('b', 'Tablo 1, 2.12.2026')), []);
+  for (const metin of ['2 numaralı tabloya göre', '2 ve 4 numaralı tablolar', '2 NUMARALI TABLONUN', 'TABLO 1 VEYA 2', 'Tablo 1 ya da 2', 'Tablo 1, 2. Her ikisi', 'Tablo 1‐4', 'Tablo 1‑4']) {
+    assert.deepEqual(etkilenen(bolum('a', metin)), ['a'], metin);
+  }
+  for (const metin of ["Tablo 1 ve 2'nci çeyrek", 'Tablo 1, 12,2 milyon', 'Tablo 1 ve 2. çeyrek', '12,2 numaralı tablo', 'Tablo 1, 2:12', 'Tablo 1 ile 4 arasında', 'Tablo 1 ve 2 numaralı Şekil', 'Tablo 1 ile 2’nci dönem']) {
+    assert.deepEqual(etkilenen(bolum('a', metin)), [], metin);
+  }
+  const karma = bolum('a', 'Tablo 1 ve 2 numaralı Şekil');
+  assert.deepEqual(staleCaptionMentions([karma], once, numaralar(['t1', 't2', 't3'], ['s2', 's1'])), ['a']);
   const parcali = bolum('a', '');
   parcali.bloklar[0].parcalar = [{ metin: 'S' }, { metin: '\u0327ekil 2' }];
   assert.deepEqual(staleCaptionMentions([parcali], once, numaralar(['t1', 't2', 't3'], ['s2', 's1'])), ['a']);

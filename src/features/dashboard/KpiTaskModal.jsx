@@ -220,7 +220,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
             <div className="kpi-organization-filters"><TaskOrganizationFilterControls organization={organization} /></div>
             {error && <p role="alert" className="schedule-modal-error">{error}</p>}
             <div className="detail-list-scroll">
-              <table className="table detail-list-table">
+              <table className="table detail-list-table kpi-task-table">
                 <caption className="sr-only">{title} görevleri</caption>
                 <thead><ColumnHeadRow order={order}>
                   {order.columns.map((column) => (column.filterType === 'date'
@@ -229,7 +229,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
                         filterType={column.filterType} filterOptions={column.filterType === 'multi' ? filterOptions(column.key) : undefined} />))}
                 </ColumnHeadRow></thead>
                 <tbody>{paged.rows.map((task) => <tr key={task.id}>
-                  {order.columns.map((column) => <td key={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
+                  {order.columns.map((column) => <td key={column.key} data-column={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
                 </tr>)}</tbody>
               </table>
               {!filtered.length && <p className="empty">Bu filtrelerle eşleşen görev yok.</p>}

@@ -25,7 +25,6 @@ const GUIDE_FROM = 3;
 const PEEK_OPEN_MS = 90;
 const PEEK_CLOSE_MS = 220;
 
-const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 const coarsePointer = () => Boolean(globalThis.window?.matchMedia?.('(pointer: coarse)')?.matches);
 
 /** Okunan turun sırası: okuma çizgisinin üstündeki son soru; alt kenarda her zaman son tur. */
@@ -46,7 +45,8 @@ function useReadingPlace(scrollRef, turns, reading) {
   const [place, setPlace] = useState({ key: null, passed: false, scrolled: false });
   const chosen = useRef(null);
   const turnNodes = useRef([]);
-  const read = useCallback(() => {
+  const read = useCallback((release = false) => {
+    if (release === true) chosen.current = null;
     const node = scrollRef.current;
     const sections = turnNodes.current;
     if (!sections.length) return;
@@ -73,22 +73,20 @@ function useReadingPlace(scrollRef, turns, reading) {
     if (!node?.addEventListener) return undefined;
     let frame = 0;
     const schedule = () => { frame ||= requestAnimationFrame(() => { frame = 0; read(); }); };
-    const release = (event) => {
-      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.isComposing) return;
-      if (event.type === 'wheel' && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) return;
-      if (event.type === 'keydown' && (!SCROLL_KEYS.has(event.key) || event.target.closest('input, textarea, button'))) return;
-      if (event.type === 'pointerdown' && (event.target !== node || event.offsetX < node.clientWidth)) return;
-      chosen.current = null;
+    const focus = event => {
+      const section = event.target.closest?.('[data-turn]');
+      if (section?.parentElement !== node || chosen.current === section) return;
+      chosen.current = section;
+      read();
     };
-    const intents = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
+    node.addEventListener('focusin', focus);
     node.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
-    for (const type of intents) node.addEventListener(type, release, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       node.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
-      for (const type of intents) node.removeEventListener(type, release);
+      node.removeEventListener('focusin', focus);
     };
   }, [scrollRef, read]);
   return { ...place, chosen, turnNodes, read };
@@ -104,7 +102,7 @@ function QuestionList({ id, view, turns, currentKey, focused, listRef, onPick, .
     if (query) { rows.current.scrollTop = 0; return; }
     const row = rows.current.querySelector('[aria-current]');
     if (row) rows.current.scrollTop = row.offsetTop - rows.current.clientHeight / 2;
-  }, [query]);
+  }, [query, search]);
   useEffect(() => {
     if (!focused) return;
     const row = rows.current.querySelector('[aria-current]') || rows.current.querySelector('button');
@@ -172,18 +170,26 @@ export function ConversationGuide({ turns, scrollRef, reading, view, goTo, follo
   const listRef = useRef(null);
   const openerRef = useRef(null);
   const peekTimer = useRef(null);
+  const ownedFocus = useRef(null);
+  const trackFocus = event => { ownedFocus.current = event.target; };
+  const releaseFocus = event => {
+    if (event.target.isConnected) ownedFocus.current = null;
+  };
   const found = turns.findIndex((turn) => turn.key === currentKey);
   const current = found < 0 ? turns.length - 1 : found;
   const available = turns.length >= (view === 'sabit' ? 1 : GUIDE_FROM);
   useLayoutEffect(() => {
-    if (!available && list && document.activeElement === document.body) scrollRef.current?.focus({ preventScroll: true });
+    if (ownedFocus.current && !ownedFocus.current.isConnected && document.activeElement === document.body) {
+      ownedFocus.current = null;
+      (listRef.current?.querySelector('input') ?? scrollRef.current)?.focus({ preventScroll: true });
+    }
     const rail = openerRef.current;
     if (!rail || view !== 'serit') return;
     const mark = rail.children[current];
     if (mark && (mark.offsetTop < rail.scrollTop || mark.offsetTop + mark.offsetHeight > rail.scrollTop + rail.clientHeight)) {
       rail.scrollTop = mark.offsetTop - rail.clientHeight / 2;
     }
-  }, [available, current, list, scrollRef, view]);
+  }, [available, current, list, scrollRef, view, turns]);
   const place = `Soru ${current + 1} / ${turns.length}`;
   // Sorunun kendisi ekrandayken satır onu yinelemez, yalnız yerini söyler: listeye her yerden ulaşılır.
   const rowShown = passed || rowInUse || Boolean(list) || (scrolled && turns.length >= GUIDE_FROM);
@@ -254,7 +260,7 @@ export function ConversationGuide({ turns, scrollRef, reading, view, goTo, follo
     const inside = (target) => listRef.current?.contains(target) || openerRef.current?.contains(target);
     const onKeyDown = (event) => {
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-      if (list === 'peek' && !inside(event.target)) {
+      if (suspended || !inside(event.target)) {
         setList(null);
         return;
       }
@@ -268,7 +274,7 @@ export function ConversationGuide({ turns, scrollRef, reading, view, goTo, follo
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
-  }, [list, closeList]);
+  }, [list, closeList, suspended]);
 
   const peek = (event) => {
     if (suspended || event.pointerType !== 'mouse') return;
@@ -280,7 +286,12 @@ export function ConversationGuide({ turns, scrollRef, reading, view, goTo, follo
     if (list !== 'open' && !listRef.current?.contains(document.activeElement)) peekTimer.current = setTimeout(() => setList((shown) => (shown === 'peek' && !listRef.current?.contains(document.activeElement) ? null : shown)), PEEK_CLOSE_MS);
   };
   const toggleList = () => (list === 'open' ? closeList() : setList('open'));
-  const opener = { type: 'button', ref: openerRef, 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(list), 'aria-controls': list ? listId : undefined };
+  const opener = { type: 'button', ref: openerRef, onFocus: trackFocus, onBlur: event => {
+    releaseFocus(event);
+    if (!event.relatedTarget || listRef.current?.contains(event.relatedTarget)) return;
+    if (list === 'open') setList(null);
+    else if (!listRef.current?.matches(':hover')) leavePeek();
+  }, 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(list), 'aria-controls': list ? listId : undefined };
   const onPick = (key) => {
     if (list === 'open') setList(null);
     go(key);
@@ -330,8 +341,13 @@ export function ConversationGuide({ turns, scrollRef, reading, view, goTo, follo
       {list && available && (
         <QuestionList id={listId} view={view} turns={turns} currentKey={turns[current].key} focused={list === 'open'} listRef={listRef} onPick={onPick}
           onPointerEnter={() => clearTimeout(peekTimer.current)} onPointerLeave={leavePeek}
-          onFocus={(event) => { if (event.target.tagName === 'INPUT') setList('open'); }}
-          onBlur={(event) => { if (list === 'open' && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !openerRef.current?.contains(event.relatedTarget)) setList(null); }} />
+          onFocus={(event) => { trackFocus(event); if (event.target.tagName === 'INPUT') setList('open'); }}
+          onBlur={(event) => {
+            releaseFocus(event);
+            if (event.currentTarget.contains(event.relatedTarget) || openerRef.current?.contains(event.relatedTarget)) return;
+            if (list === 'peek' && !event.currentTarget.matches(':hover')) leavePeek();
+            else if (list === 'open' && event.relatedTarget) setList(null);
+          }} />
       )}
       {sourceSlot && turns.length > 0 && createPortal(<ReadingSources answer={turns[current].answer} />, sourceSlot)}
       <span className="sr-only" role="status">{spoken}</span>

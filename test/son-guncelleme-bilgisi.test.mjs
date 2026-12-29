@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { act } from 'react';
 import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 import { dataRefreshTime } from '../src/components/shell/dataRefreshLabel.js';
 import { appStateReducer, createInitialState } from '../src/state/appState.js';
@@ -73,4 +74,20 @@ test('arka plan yenilemesi geçici hatada sessiz kalır, veri eskiyince hatayı 
   await run({ refreshMode: 'automatic' });
   assert.equal(state.dataStatus, 'ready');
   assert.equal(state.loadError, null);
+});
+
+test('hesap menüsünde gün değişimi ağ isteği olmadan tarihi görünür kılar', t => {
+  const before = new Date(2026, 11, 29, 23, 59, 59);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: before.getTime() });
+  const lastRefreshedAt = before.toISOString();
+  const view = mountDom(SidebarUserPanel, { theme: 'light', signOutState: {} }, { dataLifecycle: { lastRefreshedAt } });
+  try {
+    click(view.host.querySelector('.user-chip'));
+    const note = () => document.querySelector('.action-menu-note').textContent;
+    const first = note();
+    assert.ok(first.startsWith('Son güncelleme 23:59'));
+    act(() => t.mock.timers.tick(1001));
+    assert.notEqual(note(), first);
+    assert.ok(note().startsWith('Son güncelleme ' + dataRefreshTime(lastRefreshedAt)));
+  } finally { view.unmount(); }
 });

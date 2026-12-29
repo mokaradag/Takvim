@@ -61,11 +61,13 @@ export function useStudioReview({ draft, doc, readOnly, invalid = null, onReview
   };
 
   /** Bölümün incelendi işaretini değiştirir. Sunucu kabul ederse ve bölüm yeni işaretlendiyse `true` döner. */
-  const toggle = async (view) => {
+  const toggle = async (view, onConfirmed) => {
     if (busy || readOnly) return false;
     setBusy(true);
     try {
-      return Boolean(await onReviewed(view.section.kimlik, !view.reviewed, draft.surum)) && !view.reviewed;
+      const saved = await onReviewed(view.section.kimlik, !view.reviewed, draft.surum, onConfirmed);
+      if (saved && view.reviewed) setAnnouncement('Bölüm incelemesi geri alındı.');
+      return !view.reviewed && saved;
     } finally {
       setBusy(false);
     }
@@ -155,10 +157,13 @@ export function useReviewSelection(review, active) {
   const toggle = async (event) => {
     const origin = event.currentTarget;
     const started = selection.current;
-    if (!await review.toggle(view)) return;
+    let confirmed;
+    const saved = await review.toggle(view, sections => { confirmed = sections; });
+    if (!saved) return;
     // Odak inceleme düğmesinden başka bir denetime (işaret listesi, açıklama kartı) geçtiyse bölüm değiştirilmez.
     if (selection.current !== started || ![origin, document.body, null].includes(document.activeElement)) return;
-    const next = reviewable.find((item) => item.kimlik !== section.kimlik && !isReviewed(item.kimlik));
+    const reviewed = confirmed ? new Set(confirmed.filter(item => item.incelendi).map(item => item.kimlik)) : null;
+    const next = reviewable.find(item => item.kimlik !== section.kimlik && !(reviewed ? reviewed.has(item.kimlik) : isReviewed(item.kimlik)));
     review.setAnnouncement(next ? `Sıradaki bölüm: ${review.titleOf(next.kimlik)}` : 'Bütün bölümler incelendi.');
     if (!next) return;
     // Bölüm değişince inceleme düğmesi yenilenebilir; odağın orada olduğu bu yüzden şimdi okunur.

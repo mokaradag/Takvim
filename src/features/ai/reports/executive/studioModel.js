@@ -129,7 +129,14 @@ export function recordGenerationStage(generation, { asama, durum, gecenMs }, at)
   const previous = generation.times?.[asama];
   const time = durum === 'basladi' ? { at, from: gecenMs }
     : { ...previous, ms: Number.isFinite(gecenMs) && Number.isFinite(previous?.from) ? Math.max(0, gecenMs - previous.from) : null };
-  return { ...generation, stages: { ...generation.stages, [asama]: durum }, times: { ...generation.times, [asama]: time } };
+  // Uykuda duran tarayıcı saatini sunucunun ölçümüyle ileri taşı, gecikmiş bildirimde geri alma.
+  const elapsed = Math.max(generationElapsed(generation, at), Number.isFinite(gecenMs) ? gecenMs : 0);
+  return { ...generation, elapsed, receivedAt: at, stages: { ...generation.stages, [asama]: durum }, times: { ...generation.times, [asama]: time } };
+}
+
+export function generationElapsed(generation, now) {
+  const { elapsed = 0, receivedAt = generation.startedAt } = generation;
+  return elapsed + Math.max(0, now - receivedAt);
 }
 
 /** Üretim ekranının satırları: her evrenin adı, durumu ve ölçülen süresi. Ölçülmeyen süre boş kalır. */
@@ -275,7 +282,10 @@ export function revealStudioElement(element, { alignStart = false, behavior = 'i
   const target = element.getBoundingClientRect();
   const zoom = appZoom();
   const scrollPadding = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
-  const visibleTop = viewport.top + scrollPadding * zoom;
+  const tabs = element.closest?.('.ers-side')?.querySelector('.ers-panel-tabs');
+  const cover = tabs && !tabs.contains(element) && getComputedStyle(tabs).position === 'sticky'
+    ? tabs.getBoundingClientRect().bottom : viewport.top;
+  const visibleTop = Math.max(cover, viewport.top + scrollPadding * zoom);
   const topOffset = target.top - visibleTop;
   if (alignStart) {
     const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;

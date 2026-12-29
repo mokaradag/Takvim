@@ -125,7 +125,7 @@ function AnswerLine({ answer, evidence, listId, listed, onList, trail }) {
 
 /**
  * Yanıtın tek satırı. Hazırlanırken im çalışır; tamamlanınca aynı im taşa döner ve satır yanıtın künyesi olur.
- * Adım izinde geride kalan adımlar satırın altında birikir, yanıt gelince künyedeki düğmeye toplanır.
+ * Adım izinde geride kalan adımlar satırın üstünde birikir, yanıt gelince künyedeki düğmeye toplanır.
  */
 function AnswerFoot({ answer, active, view, progress }) {
   const [listed, setListed] = useState(false);
@@ -134,7 +134,7 @@ function AnswerFoot({ answer, active, view, progress }) {
   const evidence = (!active && answer.evidence) || [];
   const shown = listed && evidence.length > 0;
   const written = Boolean(answer?.content);
-  const line = active && <PhaseLine written={written} phase={progress?.phase} topic={progress?.topic} startedAt={progress?.startedAt} />;
+  const line = active && <PhaseLine written={written} phase={progress?.phase} topic={progress?.topic} startedAt={progress?.startedAt} startedTick={progress?.startedTick} />;
   const passed = view === 'iz' && !active ? passedStepLabels(answer.steps).length : 0;
   const trail = passed > 0 && (
     <button type="button" className="rota-assistant-foot-action" aria-expanded={trailOpen} aria-controls={trailOpen ? `${listId}-adim` : undefined} onClick={() => setTrailOpen((open) => !open)}>
@@ -143,13 +143,13 @@ function AnswerFoot({ answer, active, view, progress }) {
   );
   return (
     <>
+      {active && view === 'iz' && !written && <StepList steps={progress?.steps} reserved={progress?.grounded} />}
       {active && view === 'tas' && !written ? <div className="rota-assistant-filling"><FillingStone passed={progress?.steps?.length} /><div>{line}</div></div> : (
         <div className="rota-assistant-foot">
           <AssistantMark size={20} working={active} />
           {line || <AnswerLine answer={answer} evidence={evidence} listId={listId} listed={shown} onList={() => setListed((open) => !open)} trail={trail} />}
         </div>
       )}
-      {active && view === 'iz' && !written && <StepList steps={progress?.steps} reserved={progress?.grounded} />}
       {trail && trailOpen && <StepList id={`${listId}-adim`} steps={answer.steps} />}
       {shown && <SourceList id={listId} evidence={evidence} />}
     </>
@@ -266,7 +266,7 @@ export function AssistantTurn({ turn, asker = null, reducedMotion = false, progr
   return (
     <section className="rota-assistant-turn" data-turn={turn.key} ref={section}
       onFocusCapture={event => { noticeFocused.current = Boolean(event.target.closest('.rota-assistant-notice-actions')); }}
-      onBlurCapture={event => { if (event.relatedTarget) noticeFocused.current = false; }}>
+      onBlurCapture={event => { if (event.relatedTarget || (event.target.isConnected && !event.target.disabled)) noticeFocused.current = false; }}>
       <UserMessage content={user.content} contextTrimmed={turn.contextTrimmed} asker={asker} />
       <div className={`rota-assistant-answer is-${status}`} aria-busy={active || undefined}>
         <span className="sr-only">Bilgin: </span>

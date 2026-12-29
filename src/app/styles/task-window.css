@@ -423,6 +423,8 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   padding: calc(var(--strip-scale) + 6px) 0 calc(var(--strip-foot) + 6px);
 }
 
+.date-strip:has(.date-strip-end) { margin-right: 34px; }
+
 /* Çizim yüzeyi: ölçek üstünde, termin yazısı altında kalır. */
 .date-strip-scale {
   position: absolute;

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { GuideEmpty, GuideSearch, GuideSteps, GuideText } from './GuideParts.jsx';
 import { GUIDE_GROUPS, searchGuide } from './guideTopics.js';
@@ -96,6 +96,9 @@ function GuideQuestions({ topics, actions, part: opened, selected }) {
 export function HelpView({ topics, layout, target, onTarget, actions }) {
   const [query, setQuery] = useState('');
   const [listOpen, setListOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (target?.revision) setListOpen(false);
+  }, [target?.revision]);
   const heading = useRef(null);
   const topic = topics.find(({ id }) => id === target?.topic) || topics[0];
   if (layout === 'sorular') return <GuideQuestions key={target?.revision} topics={topics} actions={actions} selected={target?.topic} part={target?.part} />;

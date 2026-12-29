@@ -370,7 +370,7 @@
 
   .composer-column .task-section:has(> .rel-editor, > .recurrence-editor) > .task-section-head { min-height: 38px; }
 
-  .composer-column .date-strip { margin: 0 0 0 96px; }
+  .composer-column .date-strip { margin-left: 96px; }
 }
 
 /* Yer varsa zaman şeridi ile tarih alanları yan yanadır. */
@@ -469,6 +469,14 @@
 }
 
 .composer-group .task-section:has(> .rel-editor, > .recurrence-editor) > .task-section-head { grid-area: 1 / 2; }
+
+@container composer-column (width <= 340px) {
+  .composer-group .task-section > .rel-editor { grid-column: 1 / -1; }
+  .composer-column .composer-group .rel-item { grid-template-columns: minmax(0, 1fr) 28px; }
+  .composer-group .rel-name { grid-column: 1; }
+  .composer-group .rel-item > .icon-btn { grid-column: 2; }
+  .composer-group :is(.rel-type-select, .rel-lag) { grid-column: 1 / -1; }
+}
 
 .composer-group .task-section > * + * { margin-top: 0; }
 

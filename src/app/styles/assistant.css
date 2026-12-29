@@ -187,6 +187,12 @@
   min-height: 80px;
 }
 
+.rota-assistant-body > .rota-assistant-notice {
+  max-height: 45%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .rota-assistant-body > .rota-assistant-notice,
 .rota-assistant-body > [role="alert"]:not(.rota-assistant-scroll) { margin-inline: var(--gutter); }
 
@@ -605,6 +611,7 @@
   color: var(--text-dim);
 }
 .rota-assistant-history-filter:hover { background: var(--bg-hover); }
+
 .rota-assistant-history-filter:focus-within {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
@@ -2064,6 +2071,12 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.assistant-chart:is(.is-bar, .is-stacked, .is-percentStacked) .assistant-chart-person .assistant-chart-label {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
 }
 
 .assistant-chart-value {
@@ -3841,9 +3854,10 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   .conversation-print .assistant-chart { display: block; contain: none; white-space: normal; }
   .conversation-print .assistant-chart-head { break-after: avoid; }
   /* Bir sayfaya sığan tablo ve grafik bölünmez; uzunu satır aralarından sürer. */
-  .conversation-print .answer-sheet:not(:has(tbody > tr:nth-child(16))),
+  .conversation-print :is(.answer-sheet, .assistant-md-table):not(:has(tbody > tr:nth-child(16))),
   .conversation-print .assistant-chart:not(:has(.assistant-chart-bars > li:nth-child(16), .assistant-chart-date-row:nth-child(16), .conversation-chart-values tbody tr:nth-child(16))) { break-inside: avoid; }
   /* Kısa tablo onu tanıtan paragraftan ayrılmaz. Sayfayı dolduran tabloda bu bağ neredeyse boş sayfa bırakırdı. */
+  .conversation-print p + .assistant-md-table:not(:has(tbody > tr:nth-child(13))),
   .conversation-print p + .answer-sheet:not(:has(tbody > tr:nth-child(9))),
   .conversation-print p + .answer-sheet:not(:has(.assistant-chart, tbody > tr:nth-child(13))) { break-before: avoid; }
   .conversation-print .assistant-chart-data { display: none; }

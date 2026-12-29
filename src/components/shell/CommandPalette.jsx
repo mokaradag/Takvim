@@ -10,7 +10,7 @@ const TASK_ROW_LIMIT = 50;
 
 const GROUPS = [['nav', 'Sayfalar'], ['cmd', 'Komutlar'], ['task', 'Görevler']];
 
-const rowKey = (item) => `${item.kind}:${item.task?.id ?? item.label}`;
+const rowKey = (item) => `${item.kind}:${item.task?.id ?? item.id ?? item.label}`;
 const mixedCase = text => text.replace(/ı/g, 'i');
 const mixedQuery = text => /[\s-]/u.test(text) ? mixedCase(text) : null;
 const lowerTr = (text) => text.toLocaleLowerCase('tr-TR');
@@ -108,7 +108,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
         if (result?.ok === false && !result.pending) setFailure(result.error?.message || 'Görev taslağı açılamadı.');
         else onClose();
       } }] : []),
-      ...(onToggleScreen ? [{ kind: 'cmd', icon: screenActive ? 'Minimize' : 'Maximize', label: screenFocused ? 'Görünümden çık' : screenActive ? 'Tam ekrandan çık' : 'Tam ekran', action: () => { onToggleScreen(); onClose(); } }] : []),
+      ...(onToggleScreen ? [{ kind: 'cmd', id: 'fullscreen', icon: screenActive ? 'Minimize' : 'Maximize', label: screenFocused ? 'Görünümden çık' : screenActive ? 'Tam ekrandan çık' : 'Tam ekran', action: () => { onToggleScreen(); onClose(); } }] : []),
       { kind: 'cmd', icon: 'Sun', label: 'Tema: Açık', action: () => { onSetTheme('light'); onClose(); } },
       { kind: 'cmd', icon: 'Moon', label: 'Tema: Koyu', action: () => { onSetTheme('dark'); onClose(); } }
     ].map(searchable);

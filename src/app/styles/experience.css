@@ -508,7 +508,9 @@ body.high-contrast.theme-dark .ai-access-card {
 
 :is(.guide-article, .guide-questions) dl > div {
   display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 4px;
+  overflow-wrap: anywhere;
 }
 
 :is(.guide-article, .guide-questions) dd { margin: 0; }

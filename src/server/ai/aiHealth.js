@@ -279,7 +279,7 @@ export function aiIntegrationCard() {
   return {
     configured: true,
     state: health.state,
-    message: `İstekler OpenAI uyumlu sektör içi uca gider. ${health.message}`,
+    message: `İstekler OpenAI uyumlu kurum içi uca gider. ${health.message}`,
     testable: true
   };
 }

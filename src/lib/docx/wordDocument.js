@@ -126,7 +126,7 @@ function table({ header = null, rows, align = [] }, context, { level, style }) {
     properties,
     tag('w:tblGrid', null, widths.map((width) => tag('w:gridCol', { 'w:w': width }))),
     header ? tableRow(header, { ...options, style: 'TabloBasligi', properties: tag('w:tblHeader') }) : '',
-    rows.map((row) => tableRow(row, { ...options, style: 'Tablo' }))) + paragraph('Aralik', '');
+    rows.map((row, index) => tableRow(row, { ...options, style: rows.length < 16 && index < rows.length - 1 ? 'TabloDevami' : 'Tablo' }))) + paragraph('Aralik', '');
 }
 
 function list(block, context, { level, style, quotes = 0 }) {
@@ -229,6 +229,7 @@ const STYLES = [
   { id: 'Liste', name: 'Liste', paragraphXml: spacing({ after: 40 }) },
   { id: 'Kod', name: 'Kod', paragraphXml: CODE_SHADE, runXml: CODE_FONT + points(19) },
   { id: 'Tablo', name: 'Tablo', paragraphXml: spacing({ before: 50, after: 50, line: 240, lineRule: 'auto' }), runXml: points(20) },
+  { id: 'TabloDevami', name: 'Bağlı Tablo Satırı', base: 'Tablo', paragraphXml: KEEP_NEXT },
   { id: 'TabloBasligi', name: 'Tablo Başlığı', base: 'Tablo', paragraphXml: KEEP_NEXT, runXml: BOLD + MUTED + points(18) },
   { id: 'Aralik', name: 'Aralık', paragraphXml: spacing({ after: 60, line: 120, lineRule: 'exact' }) }
 ];

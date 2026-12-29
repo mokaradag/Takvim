@@ -18,6 +18,9 @@ const isUpKey = ({ key, shiftKey }) => UP_KEYS.has(key) || (key === ' ' && shift
 /** İç alanın hareket yönünde kaydırma payı var mı? */
 function scrollsWithin(target, node, down = false) {
   for (let inner = target; inner && inner !== node; inner = inner.parentElement) {
+    const style = window.getComputedStyle(inner);
+    const overflow = style.overflowY || style.overflow;
+    if (overflow && !['auto', 'scroll', 'overlay'].includes(overflow)) continue;
     if (down ? remaining(inner) >= MOVE_PX : inner.scrollTop > 0) return true;
   }
   return false;
@@ -32,7 +35,7 @@ function scrollsWithin(target, node, down = false) {
 export function useConversationFollow({ conversationKey, turnCount, reading, hasNotice, growth, waiting, reducedMotion = false }) {
   const scrollRef = useRef(null);
   const placeRef = useRef({ following: true, top: 0, held: false, gliding: false });
-  const touchRef = useRef(0);
+  const touchRef = useRef(null);
   const [following, setFollowing] = useState(true);
 
   const setFollow = useCallback((next) => {
@@ -101,7 +104,15 @@ export function useConversationFollow({ conversationKey, turnCount, reading, has
     if ((next && !place.held) !== place.following) setFollow(next && !place.held);
   };
 
+  const manual = () => {
+    placeRef.current.navigating = false;
+    reading?.current?.(true);
+  };
+
   const onUse = (event) => {
+    const surface = scrollRef.current;
+    if (!surface?.contains(event.target)) return;
+    if (event.type === 'pointerdown' && event.target === surface && event.nativeEvent.offsetX >= surface.clientWidth) manual();
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key) || !isControl(event.target)) return;
     placeRef.current.held = true;
     const node = scrollRef.current;
@@ -129,25 +140,35 @@ export function useConversationFollow({ conversationKey, turnCount, reading, has
 
   const onWheel = ({ deltaX, deltaY, ctrlKey, shiftKey, target }) => {
     if (ctrlKey || shiftKey || !deltaY || Math.abs(deltaX) > Math.abs(deltaY) || !scrollRef.current?.contains(target)) return;
-    placeRef.current.navigating = false;
+    if (scrollsWithin(target, scrollRef.current, deltaY > 0)) return;
+    manual();
     if (deltaY < 0) leave(target);
     else resumeAtEnd(target);
   };
 
-  const onTouchStart = ({ touches }) => { touchRef.current = touches[0].clientY; };
+  const clearTouch = () => { touchRef.current = null; };
+  const onTouchStart = ({ touches }) => {
+    touchRef.current = touches.length === 1 ? { origin: touches[0], last: touches[0] } : null;
+  };
 
   const onTouchMove = ({ touches, target }) => {
-    if (touches.length !== 1 || !scrollRef.current?.contains(target)) return;
-    placeRef.current.navigating = false;
-    const delta = touches[0].clientY - touchRef.current;
-    touchRef.current = touches[0].clientY;
-    if (delta > MOVE_PX) leave(target);
-    if (delta < -MOVE_PX) resumeAtEnd(target);
+    const gesture = touchRef.current;
+    if (!gesture || touches.length !== 1 || touches[0].identifier !== gesture.origin.identifier) return clearTouch();
+    if (!scrollRef.current?.contains(target)) return;
+    const point = touches[0];
+    const delta = point.clientY - gesture.last.clientY;
+    gesture.last = point;
+    if (Math.abs(delta) <= MOVE_PX || Math.abs(point.clientX - gesture.origin.clientX) >= Math.abs(point.clientY - gesture.origin.clientY)) return;
+    if (scrollsWithin(target, scrollRef.current, delta < 0)) return;
+    manual();
+    if (delta > 0) leave(target);
+    else resumeAtEnd(target);
   };
 
   const onKeyDown = (event) => {
     if (event.defaultPrevented || event.altKey || event.nativeEvent?.isComposing || !scrollRef.current?.contains(event.target)) return;
-    if (isUpKey(event) || ['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) placeRef.current.navigating = false;
+    if (isControl(event.target) || event.target.closest?.('input, textarea, select') || scrollsWithin(event.target, scrollRef.current, !isUpKey(event))) return;
+    if (isUpKey(event) || ['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) manual();
     if (event.key === 'End') resumeAtEnd(event.target);
     if (isUpKey(event)) leave(event.target);
     else if (['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) placeRef.current.gliding = false;
@@ -174,5 +195,5 @@ export function useConversationFollow({ conversationKey, turnCount, reading, has
     node.scrollTo({ top, behavior: reducedMotion || near ? 'auto' : 'smooth' });
   };
 
-  return { scrollRef, following, jump, goTo, handlers: { onScroll, onFocus: () => { placeRef.current.gliding = false; }, onWheel, onTouchStart, onTouchMove, onKeyDown, onPointerDownCapture: onUse, onKeyDownCapture: onUse } };
+  return { scrollRef, following, jump, goTo, handlers: { onScroll, onFocus: () => { placeRef.current.gliding = false; }, onWheel, onTouchStart, onTouchMove, onTouchEnd: clearTouch, onTouchCancel: clearTouch, onKeyDown, onPointerDownCapture: onUse, onKeyDownCapture: onUse } };
 }

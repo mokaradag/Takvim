@@ -81,6 +81,8 @@ Outlook davetleri ve görev atama bildirimleri aynı SMTP taşımasını paylaş
 
 ## Dağıtım ve Windows kabulü
 
+“Toplu hatırlatma bu kurulumda henüz açık değil” iletisini alan kullanıcı sistem yöneticisine başvurmalıdır. Yönetici, alıcı bazlı hatırlatmalar için 0021 yükseltmesinin uygulandığını aşağıdaki sırayla doğrular.
+
 1. Etkin zamanlayıcıyı ve eski Node örneklerini durdurun. Veritabanının yedeğini alın. Yeni kurulumda `MR_Create_Durable_Persistence.sql` çalıştırın. Mevcut kurulumda 0020’den sonra `MR_Upgrade_0021_Recipient_Reminders.sql` betiğini uygulayın. Betik tekrar çalıştırılabilir. Yaklaşan görev ayarları, tek görev şablonları ve denetim kayıtları korunur. Şema yükseltilmeden tek görev gönderimi ve önceki otomatik akış çalışmaya devam eder.
 2. Kurumsal SQL Server’a Windows tümleşik kimliğiyle erişen hizmet hesabı ve ODBC Driver 18’i doğrulayın. Hizmet hesabının Rota tabloları üzerindeki mevcut yetkileri ve yeni `MR_ReminderMessages` tablosu için normal okuma ve yazma yetkisi olmalıdır. Veritabanı uyumluluk düzeyi `OPENJSON` için en az 130 olmalıdır. `npm ci`, `npm run build` ve `npm run start:prod` ile hizmeti başlatın. Ortamı ve kurulum önekini [kalıcı kurulum belgesine](KALICI-VERI-SAKLAMA.md) göre doğrulayın.
 3. Windows Görev Zamanlayıcı’da kurumun onaylı hizmet hesabıyla saatte bir çalıştırın. Aşağıdaki betiği gizli anahtarı yalnız hizmet sürecine sağlayacak şekilde yapılandırın. Çakışan çalıştırmalar için yeni örnek başlatmama seçeneğini kullanın.

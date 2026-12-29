@@ -830,7 +830,12 @@ export async function bilginUzunKonusma(page) {
   }
   await soruBasta(page, 0);
   // Kaydırma okunan soruyu izler ve yalnızca gezinme denetimini yeniden çizer.
-  await page.locator('.rota-assistant-thread').evaluate((el) => { el.dispatchEvent(new Event('wheel')); el.scrollTop = el.scrollHeight / 2; });
+  const hareket = await page.locator('.rota-assistant-thread').evaluate((el) => {
+    const kutu = el.getBoundingClientRect();
+    return { x: kutu.left + 6, y: kutu.top + kutu.height / 2, mesafe: el.scrollHeight / 2 - el.scrollTop };
+  });
+  await page.mouse.move(hareket.x, hareket.y);
+  await page.mouse.wheel(0, hareket.mesafe);
   await page.waitForFunction(() => { const n = Number(document.querySelector('.rota-guide-rail').getAttribute('aria-label').match(/\d+/u)[0]); return n > 15 && n < 35; });
   assert.deepEqual(await page.evaluate(() => window.__istekler), [], 'Gezinme istek göndermemeli.');
 }

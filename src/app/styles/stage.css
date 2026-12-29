@@ -45,12 +45,12 @@
   background: var(--bg);
 }
 
-.stage-company-logo { margin-left: auto; }
+.stage-company-logo { margin-left: auto; min-width: 0; }
 
 .stage-company-logo img {
   display: block;
   width: auto;
-  max-width: 220px;
+  max-width: min(100%, 220px);
   height: 36px;
   object-fit: contain;
   object-position: right center;
@@ -624,7 +624,7 @@
 
   .stage-company-logo img {
     height: 24px;
-    max-width: 132px;
+    max-width: min(100%, 132px);
   }
 
   .stage-heptagon { width: 120px; }

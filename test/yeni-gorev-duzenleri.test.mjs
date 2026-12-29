@@ -386,3 +386,28 @@ test('boş ilk satır, sıfır, bininci madde ve alt listeler düz metinde korun
   assert.match(planGroupSummaries({ wbsId: 'eski' }).wbs, /erişilemiyor/);
   assert.match(planGroupSummaries({ recurrence: 'FREQ=DAILY;COUNT=5' }, [], { generateSeries: true }).recurrence, /hazırlanmış/);
 });
+
+test('boş maddeyi kapatırken sonraki satırların ayraçları değişmez', () => {
+  const metin = '1. A\n2.\tB\n3.\u00a0C';
+  const ek = continueNoteList(metin, 4);
+  assert.equal(ek.insert, '\n2. \n3.\tB\n4.\u00a0C');
+  for (const bas of ['1. ', '• ']) {
+    const satir = bas + 'Bir ';
+    const ilk = continueNoteList(satir, satir.length - 1);
+    assert.equal(continueNoteList(bas + 'Bir' + ilk.insert + ' ', ilk.start).insert, '');
+  }
+});
+
+test('yapıştırılan not iki liste dönüşümünde geri ve ileri alınabilir', (t) => {
+  const { view, state } = openWindow(t);
+  const note = view.host.querySelector('#yeni-gorev-not');
+  enter(note, 'Bir\nİki');
+  note.setSelectionRange(0, 7);
+  click(button('Madde işaretli liste', view.host));
+  click(button('Numaralı liste', view.host));
+  for (const [ileri, beklenen] of [[false, '• Bir\n• İki'], [false, 'Bir\nİki'], [true, '• Bir\n• İki'], [true, '1. Bir\n2. İki']]) {
+    key('z', note, { ctrlKey: true, shiftKey: ileri });
+    assert.equal(state.selectedTask.description, beklenen);
+    assert.equal(note.value, beklenen);
+  }
+});

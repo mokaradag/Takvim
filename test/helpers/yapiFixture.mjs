@@ -47,7 +47,7 @@ export function openStructure(t, { tasks = TASKS, wbs = NODES, project = PROJECT
     tasks, projects, wbs, people: [], calendars: [], baselines: [], taskBaselineSnapshots: [], currentUser, session: { dataMode }, selectedTask: null,
     workspace: { mode: 'project', selectedProjectId: project.id, activeProjectId: project.id, selectedProject: project, tasks, projects, wbs, people: [] },
     schedule: buildPortfolioSchedule({ tasks, projects }),
-    actions: Object.fromEntries(['openTask', 'addWbsChild', 'renameWbs', 'reparentWbs', 'moveWbsNode', 'deleteWbs', 'moveTasksToWbs'].map((name) => [name, action(name)])),
+    actions: Object.fromEntries(['openTask', 'reloadData', 'addWbsChild', 'renameWbs', 'reparentWbs', 'moveWbsNode', 'deleteWbs', 'moveTasksToWbs'].map((name) => [name, action(name)])),
     ...extra
   };
   function Screen() {

@@ -59,6 +59,31 @@ test('tanınmayan tam ekran tercihi tarayıcı tam ekranına döner', () => {
   assert.deepEqual(SCREEN_VIEWS.map(({ id }) => resolveScreenView(id)), ['tarayici', 'odak', 'ikisi']);
 });
 
+test('açılışta tam ekran ilk tıklamayı bekler, sayfa yüklemesinde bir kez denenir', async (t) => {
+  const tarayici = browser(t);
+  const kabuk = open(t, { preference: 'tarayici', openAtStart: true, ready: false });
+  click(kabuk.host.querySelector('h1'));
+  assert.equal(tarayici.requests.length, 0, 'karşılama açıkken başlamaz');
+  kabuk.render({ preference: 'tarayici', openAtStart: true, ready: true, onView: () => {} });
+  key('Escape', kabuk.host.querySelector('h1'));
+  assert.equal(tarayici.requests.length, 0, 'Esc tam ekran başlatmaz');
+  kabuk.host.querySelector('h1').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, keyCode: 229 }));
+  assert.equal(tarayici.requests.length, 0, 'IME başlangıcı tam ekran başlatmaz');
+  window.addEventListener('click', event => event.stopPropagation(), { capture: true, once: true });
+  click(kabuk.host.querySelector('h1'));
+  assert.equal(tarayici.requests.length, 0, 'sürüklemenin bastırdığı tıklama tam ekran başlatmaz');
+  click(kabuk.host.querySelector('h1'));
+  await settle();
+  assert.equal(tarayici.requests.length, 1);
+  await tarayici.leave();
+  click(kabuk.host.querySelector('h1'));
+  await settle();
+  const again = open(t, { preference: 'tarayici', openAtStart: true });
+  click(again.host.querySelector('h1'));
+  await settle();
+  assert.equal(tarayici.requests.length, 1, 'çıkan kullanıcı yeniden tam ekrana alınmaz');
+});
+
 test('tarayıcı tam ekranı açılır, menü yerinde kalır; çıkış düğmesi görünür ve odak başlığa döner', async (t) => {
   const tarayici = browser(t);
   const kabuk = open(t, { preference: 'tarayici' });
@@ -127,31 +152,6 @@ test('odak görünümünde Esc yalnızca başka bir iş onu kullanmıyorsa çık
   assert.equal(kabuk.screen.focused, false);
 });
 
-test('açılışta tam ekran ilk tıklamayı bekler, sayfa yüklemesinde bir kez denenir', async (t) => {
-  const tarayici = browser(t);
-  const kabuk = open(t, { preference: 'tarayici', openAtStart: true, ready: false });
-  click(kabuk.host.querySelector('h1'));
-  assert.equal(tarayici.requests.length, 0, 'karşılama açıkken başlamaz');
-  kabuk.render({ preference: 'tarayici', openAtStart: true, ready: true, onView: () => {} });
-  key('Escape', kabuk.host.querySelector('h1'));
-  assert.equal(tarayici.requests.length, 0, 'Esc tam ekran başlatmaz');
-  kabuk.host.querySelector('h1').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, keyCode: 229 }));
-  assert.equal(tarayici.requests.length, 0, 'IME başlangıcı tam ekran başlatmaz');
-  window.addEventListener('click', event => event.stopPropagation(), { capture: true, once: true });
-  click(kabuk.host.querySelector('h1'));
-  assert.equal(tarayici.requests.length, 0, 'sürüklemenin bastırdığı tıklama tam ekran başlatmaz');
-  click(kabuk.host.querySelector('h1'));
-  await settle();
-  assert.equal(tarayici.requests.length, 1);
-  await tarayici.leave();
-  click(kabuk.host.querySelector('h1'));
-  await settle();
-  const again = open(t, { preference: 'tarayici', openAtStart: true });
-  click(again.host.querySelector('h1'));
-  await settle();
-  assert.equal(tarayici.requests.length, 1, 'çıkan kullanıcı yeniden tam ekrana alınmaz');
-});
-
 test('hesap menüsü tam ekranı açar ve açıkken çıkışı gösterir', () => {
   const calls = [];
   const signOutState = { canSignOut: false };
@@ -166,5 +166,18 @@ test('hesap menüsü tam ekranı açar ve açıkken çıkışı gösterir', () =
     view.render(props(true));
     choose('Tam ekrandan çık');
     assert.deepEqual(calls, ['aç', 'çık']);
+  } finally { view.unmount(); }
+});
+
+test('açık hesap menüsünde tam ekran etiketi değişirken aynı eylem odakta kalır', () => {
+  const props = active => ({ theme: 'light', signOutState: {}, screen: { active } });
+  const view = mountDom(SidebarUserPanel, props(false));
+  try {
+    click(view.host.querySelector('.user-chip'));
+    const action = [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Tam ekran');
+    action.focus();
+    view.render(props(true));
+    assert.equal(document.activeElement, action);
+    assert.equal(action.textContent.trim(), 'Tam ekrandan çık');
   } finally { view.unmount(); }
 });

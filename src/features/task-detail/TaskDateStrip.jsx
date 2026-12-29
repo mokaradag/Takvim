@@ -1,4 +1,5 @@
 'use client';
+import { watchLayoutFallback } from '../../lib/zoom.js';
 import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
@@ -106,8 +107,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
     };
     measure();
     if (typeof ResizeObserver !== 'function') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
+      return watchLayoutFallback(strip, measure);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(strip);

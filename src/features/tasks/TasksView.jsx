@@ -1,6 +1,6 @@
 'use client';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
@@ -34,6 +34,7 @@ import { useTaskOrganizationFilter } from './useTaskOrganizationFilter.js';
 import { taskSelectionScope } from '../../state/taskDeletion.js';
 import { PageSelectionCheckbox, RowSelectionCheckbox } from './TaskTableSelectionCheckboxes.jsx';
 import { TaskBulkActions } from './TaskBulkActions.jsx';
+import { appZoom } from '../../lib/zoom.js';
 import { resolveBulkPlacement } from './bulkPlacement.js';
 import { useTaskTableSelection } from './useTaskTableSelection.js';
 
@@ -193,7 +194,23 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   const suspended = useContext(PopoversSuspended);
   const placement = resolveBulkPlacement(bulkPlacement);
   const selecting = taskSelection.selectedTasks.length > 0;
+  const restoreSelection = useRef(false);
+  useLayoutEffect(() => {
+    if (selecting || !restoreSelection.current) return;
+    restoreSelection.current = false;
+    const control = pageRef.current?.querySelector('.tasks-select-col input');
+    control?.focus({ preventScroll: true });
+    control?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [selecting]);
   if (deleted && (selecting || deleted.scope !== taskSelection.scope)) setDeleted(null);
+  const revealAboveBar = event => {
+    const scroller = event.currentTarget;
+    if (!scroller.contains(event.target)) return;
+    const bar = pageRef.current.querySelector('.tasks-bulk-bar');
+    if (!bar) return;
+    const overlap = event.target.getBoundingClientRect().bottom - bar.getBoundingClientRect().top;
+    if (overlap >= 0) scroller.scrollTop += overlap / appZoom() + 6;
+  };
   const bulkActions = (
     <TaskBulkActions
       selection={taskSelection}
@@ -201,7 +218,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
       placement={placement}
       onDelete={deleteTasks}
       onDeleted={setDeleted}
-      onCleared={() => pageRef.current?.querySelector('.tasks-select-col input')?.focus({ preventScroll: true })}
+      onCleared={() => { restoreSelection.current = true; }}
       actualDataMode={appState.session?.dataMode === 'actual'}
       restoreFocusRef={searchRef}
     />
@@ -264,7 +281,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
 
       <div className="tasks-table-card" data-covered={placement === 'baslik' && selecting ? '' : undefined}>
         {placement === 'baslik' && bulkActions}
-        <div className="tasks-table-scroll">
+        <div className="tasks-table-scroll" onFocusCapture={selecting && placement === 'alt' ? revealAboveBar : undefined}>
           <table className="tbl tasks-table" aria-label="Görevler">
             <thead>
               <PopoversSuspended.Provider value={suspended || (placement === 'baslik' && selecting)}>

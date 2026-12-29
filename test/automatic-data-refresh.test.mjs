@@ -360,6 +360,9 @@ test('oturum ve yetki hataları ile eskimiş veri mevcut hata akışına aktarı
   const iso = new Date(now).toISOString();
   const uyanis = { iso, tick: performance.now() - 60000 };
   assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'NETWORK' }, iso, now + 1800000, uyanis), true, 'uyku sonrası belirsiz tazelikte hata gizlenmez');
+  const karisik = { iso, tick: performance.now() - 600000 };
+  assert.equal(shouldSurfaceAutomaticRefreshFailure({}, iso, now + 1200000, karisik), true);
+  assert.equal(shouldSurfaceAutomaticRefreshFailure({}, iso, now + 840000, karisik), false);
   assert.ok(refreshAge(iso, uyanis, now + 3600000) < DATA_STALE_AFTER_MS, 'saat ileri alınsa da monoton süre değişmez');
   for (const saat of [now - 3600000, now + 60000]) {
     const hata = { code: 'NETWORK' };

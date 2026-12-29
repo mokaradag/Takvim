@@ -45,7 +45,7 @@ function kur(t, turns, gorunum = {}, props = {}) {
   return {
     view, alan, olcu, olay,
     ciz: (yeni) => view.render({ ...ortak, turns: yeni }),
-    kaydir: async (ust) => { act(() => alan.dispatchEvent(new window.Event('wheel'))); alan.scrollTop = ust; await olay(); },
+    kaydir: async (ust) => { act(() => alan.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, deltaY: ust > alan.scrollTop ? 80 : -80 }))); alan.scrollTop = ust; await olay(); },
     buyu: (ek) => { olcu.ek = ek; boyut(); },
     bul: (secici) => view.host.querySelector(secici),
     hepsi: (secici) => [...view.host.querySelectorAll(secici)]
@@ -233,9 +233,29 @@ test('kaynak sütunu okunan yanıtın kaynaklarını gösterir; hazırlanan yan�
   const k = kur(t, turns, {}, { sourceSlot: yer });
   await k.kaydir(0);
   assert.match(yer.textContent, /Geciken görevler/);
+  click(k.hepsi('[data-tick]')[0]);
+  act(() => k.bul('[data-turn="t2"] button').focus());
+  assert.match(yer.textContent, /Ekip yükü/);
   await k.kaydir(510);
   assert.match(yer.textContent, /Ekip yükü/);
   k.alan.scrollTop = 1e6;
   await k.olay();
   assert.match(yer.textContent, /Yanıt tamamlanınca kaynakları burada görünür/);
+});
+
+test('reddedilen üçüncü soru şeridi kaldırınca odak konuşmaya geçer', t => {
+  const k = kur(t, turlar(3, 'waiting'));
+  act(() => k.bul('.rota-guide-rail').focus());
+  k.ciz(turlar(2));
+  assert.equal(document.activeElement, k.alan);
+});
+
+test('kaydırma çubuğuyla sona dönen okur yeni satırları izler', async t => {
+  const k = kur(t, turlar(4, 'streaming'));
+  click(k.hepsi('[data-tick]')[0]);
+  await k.olay();
+  act(() => k.alan.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 480 })));
+  k.alan.scrollTop = 1e6;
+  await k.olay();
+  assert.equal(k.bul('.rota-assistant-jump'), null);
 });

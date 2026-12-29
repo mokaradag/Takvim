@@ -22,7 +22,7 @@ export function DataTable({ tableId, rows, columns: definitions, rowKey, rowClas
         {view.rows.map((row, index) => (
           <tr key={rowKey ? rowKey(row) : index} className={rowClass?.(row)}>
             {columns.map((column) => (
-              <td key={column.key} data-align={column.align} className={column.className}>{column.render ? column.render(row) : column.value(row)}</td>
+              <td key={column.key} data-column={column.key} data-align={column.align} className={column.className}>{column.render ? column.render(row) : column.value(row)}</td>
             ))}
           </tr>
         ))}

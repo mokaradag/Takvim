@@ -218,6 +218,8 @@ test('başlık sürüklenince çizginin gösterdiği yere bırakılır; bırakma
   const label = head(host, 'targetFinish').querySelector('.col-th-btn');
   const from = INITIAL.indexOf('targetFinish') * WIDTH + 50;
   isaretci('pointerdown', label, from);
+  isaretci('pointermove', window, from, { clientY: 160 });
+  assert.equal(document.querySelector('.column-ghost'), null, 'Dikey hareket taşıma başlatmaz.');
   isaretci('pointermove', window, from - 3);
   assert.equal(document.querySelector('.column-ghost'), null, 'Küçük titreme taşıma başlatmaz.');
   isaretci('pointermove', window, from - 20);

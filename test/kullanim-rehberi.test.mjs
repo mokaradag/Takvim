@@ -42,6 +42,11 @@ test('açılamayan sayfanın konusu rehberde görünmez', () => {
 });
 
 test('arama Türkçe harfleri ve birden çok sözcüğü eşler, yalnızca eşleşen bölümü getirir', () => {
+  for (const [sorgu, karsilik] of [["Bilgin'e", 'Bilgin’e'], ['Ctrl+K', 'Ctrl K']]) {
+    const beklenen = searchGuide(topicsFor(user), karsilik);
+    assert.ok(beklenen.length);
+    assert.deepEqual(searchGuide(topicsFor(user), sorgu), beklenen);
+  }
   const found = searchGuide(topicsFor(user), 'SÜTUN taşı');
   assert.deepEqual(searchGuide(topicsFor(user), 'SÜTUN taşı'.normalize('NFD')), found);
   assert.ok(searchGuide(topicsFor(user), 'insert alt').some(({ parts }) => parts.some(part => part.title === 'Ağacı düzenleme')));
@@ -142,6 +147,22 @@ test('yan rehberde arama temizlenince odak arama alanında kalır', () => {
     enter(field, '');
     assert.ok(view.host.querySelector('article'));
     assert.equal(document.activeElement, field);
+  } finally { view.unmount(); }
+});
+
+test('dışarıdan gelen bölüm isteği açık konu listesinin arkasında kalmaz', () => {
+  const topics = topicsFor(user);
+  const part = topics.find(topic => topic.id === 'veri').parts[1];
+  const props = { layout: 'konular', topics, actions };
+  const view = mountDom(HelpView, props);
+  try {
+    const search = view.host.querySelector('[type="search"]');
+    enter(search, 'başka');
+    assert.ok(view.host.querySelector('.guide-index[data-open]'));
+    view.render({ ...props, target: { topic: 'veri', part, revision: 1 } });
+    assert.equal(view.host.querySelector('.guide-index[data-open]'), null);
+    assert.equal(document.activeElement.textContent, part.title);
+    assert.equal(search.value, 'başka');
   } finally { view.unmount(); }
 });
 

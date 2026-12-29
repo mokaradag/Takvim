@@ -910,9 +910,12 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Uzun adlı kayıtlar (iş paketi, proje) kesilmez: seçili ad ve seçenekler gerektiği kadar satır alır. */
+/* Uzun ad seçim listesinde tam okunur. Tetikleyici listeye yer bırakır. */
 .searchable-select.is-wrapping .searchable-select-value {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   padding-block: 3px;
   line-height: 1.35;
   white-space: normal;

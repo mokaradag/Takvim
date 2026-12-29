@@ -10,7 +10,7 @@ const day = (value) => (value ? fmt(value, 'dd MMM yyyy') : '');
 const DROP_NOTE = { before: 'Üstüne yerleşir', inside: 'Alt düğümü olur', after: 'Altına yerleşir' };
 
 /** Satır içi ad alanı: Enter kaydeder, Escape vazgeçer, odak kaybında dolu ad kaydedilir. */
-export function WbsNameInput({ draft, initial, label, busy, onSubmit, onCancel }) {
+export function WbsNameInput({ draft, initial, label, busy, uncertain, onSubmit, onCancel }) {
   const input = useRef(null);
   const closing = useRef(false);
   useEffect(() => {
@@ -41,7 +41,7 @@ export function WbsNameInput({ draft, initial, label, busy, onSubmit, onCancel }
         if (event.key === 'Enter') { event.preventDefault(); submit(); }
         if (!busy && event.key === 'Escape') { event.preventDefault(); closing.current = true; onCancel(); }
       }}
-      onBlur={submit}
+      onBlur={uncertain ? undefined : submit}
     />
   );
 }

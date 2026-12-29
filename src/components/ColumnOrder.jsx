@@ -10,12 +10,12 @@ const ColumnMovesContext = createContext(null);
 
 /** Bütün tabloların sütun sırası tek tercihtedir; taşıma buradan duyurulur. */
 export function ColumnOrderProvider({ stored, method, onChange, children }) {
-  const [message, announce] = useState('');
-  const value = useMemo(() => ({ stored: stored || '', method: resolveColumnOrdering(method), onChange, announce }), [stored, method, onChange]);
+  const [message, publish] = useState({ text: '', sequence: 0 });
+  const value = useMemo(() => ({ stored: stored || '', method: resolveColumnOrdering(method), onChange, announce: text => publish(last => ({ text, sequence: last.sequence + 1 })) }), [stored, method, onChange]);
   return (
     <ColumnOrderContext.Provider value={value}>
       {children}
-      <p className="sr-only" role="status">{message}</p>
+      <p className="sr-only" role="status"><span key={message.sequence}>{message.text}</span></p>
     </ColumnOrderContext.Provider>
   );
 }

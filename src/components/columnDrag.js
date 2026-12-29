@@ -37,7 +37,8 @@ export function revealColumn(row, id) {
   if (!cell || (cell === row.firstElementChild && row.closest('[data-pin-first]'))) return;
   const { scroller, left, right } = frameOf(row);
   if (!scroller) return;
-  const rect = cell.getBoundingClientRect();
+  const focused = row.ownerDocument.activeElement;
+  const rect = (cell.contains(focused) && cell.offsetWidth * appZoom() > right - left ? focused : cell).getBoundingClientRect();
   if (rect.left < left) {
     scroller.scrollLeft -= (left - rect.left) / appZoom();
     // Yapışkan Gantt bölmesinin sınırına takıldıysa doğal konumuna dön.
@@ -78,6 +79,7 @@ export function attachColumnDrag(row, actions) {
     if (!session) return;
     clearTimeout(session.timer);
     cancelAnimationFrame(session.frame);
+    session.scroller?.removeEventListener('scroll', onScroll);
     session.line?.remove();
     session.ghost?.remove();
     session.cell.removeAttribute('data-moving');
@@ -120,7 +122,14 @@ export function attachColumnDrag(row, actions) {
     session.frame = scroller && scroller.scrollLeft !== from ? requestAnimationFrame(() => place()) : 0;
   };
 
+  const onScroll = () => {
+    if (!session || session.cancelled || session.frame || (session.touch && !session.moved)) return;
+    session.frame = requestAnimationFrame(() => place(false));
+  };
+
   const begin = () => {
+    session.scroller = frameOf(row).scroller;
+    session.scroller?.addEventListener('scroll', onScroll, { passive: true });
     session.dragging = true;
     session.cell.setAttribute('data-moving', '');
     session.line = floating(row, 'column-drop-line');
@@ -147,7 +156,8 @@ export function attachColumnDrag(row, actions) {
     session.y = event.clientY;
     if (!session.dragging) {
       if (session.touch) { if (distance > HOLD_SLOP) release(); return; }
-      if (distance < START_DISTANCE) return;
+      const dx = Math.abs(session.x - session.startX);
+      if (dx < START_DISTANCE || dx <= Math.abs(session.y - session.startY)) return;
       begin();
     } else if (!session.frame) {
       if (session.touch && !session.moved && Math.abs(session.x - session.startX) < START_DISTANCE) return;

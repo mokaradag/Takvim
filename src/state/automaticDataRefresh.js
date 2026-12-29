@@ -42,9 +42,9 @@ export function refreshAge(lastRefreshedAt, mark, now = Date.now()) {
 export function shouldSurfaceAutomaticRefreshFailure(error, lastRefreshedAt, now = Date.now(), mark = null) {
   if (refreshAccessLost(error)) return true;
   const elapsed = refreshAge(lastRefreshedAt, mark, now);
-  // Bazı tarayıcılarda monoton saat uykuda durur. Saatler bir eskime süresi kadar ayrışırsa hatayı gizleme.
+  // Bazı tarayıcılarda monoton saat uykuda durur. İleri saat düzeltmesi de uyku gibi görünebilir; belirsiz tazelikte hatayı gizleme.
   const wallAge = refreshAge(lastRefreshedAt, null, now);
-  return elapsed >= DATA_STALE_AFTER_MS || wallAge - elapsed >= DATA_STALE_AFTER_MS;
+  return elapsed >= DATA_STALE_AFTER_MS || wallAge >= DATA_STALE_AFTER_MS;
 }
 
 function timestampOf(value) {

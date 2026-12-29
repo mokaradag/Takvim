@@ -1,4 +1,5 @@
 'use client';
+import { watchLayoutFallback } from '../../lib/zoom.js';
 import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -422,8 +423,7 @@ export default function AppShell() {
     const measure = () => setGuideFits(body.clientWidth >= 348 + 480);
     measure();
     if (typeof ResizeObserver !== 'function') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
+      return watchLayoutFallback(body, measure);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(body);
@@ -433,6 +433,10 @@ export default function AppShell() {
   useEffect(() => {
     if (guideLayout !== 'yanda' || view === 'yardim' || (selectedTask && (!dockable || !guideFits))) {
       if (guidePanel) setGuidePanel(null);
+      return;
+    }
+    if (taskDocked && guidePanel && guidePanel.requested !== false) {
+      setGuidePanel({ ...guidePanel, requested: false });
       return;
     }
     if (guidePanel && guidePanel.view !== view) {
@@ -781,7 +785,7 @@ export default function AppShell() {
           <div className="topbar-copy">
             <div className="topbar-title">
               <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
-              {pageTopic && canGuide(pageTopic.view) && <PageHelp key={pageTopic.id} topic={pageTopic} onOpen={openGuide} />}
+              {pageTopic && canGuide(pageTopic.view) && <PopoversSuspended.Provider value={cmdOpen}><PageHelp key={pageTopic.id} topic={pageTopic} onOpen={openGuide} /></PopoversSuspended.Provider>}
             </div>
             {projectContextVisible ? (
               <div className="topbar-line">

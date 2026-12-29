@@ -42,7 +42,7 @@ export function checkPlanningIntent(state, action, intent) {
 
 export const uncertainPlan = () => ({
   ok: false, uncertain: true,
-  error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı. Yeniden denemeden önce sayfayı yenileyin.' }
+  error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı. Yeni işlemden önce güncel verileri kontrol edin.' }
 });
 
 // Geri alma yalnızca bu yanıtla yazılan kayıtların doğrulanmış sürümlerine bağlanır.

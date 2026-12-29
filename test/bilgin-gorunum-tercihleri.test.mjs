@@ -137,6 +137,6 @@ test('yalnızca aynı adlı konuşmalar zaman taşır; zaman başlığın altın
   t.after(() => view.unmount());
   const adlar = [...view.host.querySelectorAll('.rota-assistant-history-name')].map((node) => [...node.children].map((parca) => parca.textContent));
   assert.deepEqual(adlar, [['İş yükü', '14:32'], ['İş yükü', '14:32 · 2'], ['Kritik yol'], ['İş yükü', '09:05']]);
-  click(button('“İş yükü” (09:05) konuşmasını sil', view.host));
-  assert.match(view.host.querySelector('.rota-assistant-history-confirm').textContent, /^“İş yükü” \(09:05\) silinsin mi\?/);
+  click(button('“İş yükü” (Bugün · 09:05) konuşmasını sil', view.host));
+  assert.match(view.host.querySelector('.rota-assistant-history-confirm').textContent, /^“İş yükü” \(Bugün · 09:05\) silinsin mi\?/);
 });

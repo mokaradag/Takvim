@@ -481,6 +481,8 @@ nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlıl
 | Tam ekran | Tarayıcı tam ekranı | Odak görünümü, ikisi birlikte; açılışta tam ekran | DOĞRULANDI |
 | Kullanım Rehberi | Konu listesi | Soru listesi, sayfanın yanında | DOĞRULANDI |
 
+**Numaralı göndermeler.** “Tablo 2’de”, “Şekil 1 ve 3”, “Tablo 1, 2”, “1 ve 3 numaralı tablolar” ve “Tablo 1–3” açık göndermelerdir. Aralıkta kısa çizgi, Unicode kısa çizgi, bölünmez kısa çizgi ve en çizgisi kullanılabilir. Liste virgülünden sonra boşluk bırakın. Bitişik ondalık virgül, tarih ve açık sıra sayısı ekleri listeyi sürdürmez. Noktadan sonraki küçük harf sıra sayısını, büyük harf yeni cümleyi belirtir. Göreli konumlar ve serbest anlatımlı aralıklar son onaydan önce elle denetlenir.
+
 **Düzeltilenler:**
 
 - Yönetici Raporu dört dakikada kesilmez; süreyi modelin sessizliği sınırlar (240 sn) ve toplam sınır 15 dakikadır. Tek bölüm

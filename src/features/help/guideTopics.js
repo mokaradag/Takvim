@@ -47,7 +47,7 @@ export const GUIDE_TOPICS = Object.freeze([
       ] },
       { title: 'Sayının arkasındaki işleri görme', question: 'Bir sayının hangi işlerden geldiğini nasıl görürüm?', steps: [
         'Açık iş, geciken veya tamamlanan kartının üzerine gelin; görevler listelenir.',
-        '**Tüm görevleri gör** ile listeyi süzülebilir geniş pencerede açın.'
+        'Kartın altındaki **Ayrıntılı listeyi aç** ya da görev sayısını gösteren **tamamını aç** düğmesini kullanın.'
       ] },
       { title: 'Zaman şeridini okuma', question: 'Zaman şeridi neyi gösterir?', steps: [
         'Şerit geçen haftadan başlar ve beş hafta sürer. **Ekibim** görünümünde sütunun yüksekliği, kişinin aynı gün taşıdığı iş sayısıdır.',
@@ -76,7 +76,7 @@ export const GUIDE_TOPICS = Object.freeze([
       [['Ctrl', 'K'], 'Sayfa, görev ve komut arama'],
       [['Esc'], 'Açık menüyü, paneli ya da pencereyi kapatma'],
       [['@', '#', '!'], 'Görev adında kişi, proje ve öncelik seçme'],
-      [['Alt', '←', '→'], 'Tabloda odaktaki sütunu taşıma'],
+      [['Alt', '←', '→'], 'Başlıktan taşımaya izin verildiğinde odaktaki sütunu taşıma'],
       [['Alt', '↑', '↓'], 'Bilgin konuşmasında önceki ve sonraki soruya gitme']
     ]
   },
@@ -146,7 +146,7 @@ export const GUIDE_TOPICS = Object.freeze([
     intro: 'Tarih değişikliği taleplerini, atama bildirimlerini ve sonuçlanan kararların geçmişini bir arada tutar.',
     parts: [
       { title: 'Talebi karara bağlama', question: 'Bana gelen talebi nasıl karara bağlarım?', steps: [
-        '**Bekleyenler** sekmesinden talebi seçin.',
+        '**Gelenler** sekmesinden talebi seçin.',
         'Mevcut ve önerilen tarihleri karşılaştırın; kararın görevde ve ardıllarında neyi değiştireceği düğmelerden önce yazar.',
         'İsterseniz yanıt notu yazıp kabul edin ya da reddedin.'
       ] },
@@ -190,7 +190,7 @@ export const GUIDE_TOPICS = Object.freeze([
       ] },
       { title: 'Sütunları gizleme ve taşıma', question: 'Sütunları nasıl gizler ya da taşırım?', steps: [
         '**Sütunlar** menüsünde görmek istemediğiniz sütunun işaretini kaldırın.',
-        'Sütunu taşımak için başlığını sürükleyin, başlık odaktayken `Alt` `←` ya da `Alt` `→` kullanın veya aynı menüde sırasını değiştirin.',
+        'Ayarlar’daki **Sütun sırası** seçimine göre başlıktan veya menüden taşıyabilirsiniz. Başlıktan taşıma açıksa sürükleyin ya da başlık odaktayken `Alt` `←` ya da `Alt` `→` kullanın. **Yalnız menü** seçiliyse **Sütunlar** menüsündeki taşıma düğmelerini kullanın.',
         'Süzgeci etkin olan sütun gizlenmez; önce süzgecini temizleyin.'
       ] },
       { title: 'Birden çok görevle çalışma', question: 'Birden çok görevi birlikte nasıl işlerim?', steps: [
@@ -317,7 +317,7 @@ export const GUIDE_TOPICS = Object.freeze([
       { title: 'Onaylama ve indirme', question: 'Raporu nasıl onaylayıp indiririm?', steps: [
         '**İncele** aşamasında her bölümü kanıtıyla birlikte okuyup inceledim olarak işaretleyin.',
         'Beyanı işaretleyip **Raporu onayla**’ya basın. İndirme yalnızca onaydan sonra açılır.',
-        'Metni değişen bölüm yeniden inceleme ister; öteki bölümlerin incelemesi korunur.'
+        'Metni, tablo veya şekil numarası ya da gönderme yaptığı öğe değişen bölümü yeniden inceleyin. Bağımsız bölümler incelenmiş kalır.'
       ] }
     ],
     notes: [
@@ -371,8 +371,8 @@ export const GUIDE_TOPICS = Object.freeze([
     intro: 'Rota verisine dayanan yanıtlarda sayıların ve adların yanında kaynak numarası bulunur.',
     parts: [
       { title: 'Kaynağı açma', question: 'Bilgin’in yanıtını nasıl denetlerim?', steps: [
-        'Cümlenin sonundaki numaraya basın; dayandığı kayıtlar ve veri zamanı açılır.',
-        'Kayıttan **Görev ayrıntısını aç** ile göreve gidin.'
+        'Cümlenin sonundaki numaraya basarak kaynak künyesini, veri zamanını ve kapsamı okuyun.',
+        'Tek bir görevin kanıt kartında **Görev ayrıntısını aç** düğmesi varsa ve erişiminiz sürüyorsa göreve buradan gidin.'
       ] },
       { title: 'Eksik kapsamı anlama', question: 'Yanıtın bütün kayıtları kapsadığını nasıl anlarım?', steps: [
         'Kaynağın **Kapsam** satırına bakın. Kayıtların tümü okunamadıysa burada yazar.',
@@ -430,7 +430,10 @@ export const GUIDE_TOPICS = Object.freeze([
   }
 ].map(Object.freeze));
 
-const lower = (text) => [text.toLocaleLowerCase('tr-TR'), text.toLowerCase()];
+const lower = (value) => {
+  const text = value.replace(/[’‘]/g, "'");
+  return [text.toLocaleLowerCase('tr-TR'), text.toLowerCase()];
+};
 export const plainText = (text) => String(text ?? '').replace(/\*\*|`/g, '');
 
 /** Bu oturumun görebileceği konular; yetki isteyen ya da kapalı sayfanın konusu yer almaz. */
@@ -444,7 +447,7 @@ export const topicOfView = (view) => GUIDE_TOPICS.find((topic) => topic.view ===
  * yalnızca eşleşen bölümleriyle döner.
  */
 export function searchGuide(topics, query) {
-  const words = String(query ?? '').normalize('NFC').split(/\s+/).filter(Boolean).map(lower);
+  const words = String(query ?? '').normalize('NFC').replace(/(ctrl|alt|shift)\s*\+\s*/gi, '$1 ').split(/\s+/).filter(Boolean).map(lower);
   if (!words.length) return topics.map((topic) => ({ topic, parts: topic.parts }));
   const matches = (...texts) => {
     const [turkish, plain] = lower(plainText(texts.flat().join(' ')).normalize('NFC'));

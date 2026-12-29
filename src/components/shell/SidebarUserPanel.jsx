@@ -39,7 +39,16 @@ export function SidebarUserPanel({
 }) {
   const currentUser = useCurrentUser();
   const timeId = useId();
-  const refreshedAt = dataRefreshTime(useDataLifecycle().lastRefreshedAt);
+  const { lastRefreshedAt } = useDataLifecycle();
+  const [, updateDay] = useState(0);
+  useEffect(() => {
+    const now = new Date();
+    if (!lastRefreshedAt || new Date(lastRefreshedAt).toDateString() !== now.toDateString()) return undefined;
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const timer = setTimeout(() => updateDay(day => day + 1), midnight - now);
+    return () => clearTimeout(timer);
+  }, [lastRefreshedAt]);
+  const refreshedAt = dataRefreshTime(lastRefreshedAt);
   const [anchor, setAnchor] = useState(null);
   const { canSignOut, signOut, signingOut, signOutError } = signOutState;
 
@@ -57,7 +66,7 @@ export function SidebarUserPanel({
   const items = [
     ...pages.map((page) => ({ label: page.label, icon: Icons[page.icon], current: page.id === activePage, onSelect: () => onNavigate(page.id) })),
     ...(pages.length ? [null] : []),
-    ...(screen ? [{ label: screen.focused ? 'Görünümden çık' : screen.active ? 'Tam ekrandan çık' : 'Tam ekran', icon: screen.active ? Icons.Minimize : Icons.Maximize, tone: 'blue', onSelect: () => (screen.active ? screen.exit() : screen.enter()) }] : []),
+    ...(screen ? [{ id: 'fullscreen', label: screen.focused ? 'Görünümden çık' : screen.active ? 'Tam ekrandan çık' : 'Tam ekran', icon: screen.active ? Icons.Minimize : Icons.Maximize, tone: 'blue', onSelect: () => (screen.active ? screen.exit() : screen.enter()) }] : []),
     { label: light ? 'Koyu temaya geç' : 'Açık temaya geç', icon: light ? Icons.Moon : Icons.Sun, tone: 'violet', onSelect: onToggleTheme },
     ...(canSignOut ? [{ label: 'Oturumu kapat', icon: Icons.LogOut, tone: 'amber', disabled: signingOut ? 'Oturum kapatılıyor…' : undefined, onSelect: signOut }] : [])
   ];

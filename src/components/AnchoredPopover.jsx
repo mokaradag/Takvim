@@ -140,7 +140,7 @@ export function ActionMenu({ anchor, align, label, items, note = null, dismissOn
         const Icon = item.icon;
         return (
           <button
-            key={item.label}
+            key={item.id ?? item.label}
             type="button"
             role="menuitem"
             tabIndex={-1}

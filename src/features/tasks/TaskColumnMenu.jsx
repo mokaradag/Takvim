@@ -49,6 +49,20 @@ export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {
   const triggerRef = useRef(null);
   useDismissableMenu(menuRef, triggerRef);
   const { list, drag, grip, end } = useRowDrag(order);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const menu = menuRef.current;
+    const position = () => {
+      menu.removeAttribute('data-detached');
+      if (menu.open && list.current?.parentElement.getBoundingClientRect().bottom > window.innerHeight - 8) {
+        menu.setAttribute('data-detached', '');
+      }
+    };
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [open, list]);
   const listed = order.columns.filter((column) => order.menu || !column.required);
   // Bırakınca sıra değişmeyecekse çizgi çizilmez.
   const from = drag ? order.ids.indexOf(drag.id) : -1;
@@ -83,11 +97,8 @@ export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {
       onKeyDownCapture={event => { if (event.key === 'Escape') end(); }}
       onToggle={event => {
         const menu = event.currentTarget;
-        menu.removeAttribute('data-detached');
-        if (!menu.open) end();
-        else if (list.current?.parentElement.getBoundingClientRect().bottom > window.innerHeight - 8) {
-          menu.setAttribute('data-detached', '');
-        }
+        setOpen(menu.open);
+        if (!menu.open) { menu.removeAttribute('data-detached'); end(); }
       }}>
       <summary ref={triggerRef} className="btn ghost sm">
         <Icons.Columns size={13} aria-hidden="true" /> Sütunlar

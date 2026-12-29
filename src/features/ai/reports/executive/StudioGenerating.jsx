@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
-import { formatElapsed, generationSteps } from './studioModel.js';
+import { formatElapsed, generationElapsed, generationSteps } from './studioModel.js';
 import { StageActions } from './StudioFrame.jsx';
 
 /**
@@ -19,6 +19,7 @@ export function StudioGenerating({ generation, onCancel, layout = 'yanda' }) {
   }, []);
   useEffect(() => { cancelRef.current?.focus({ preventScroll: true }); }, []);
   const steps = generationSteps(generation, now);
+  const elapsed = generationElapsed(generation, now);
   const reached = steps.findLastIndex(({ status }) => status !== 'pending');
   const active = steps[reached]?.status === 'active' ? steps[reached] : null;
   const announcement = steps.every(({ status }) => status === 'done') ? 'Taslak hazırlandı.' : active ? `${active.label}…`
@@ -30,7 +31,7 @@ export function StudioGenerating({ generation, onCancel, layout = 'yanda' }) {
         <Icons.Stop size={14} aria-hidden="true" /> Oluşturmayı iptal et
       </button>
     </StageActions>
-    <View steps={steps} position={active ? reached + 1 : 0} elapsed={formatElapsed(now - generation.startedAt)}
+    <View steps={steps} position={active ? reached + 1 : 0} elapsed={formatElapsed(Math.round(elapsed / 1000) * 1000)}
       status={<p className={`ers-generating-lede${layout === 'yanda' ? ' ers-visually-hidden' : ''}`} role="status" aria-live="polite">{announcement}</p>} />
   </>;
 }

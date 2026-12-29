@@ -304,6 +304,7 @@
 }
 .project-bar .request-tabs { border-bottom: 0; }
 .project-bar .request-tabs button { padding-block: 7px; }
+
 .project-panel {
   position: relative;
   overflow: auto;

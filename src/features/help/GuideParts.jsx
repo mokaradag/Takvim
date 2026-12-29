@@ -49,7 +49,7 @@ export function PageHelp({ topic, onOpen }) {
       <button ref={button} type="button" className="page-help" aria-label={`${name}: bu sayfa ne işe yarar?`} title="Bu sayfa ne işe yarar?"
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}><Icons.Info size={15} aria-hidden="true" /></button>
       {open && (
-        <AnchoredPopover anchor={button.current} label={name} className="page-help-card" onClose={() => setOpen(false)} restoreFocusRef={button}>
+        <AnchoredPopover dismissOnSuspend anchor={button.current} label={name} className="page-help-card" onClose={() => setOpen(false)} restoreFocusRef={button}>
           <h2>{name}</h2>
           <p>{topic.intro}</p>
           <ul>{topic.parts.map((part) => <li key={part.title}><button type="button" onClick={() => show(part)}>{part.title}</button></li>)}</ul>

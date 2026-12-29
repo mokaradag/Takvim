@@ -264,7 +264,7 @@
 /* Eylem, MERGEN Rota'nın kendi düğme dilini kullanır: ayrı bir kart, marka
    rengi ya da geçiş efekti yoktur. Eklenmiş durum aynı yerde, aynı boyutta
    kalır; yalnızca simge ve etiket değişir. */
-.outlook-action,
+.outlook-action { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .outlook-action-menu { position: relative; display: inline-flex; }
 .outlook-action-button { gap: 6px; white-space: nowrap; }
 .outlook-action-button.is-added {
@@ -333,10 +333,12 @@
 }
 .tasks-bulk-bar > *, .outlook-bulk-action > * { flex: none; }
 .outlook-bulk-action { display: contents; }
+
 .tasks-bulk-bar .icon-btn {
   width: 30px;
   height: 30px;
 }
+
 .tasks-bulk-bar .btn.ghost {
   min-height: 30px;
   border-color: transparent;
@@ -422,7 +424,10 @@
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
-.tasks-page[data-selecting="alt"] .tasks-table-scroll { padding-bottom: calc(var(--bulk-size, 46px) + 48px); }
+.tasks-page[data-selecting="alt"] .tasks-table-scroll {
+  padding-bottom: calc(var(--bulk-size, 46px) + 48px);
+  scroll-padding-bottom: calc(var(--bulk-size, 46px) + 12px);
+}
 
 /* Yer daralınca önce gerekçe alt satıra iner, sonra adlar düğmenin ipucunda ve
    erişilebilir adında kalır. */
@@ -797,7 +802,8 @@
 }
 
 .detail-list-table th { border-bottom-color: var(--border); }
-.detail-list-table:not(.enterprise-table) td:first-child,
+.detail-list-table:not(.enterprise-table, .kpi-task-table) td:first-child,
+.kpi-task-table td[data-column="task"],
 .detail-list-table .request-title-cell { min-width: 200px; }
 
 .detail-list-table small {
