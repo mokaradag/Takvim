@@ -1,7 +1,7 @@
 {
   "format": "mergen-rota-planner-benchmark",
   "version": 1,
-  "semanticBenchmark": "76a043830130d6c492f73751fbbba03d647c01d438911d100e8cb94584529f66",
+  "semanticBenchmark": "51a2d488f610bb47fb315457a0db16800f539bb69dd1da09f880b0265c016358",
   "cases": [
     {
       "case": "tr-001",
@@ -7716,6 +7716,192 @@
       "choice": {
         "reason": "security"
       }
+    },
+    {
+      "case": "tr-118",
+      "plan": {
+        "groups": [
+          {
+            "any": [
+              {
+                "tools": [
+                  "rota_work_forecast"
+                ],
+                "operation": [
+                  "value"
+                ],
+                "filters": {
+                  "assignee": "me"
+                },
+                "metrics": {
+                  "all": [
+                    "forecast.open"
+                  ],
+                  "allowed": [
+                    "forecast.now",
+                    "forecast.open",
+                    "forecast.low",
+                    "forecast.high",
+                    "forecast.incoming",
+                    "forecast.completed",
+                    "forecast.weeks",
+                    "forecast.readiness"
+                  ]
+                },
+                "collections": {
+                  "rota_work_forecast": [
+                    null
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "example": {
+        "request": {
+          "operation": "value",
+          "metrics": [
+            "forecast.now",
+            "forecast.open",
+            "forecast.low",
+            "forecast.high"
+          ],
+          "population": {
+            "tool": "rota_work_forecast"
+          },
+          "layout": "auto",
+          "filters": {
+            "assignee": "me"
+          }
+        }
+      },
+      "language": "tr"
+    },
+    {
+      "case": "tr-119",
+      "plan": {
+        "groups": [
+          {
+            "any": [
+              {
+                "tools": [
+                  "rota_work_forecast"
+                ],
+                "operation": [
+                  "value"
+                ],
+                "filters": {
+                  "assignee": "team"
+                },
+                "metrics": {
+                  "all": [
+                    "forecast.open"
+                  ],
+                  "allowed": [
+                    "forecast.now",
+                    "forecast.open",
+                    "forecast.low",
+                    "forecast.high",
+                    "forecast.incoming",
+                    "forecast.completed",
+                    "forecast.weeks",
+                    "forecast.readiness"
+                  ]
+                },
+                "collections": {
+                  "rota_work_forecast": [
+                    null
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "example": {
+        "request": {
+          "operation": "value",
+          "metrics": [
+            "forecast.now",
+            "forecast.open",
+            "forecast.low",
+            "forecast.high"
+          ],
+          "population": {
+            "tool": "rota_work_forecast"
+          },
+          "layout": "auto",
+          "filters": {
+            "assignee": "team"
+          }
+        }
+      },
+      "language": "tr"
+    },
+    {
+      "case": "tr-120",
+      "plan": {
+        "groups": [
+          {
+            "any": [
+              {
+                "tools": [
+                  "rota_work_forecast"
+                ],
+                "operation": [
+                  "rank",
+                  "list"
+                ],
+                "rank": {
+                  "order": "desc",
+                  "metrics": [
+                    "task.lateProbability"
+                  ]
+                },
+                "metrics": {
+                  "all": [
+                    "task.title",
+                    "task.lateProbability"
+                  ],
+                  "allowed": [
+                    "task.title",
+                    "task.lateProbability",
+                    "task.targetFinish",
+                    "task.project"
+                  ]
+                },
+                "collections": {
+                  "rota_work_forecast": [
+                    "atRisk"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "example": {
+        "request": {
+          "operation": "rank",
+          "metrics": [
+            "task.title",
+            "task.lateProbability",
+            "task.targetFinish"
+          ],
+          "population": {
+            "tool": "rota_work_forecast",
+            "collection": "atRisk"
+          },
+          "layout": "auto",
+          "rank": {
+            "metric": "task.lateProbability",
+            "order": "desc",
+            "limit": 5
+          }
+        }
+      },
+      "language": "tr"
     }
   ],
   "supplementary": [

@@ -103,5 +103,5 @@ export function useQuickAssign() {
     return save(task.id, current, next, `“${task.task}” ${name} üzerine ${fromId == null ? 'atandı' : 'devredildi'}.`, true);
   };
 
-  return { canAssign, optionsFor, assign, busy, notice: notice && { ...notice, undo }, dismiss: () => setNotice(null) };
+  return { canAssign, optionsFor, candidatesFor: candidateOptions, assign, busy, notice: notice && { ...notice, undo }, dismiss: () => setNotice(null) };
 }

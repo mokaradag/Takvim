@@ -6,7 +6,8 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 0–5 `main` dalında. Aşama 6 doğrulandı, ürün sahibinin incelemesinde; denenemeyenler ve bekleyen kararlar Aşama 6 bölümünün sonundadır.
+**Güncel durum:** Aşama 0–6 `main` dalında. Aşama 7 (Karar Destek) doğrulandı, ürün sahibinin incelemesinde; denenemeyenler ve bekleyen
+kararlar Aşama 7 bölümünün sonundadır.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -99,7 +100,8 @@ tabanıdır. Kurumsal ağ ve gerçek veri hacmi bu ölçümlerin kapsamında de�
 | Ayarlar, Kullanım Rehberi | YENİDEN TASARLA | Birincil gezinmeden hesap menüsüne iner; kip bölümleri kalkar |
 | Sistem Yönetimi | KORU | Yalnız yöneticiye, ayrı bölüm; görsel uyum Aşama 6 |
 | Komut paleti, kısayollar, dışa aktarma | KORU | Yeni kabuğa bağlanır |
-| Ürün yönetimi yetenekleri | ERTELE | Aşama 7, Karar 9 |
+| Karar Destek (öngörü, senaryo, dengeleme) | EKLE | Aşama 7, Karar 11 |
+| Ürün yönetimi yetenekleri | ERTELE | Karar 9 |
 
 ### 2.4 Korunacak yetenekler
 
@@ -468,7 +470,8 @@ göstermez.
 ### Aşama 6 — Deneyim mükemmelliği, Bilgin ve görsel bütünlük · DOĞRULANDI
 
 Ürün sahibi iki tasarım partisinde varsayılanları seçti; öteki bütün seçenekler Ayarlar'dadır. Hepsi tek tercih
-nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlılık, tarayıcı izni ya da model çağrısı yoktur.
+nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlılık, tarayıcı izni ya da model çağrısı yoktur. Aşama
+2026-12-29'da `main` dalına alındı.
 
 | Konu | Varsayılan | Ayarlar'daki öteki seçenekler | Durum |
 | --- | --- | --- | --- |
@@ -558,14 +561,67 @@ nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlıl
 
 - DENENMEDİ: kurum içi model ve üretim ortamının Keycloak'u. Betikli denetim modelin yanıt niteliğini kanıtlamaz.
 - Kurulu bir model kaydında `report.writer.timeoutMs` 240000 ise yönetici 900000 yapmalıdır; eski değer raporu yine dört dakikada keser.
+  Aşama 7'de gelen hızlı ve dengeli yazar seçenekleri de bu süreyi kullanır.
 - Raporda işaretli bir ifadeyi koruma kararı bölüme değil sürüme bağlıdır: herhangi bir bölüm değişince o karar yeniden verilir.
 - "Tek cümleye indir" gibi uzunluk istekleri Rota verisi yanıtında uygulanmaz: planlayıcı sözleşmesinde uzunluk alanı yoktur.
 - KARAR BEKLİYOR: dışa aktarılan dosyalarda sütun sırası (bugün sabittir) ve Yeni proje penceresinde hazır gelen sorumlu (bugün dizindeki ilk kişi).
 - ERTELENDİ: ilk kullanım için canlandırmalı tur (ayrı çalışma).
 
-### Aşama 7 — Onaylı ürün yönetimi yetenekleri · ERTELENDİ
+### Aşama 7 — Karar Destek · DOĞRULANDI
 
-Karar 9 ve 10'dan önce tasarım veya kod yazılmaz. Adaylar §9'da.
+Öngörü (7A), senaryo ve duyarlılık (7B) ile iş dengeleme (7C) tek sayfada, tek hesaptan. Yöntemler, sınırlar ve bilgi akışı
+[Karar Destek](KARAR-DESTEK.md) belgesindedir. Yeni uç, hizmet, tablo, geçiş, bağımlılık, özellik bayrağı, tarayıcı deposu ya da model
+çağrısı yoktur; hesap, kullanıcının zaten yüklenmiş ve yetkili görevlerinden tarayıcıda yapılır. Karar 9'daki ürün yönetimi
+yetenekleri bu aşamanın dışındadır ve ertelenmiştir.
+
+| Konu | Varsayılan | Ayarlar'daki öteki seçenekler | Durum |
+| --- | --- | --- | --- |
+| Sayfa düzeni | Ufuk: geçmiş, öngörü ve senaryo tek çizimde | Soru defteri, Pano | DOĞRULANDI |
+| Dengeleme önerisi | **Devret** ile tek tek, var olan atama yolundan | — | DOĞRULANDI |
+| Ana sayfa | Ekip lideri ve üstünün standart düzeninde **Açık iş öngörüsü** | **Gecikme olasılığı** katalogdan eklenir; kişinin düzenlediği sayfa değişmez | DOĞRULANDI |
+| Geçişler | Ana sayfa, Plan, Ekip, Projeler, Raporlar, Yönetici Raporu ve Bilgin'den, kapsam korunarak | — | DOĞRULANDI |
+| Bilgin | İsteğe bağlı; `rota_work_forecast` aynı hesabı okur, soruyu kullanıcı gönderir | Kapalıyken sayılar, cümleler ve çizimler aynıdır | DOĞRULANDI |
+
+**Aynı değişiklikte istenen düzeltmeler (2026-12-29):**
+
+- **Yönetici Raporu'nda uydurma "Seçilen kapsam değişti".** Görev okuması satır sırasını istemiyordu; kanıt özeti ise sıraya bağlıydı. Yerel
+  SQL Server 2022'de aynı 12.000 görev, hiçbir kayıt değişmeden 27 okumada 10 ayrı sırayla geldi. Şimdi sorgular sıralı okur, kanıt da
+  sıradan bağımsız kurulur: 27 okumada tek sıra, süre farkı ölçüm oynaması içinde (2.246 → 2.257 ms).
+- **Yazım modeli** seçimi: Hızlı, Dengeli (varsayılan), Güçlü. Hızlı ve Dengeli, Bilgin'in standart ve Derin düşünme modellerini kendiliğinden izler.
+- Modelin belgenin başına koyduğu `<think>` bloğu raporu reddettirmez; atılır ve hiçbir yerde görünmez. Yarıda kopan blok yine reddedilir.
+- **Bilgin'in bekleme satırı** adım izinin üstüne geçti; soru ile noktalar arasındaki boşluk 16 pikseldir.
+
+**Başarım.** Üretim derlemesi, kapsayıcıdaki yazılımsal çizim, bütün sektörü gören kullanıcı; ortanca/%95 ms, `main` → bu sürüm. Yüksek hacimli
+veri yapaydır.
+
+| Ölçüm | 2.230 görev | 10.141 görev |
+| --- | --- | --- |
+| Soğuk açılış (açılış ekranı dahil) | 2.466/2.638 → 2.568/3.096 | 3.132/3.359 → 3.198/4.086 |
+| Açılışta istek · bellek (MB) | 7 → 7 · 11,2 → 12,2 | 6 → 6 · 17,9 → 19,6 |
+| Ana sayfaya dönüş | 42/52 → 47/65 | 80/97 → 87/112 |
+| Raporlar · Ekip | 45/53 → 48/62 · 27/33 → 27/33 | 158/178 → 159/200 · 38/44 → 39/44 |
+| Karar Destek: ilk açılış · yeniden açılış | 170 · 88/113 | 248 · 200/214 |
+| Öngörü süresini değiştirme · sürgüde bir adım | 89/128 · 11/17 | 92/130 · 8/17 |
+| Karar Destek'in sunucu isteği | 0 | 0 |
+
+- Bütün öngörü hesabı 2.230 görevde 28 ms, 10.141 görevde 78 ms sürer. Dengeleme çözümü 60 kişi ve 900 işte 126 ms, 120 kişi ve 2.000
+  işte 433 ms'dir; küçük sorunlarda 2.500 rastgele örneğin tamamı tek tek denemeyle aynı sonucu verdi.
+- 10.141 görevli ölçümde görev yanıtı kayıttan verildi: sınama sürücüsü bu büyüklükte sunucudan çok daha yavaştır.
+
+**Doğruluk (yapay veri).** Terminlerin gecikme olasılığı, herkese aynı payı söyleyen tabandan her büyüklükte daha isabetlidir (Brier kazancı
+0,63 / 0,24 / 0,23). Açık iş öngörüsü, "bugünkü düzey sürer" tabanını her kapsamda geçmez (11 kapsamda ortanca kazanç 0,04); geçmediğinde
+sayfa **Sınırlı güven** ve nedenini yazar. %80 aralık gerçekleşeni aynı kapsamlarda %78 oranında tuttu. Üretim verisinin doğruluğu
+bilinmiyor; sayfa kendi verisinde aynı sınamayı yapar ve sonucunu gösterir.
+
+**Sınırlar ve bekleyenler:**
+
+- DENENMEDİ: kurum içi model, üretim verisi ve üretim ortamının Keycloak'u. Canlı model denemeleri küçük bir modelin düşük ayarıyla ve yapay veriyle yapıldı.
+- Demo kayıtlarında oluşturulma günü yoktur; bu yüzden Demo Kipi öngörü yerine **Yetersiz veri** yazar.
+- Kayıtlarda emek, izin ve uzmanlık yoktur: iş yükü iş sayısıyla ölçülür, tempo müsaitlik demek değildir. Kapasite planlama yapılmaz.
+- Silinen görevler ve değiştirilen terminlerin ilk hâli kayıtta yoktur; öngörü bunları göremez.
+- KARAR BEKLİYOR: rapor yazılırken kapsamdaki bir kayıt **gerçekten** değişirse taslak bugün reddedilir. Seçenek, taslağı "şu saatteki kayıtlara
+  dayanır" uyarısıyla vermektir.
+- KARAR BEKLİYOR: kurulumun model kaydındaki `report.writer.timeoutMs` (üstteki not) ve model adlarının sunucudaki adlarla eşleşmesi.
 
 ### Bileşen dili
 
@@ -584,7 +640,7 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Kabuk | Üst çubuk, kenar çubuğu, proje seçici, dışa aktarma menüsü, veri yenileme, kalıcılık bildirimi | 1 | TAMAM |
 | Açılış | Açılış perdesi, veri kaynağı, karşılama (dört adım), günün özeti | 1–2, 4 | TAMAM |
 | Ana sayfa | Odaklar, zaman şeridi, KPI kartları ve ipuçları, KPI görev penceresi | 1 | TAMAM |
-| Ana sayfa | 26 bileşenlik katalog, üç biçim, hazır düzenler, yerinde düzenleme, geniş görünüm | 2 | TAMAM |
+| Ana sayfa | 28 bileşenlik katalog, üç biçim, hazır düzenler, yerinde düzenleme, geniş görünüm | 2 | TAMAM |
 | Plan · Liste | Hızlı süzgeçler, sütun menüsü ve süzgeçleri, toplu işlemler, sayfalama | 1 | TAMAM |
 | Yeni görev | Sade ve Ayrıntılı görünüm; tarih şeridi, tekrar, ilişkiler, başka birimden sorumlu | 1, 4 | TAMAM |
 | Görev | Yan sayfa, ortada ve bölünmüş pencere; salt okunur pencere, tarih şeridi, plan ayrıntıları, tekrar, Outlook ve e-posta denetimleri | 2 | TAMAM |
@@ -601,7 +657,8 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Bilgin | Sayfa ve dok, beş düzeyin karşılaması, sohbet, geçmiş, yazma alanı, kaynak ve kanıt kartları, 18 grafik türü | 5 | TAMAM |
 | Komut paleti | Arama, sonuç grupları, Bilgin'e sor | 5 | TAMAM |
 | Ayarlar | Altı bölüm, yapay zekâ erişimi | 2 | TAMAM |
-| Kullanım Rehberi | Yirmi iki konu, arama, üç düzen, sayfa başlığında amaç açıklaması | 6 | TAMAM |
+| Karar Destek | Üç düzen; Öngörü, Senaryolar, Dengeleme; kanıt listeleri, tablo görünümü, varsayım paneli, Ana sayfa bileşenleri | 7 | TAMAM |
+| Kullanım Rehberi | Yirmi üç konu, arama, üç düzen, sayfa başlığında amaç açıklaması | 6 | TAMAM |
 | Sistem Yönetimi | Yedi sekme ve ayrıntı çekmecesi | 2 | TAMAM |
 
 ---
@@ -652,8 +709,12 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 9b | Yeni görev, toplu işlem, sütun sırası | Üçer seçenek | — | 6 | SEÇİLDİ: geniş pencere (ters yüz), başlık satırı, başlık ve menü; ötekiler tercihte |
 | 9c | Rapor hazırlanışı ve bölüm onayı | Üçer seçenek | — | 6 | SEÇİLDİ: yanda zaman çizgisi, metin ve kanıt yan yana; ötekiler tercihte |
 | 9d | Tam ekran ve Rehber | Üçer seçenek | — | 6 | SEÇİLDİ: tarayıcı tam ekranı, konu listesi; ötekiler tercihte |
-| 9 | Ürün yönetimi yetenekleri | §9 | — | 7 | — |
-| 10 | Yeni kalıcılık veya güvenlik sınırı | Yalnız istenirse | Gerekmiyor | — | — |
+| 9 | Ürün yönetimi yetenekleri | §9 | — | — | ERTELENDİ |
+| 10 | Yeni kalıcılık veya güvenlik sınırı | Yalnız istenirse | Gerekmiyor | — | Aşama 7'de gerekmedi |
+| 11a | Karar Destek düzeni | Ufuk · Soru defteri · Pano | Ufuk | 7 | SEÇİLDİ: Ufuk; ötekiler tercihte |
+| 11b | Dengeleme önerisini uygulama | Yalnız göster · tek tek devret | Tek tek | 7 | SEÇİLDİ: iş başına **Devret**; toplu ya da kendiliğinden uygulama yok |
+| 11c | Ana sayfada öngörü | Yok · yöneticilere bir bileşen · iki bileşen | Bir bileşen | 7 | SEÇİLDİ: ekip lideri ve üstünün standart düzeninde |
+| 11d | Raporu yazan model | Tek model · üç seçenek | Üç seçenek | 7 | SEÇİLDİ: Hızlı, Dengeli, Güçlü; varsayılan Dengeli |
 
 **Seçimle birlikte geçerli olacak varsayılanlar** (itiraz edilirse değişir):
 
@@ -718,6 +779,8 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Ayrıntılı görünümde ikinci plan anahtarı | Sade / Ayrıntılı seçimi | 6 | BİRLEŞTİ |
 | Stüdyo'da dönen adım işareti ve "tek bir yazım çağrısı" ipucu | Gerçek evrelerin zaman çizgisi | 6 | KALDIRILDI |
 | Rehber'in sekme şeridi, `.help-*` stilleri, Liste araç çubuğundaki bilgi düğmesi | Aranabilir konular ve sayfa başlığındaki açıklama | 6 | KALDIRILDI |
+| Yönetici Raporu'nun tek `otomatik` model seçeneği | Hızlı, Dengeli ve Güçlü | 7 | KALDIRILDI |
+| Karşılamanın kendi düzey hesabı (`assistantLevel`) | Karar Destek ile ortak `managementLevel` | 7 | BİRLEŞTİ |
 
 ---
 
@@ -727,9 +790,9 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 kapsamında görünen denetimler; üç tarih kuralı; kaydedilmemiş değişiklik koruması; tekrarlayan serilerde düzenleme
 kapsamı; ters vekil ön eki; bölmeler arası sabit sütun ve katman sırası.
 
-**Ertelenenler (onaysız başlanmaz):** ürün, sürüm ve hedef kavramları; tahmin ve kapasite planlama; senaryo
-karşılaştırma; paylaşılan görünümler; tercihlerin cihazlar arası eşitlenmesi; gerçek zamanlı ortak düzenleme.
-Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
+**Ertelenenler (onaysız başlanmaz):** ürün, sürüm ve hedef kavramları; emek ve kapasite planlama; saklanan ya da paylaşılan senaryolar;
+paylaşılan görünümler; tercihlerin cihazlar arası eşitlenmesi; gerçek zamanlı ortak düzenleme. Bunların çoğu veri modeli, kalıcılık
+veya yetki sınırını genişletir. Akış öngörüsü ve bellekte yaşayan senaryo karşılaştırması Aşama 7'de, bu sınırlar genişlemeden yapıldı.
 
 **Aşama 3'ün bilinen sınırları:**
 

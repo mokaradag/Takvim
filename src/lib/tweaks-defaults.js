@@ -14,6 +14,11 @@ export const TWEAK_DEFAULTS = {
   homeLayout: '',
   // Raporlar'ın dört sayfasının düzeni; aynı biçimde saklanır.
   reportLayout: '',
+  // Karar Destek: ufuk | defter | pano (bkz. features/decision/decisionLayouts.js), sayfalarının
+  // bileşenleri ve Ufuk çiziminin katmanları. Boş metin, düzeyin önerdiği hazır düzendir.
+  decisionView: 'ufuk',
+  decisionLayout: '',
+  decisionLanes: '',
   // Görev Hareketleri: akis | defter (bkz. features/reports/activities/activityViews.js).
   activityView: 'akis',
   // Yönetici Raporu: belge | atolye (bkz. features/reports/studioViews.js).

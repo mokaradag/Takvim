@@ -163,7 +163,7 @@ Aşama 4 **tam olarak dört** uygulama adımından oluşur ve 4D ile biter.
   süre sınırı, iptal, telemetri) çalışır ve §6.1'deki model sınırı
   imzalarını uygular; anlamsal katman hatası danışmanlığın kaybıdır (§7.5).
 - Dizin kimliği (§6.2) yeniden kullanımdan önce karşılaştırılır (§7.4).
-- Vektör veritabanı **eklenmedi**: dizin süreç içindedir (19 öğe). Ancak
+- Vektör veritabanı **eklenmedi**: dizin süreç içindedir (20 öğe). Ancak
   ölçülmüş bir gereksinim kanıtlanırsa ve yol haritası bilinçli olarak
   güncellenirse eklenebilir.
 - Keşif **danışman adaylar** üretir ve Aşama 3 turuna bağlanmaz; adayların
@@ -176,7 +176,7 @@ Aşama 4 **tam olarak dört** uygulama adımından oluşur ve 4D ile biter.
 ### 4C — Akıllı planlayıcı ve zayıf model doğrulaması (UYGULANDI — kabul kapısı AÇIK)
 
 > Kod, sözleşme, değerlendirici ve altın etiketler uygulandı ve sınanıyor
-> (§12). **Düzeltilmiş kabul kapısı bekliyor:** kanonik 117/117 ve zorunlu ek 19/19 birlikte gerekir.
+> (§12). **Düzeltilmiş kabul kapısı bekliyor:** kanonik 120/120 ve zorunlu ek 19/19 birlikte gerekir.
 > Tarihsel Haiku 4.5 88/117 ve 89/117 ölçümleri düzeltilmiş kapıdan önceye aittir (§12.7).
 > Gerçek Qwen3-Next-80B-A3B-Instruct nitelendirmesi kurum içinde bekliyor.
 
@@ -442,8 +442,8 @@ listesi tek geçersiz çıktıdır (her vaka kararsız); değerlendirme fırlama
 
 ### 6.4 Sentetik Türkçe kıyas kümesi — `test/fixtures/ai-semantic-benchmark.json`
 
-117 vaka: 95 `answer` (6'sı birden çok yetenekli), 7 `clarify`, 15 `abstain`;
-30 vakada 33 kaçınma çifti. 19 aracın her biri en az üç tek ihtiyaçlı vakanın
+120 vaka: 98 `answer` (6'sı birden çok yetenekli), 7 `clarify`, 15 `abstain`;
+31 vakada 34 kaçınma çifti. 20 aracın her biri en az üç tek ihtiyaçlı vakanın
 birincil adayıdır. 24 etiketlik kapalı sözlük: resmî/günlük dil, eş anlam,
 çekim ekleri, kısaltma,
 yazım hatası, noktalamasız, ASCII Türkçe, büyük harf (İ/I), Türkçe-İngilizce
@@ -675,7 +675,7 @@ node scripts/semantic-evaluation.mjs report --run kosu.json   # --json ile makin
 ```
 retrieveSemanticCandidates({ query, signal })
   → normalizeSemanticQuery (4A)                 boş/uzun sorgu: model çağrılmaz
-  → sunucuya ait katalog (Aşama 3 araç kayıt defteri, 19 araç; 4A)
+  → sunucuya ait katalog (Aşama 3 araç kayıt defteri, 20 araç; 4A)
   → profil kullanılabilirliği (kayıt; ağ geçidi çağrılmaz)
   → ağ geçidi embedTexts(query)  → `embedding` profili, `query` öneki
   → süreç içi dizin (yoksa tek uçuşla: embedServerCatalogue() → `passage` öneki → createSemanticIndex)
@@ -828,7 +828,7 @@ sıralama sözleşmesiyle doğrulandı:
 - Katalog dizini **süreç içinde** tutulur (`globalThis` üzerinde tek keşif
   örneği); kalıcılık, veritabanı tablosu, göç ya da vektör veritabanı yoktur.
   Bellekte en çok bir görünür dizin ve anahtar başına bir süren kurulum vardır
-  (19 × boyut). Sorgu, sorgu vektörü ya da kullanıcı verisi saklanmaz.
+  (20 × boyut). Sorgu, sorgu vektörü ya da kullanıcı verisi saklanmaz.
 - Yeniden kullanım anahtarı: katalog parmak izi, gömme uzayı (4A: sözleşme
   sürümü + profil + model + sağlayıcı + ön işleme belirteci) ve ön işlemenin
   kendisi (önekler, `truncateTokens`). Açıklama, sürüm, sıra, model,

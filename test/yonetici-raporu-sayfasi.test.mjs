@@ -22,9 +22,9 @@ test('Yönetici Raporu yalnızca yöneticiye ve sistem yöneticisine, özellik a
   assert.equal(canOpenView('sistem', navigationAccess({ isExecutive: true }, true)), false);
 });
 
-test('sayfa İzle kümesinde Raporlar’ın hemen ardındadır ve projeye bağlı değildir', () => {
+test('sayfa İzle kümesinde raporların ve Karar Destek’in ardındadır; projeye bağlı değildir', () => {
   const group = navigationGroups(navigationAccess({ isExecutive: true }, true)).find((item) => item.id === 'izle');
-  assert.deepEqual(group.items.map((item) => item.label), ['Raporlar', 'Yönetici Raporu', 'Ekip', 'Projeler']);
+  assert.deepEqual(group.items.map((item) => item.label), ['Raporlar', 'Karar Destek', 'Yönetici Raporu', 'Ekip', 'Projeler']);
   assert.ok(GLOBAL_NAV_IDS.has(EXECUTIVE_REPORT_VIEW));
 });
 

@@ -198,3 +198,13 @@ export function rowSegment(rows, row, segmentsOf, id) {
   const segment = segmentsOf(current).find((item) => item.id === id);
   return segment ? { title: `${current.name ?? current.label}: ${segment.label}`, items: segment.items } : [];
 }
+
+/** Açıklamanın öğeleri: `[işaret, ad, koşul?]`. Çizimde bulunmayan işaret yazılmaz; hiçbiri yoksa `null`. */
+export function drawnLegend(items, model) {
+  const drawn = items?.filter(([, , applies]) => !applies || applies(model));
+  return drawn?.length ? drawn : null;
+}
+
+export function Legend({ items }) {
+  return <ul className="widget-legend">{items.map(([key, label]) => <li key={key}><i className={`viz-key ${key}`} aria-hidden="true" />{label}</li>)}</ul>;
+}

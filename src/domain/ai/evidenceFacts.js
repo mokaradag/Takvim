@@ -103,6 +103,11 @@ export function factPresentation(fact, locale = 'tr') {
     level: { FULL: ['Tam erişim', 'Full access'], PARTIAL: ['Kısmi erişim', 'Partial access'], READ: ['Okuma erişimi', 'Read access'] },
     assignment: { visible: ['Görünür sorumlusu var', 'Has a visible assignee'], unassigned: ['Sorumlusuz', 'Unassigned'],
       unresolved: ['Sorumlu kaydı çözülemiyor', 'Assignee record unresolved'], undisclosed: ['Sorumlu bilgisi gösterilemiyor', 'Assignee not disclosed'] },
+    readiness: { ready: ['Yeterli geçmiş var', 'Enough history'], short: ['Sınırlı; kayıtlar altı aydan kısa', 'Limited; the records cover less than six months'],
+      skill: ['Sınırlı; geçmişte bugünkü düzeyin süreceğini varsaymaktan daha isabetli olmadı', 'Limited; in the past it was no more accurate than assuming today’s level continues'],
+      coverage: ['Sınırlı; geçmişte aralık gerçekleşene göre dar kaldı', 'Limited; past ranges were too narrow'], undated: ['Sınırlı; bazı işlerin geliş ya da bitiş günü yazılı değil', 'Limited; some tasks have no arrival or completion date'],
+      partial: ['Sınırlı; bazı projelerin yalnızca görebildiğiniz işleri sayılıyor', 'Limited; in some projects only the tasks you can see are counted'],
+      weeks: ['Yetersiz; kayıtlar 12 haftadan kısa', 'Insufficient; the records cover less than 12 weeks'], finished: ['Yetersiz; bitiş günü bilinen 20 iş yok', 'Insufficient; fewer than 20 tasks have a completion date'] },
     yourRole: { requester: ['Talep eden', 'Requester'], 'decision-owner': ['Karar sahibi', 'Decision owner'], 'requester-and-decision-owner': ['Talep eden ve karar sahibi', 'Requester and decision owner'] },
     reasons: { SYSTEM_ADMIN: ['Sistem yöneticisi', 'System administrator'], CORPORATE_PROJECT_ROLE: ['Kurumsal proje rolü', 'Corporate project role'], MANUAL_OWNER: ['Manuel proje sahibi', 'Manual project owner'], MANUAL_PROJECT_LEAD: ['Proje lideri', 'Project lead'], MANUAL_GRANT: ['Proje erişim hibesi', 'Project access grant'], EXECUTIVE_SCOPE: ['Yönetim kapsamındaki çalışanın görevi', 'Task of an employee in management scope'], ASSIGNEE: ['Görev sorumlusu', 'Task assignee'], TASK_CREATOR: ['Görevi oluşturan', 'Task creator'], OTHER: ['Diğer', 'Other'] }
 

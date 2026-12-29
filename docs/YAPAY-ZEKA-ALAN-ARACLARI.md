@@ -2,7 +2,7 @@
 
 Bu belge Rota AI'nin MERGEN Rota verisini **yetkili, salt okunur ve kanıta
 dayalı** biçimde yanıtlamasını sağlayan Aşama 3'ü anlatır: sunucuya ait araç
-kayıt defteri, 19 alan aracı, kanıt kimlikleri ve atıf doğrulaması, sınırlı
+kayıt defteri, 20 alan aracı, kanıt kimlikleri ve atıf doğrulaması, sınırlı
 araç döngüsü, kanıt kaydı (0018), akış protokolüne eklenenler, arayüz,
 gözlemlenebilirlik, dağıtım ve kabul.
 
@@ -67,7 +67,7 @@ Tarayıcı ── POST /assistant/turns ──► assistantService.prepareAssist
           session.round() ◄────┘         └──► toolExecutor.runRound   sınırlar, önbellek (§8)
      (sağlayıcı: streamToolCompletion)              │
                                                     ▼
-                                     araç işleyicisi (19 araç, §10)
+                                     araç işleyicisi (20 araç, §10)
                                                     │
                           toolContext ── yetki bağlamı (küme başına yeniden okunur)
                                      └── araç SQL kapısı ──► rotaToolStore (sabit SQL)
@@ -98,7 +98,7 @@ Tarayıcı ── POST /assistant/turns ──► assistantService.prepareAssist
 | `src/server/ai/tools/toolSqlGate.js`, `toolLimits.js` | Araç SQL kapısı ve sabit sınırlar |
 | `src/server/ai/tools/toolErrors.js` | Güvenli hata sınıfları |
 | `src/server/ai/tools/evidenceLedger.js` | Tur başına kanıt defteri ve kalıcılık satırları |
-| `src/server/ai/tools/rota/*` | 19 aracın işleyicileri, kapsam kuralları, sabit SQL ve tek SQL sahibi depo (`rotaToolStore.js`) |
+| `src/server/ai/tools/rota/*` | 20 aracın işleyicileri, kapsam kuralları, sabit SQL ve tek SQL sahibi depo (`rotaToolStore.js`) |
 | `src/domain/ai/evidenceContract.js` | Sunucu ve tarayıcının ortak kanıt/atıf sözleşmesi (saf) |
 | `src/domain/ai/evidenceIntent.js` | Veri okunmadan bildirilen yönlendirmenin (dil, türlü istek, dönem) yapısal ayrıştırıcısı; doğal dili yorumlamaz |
 | `src/domain/ai/requestContract.js` | Türlü istek ile seçilen olguların belirlenimci uyumu: ölçü kapsamı, nüfus, varlık, liste ve sıralama bütünlüğü (saf) |
@@ -952,6 +952,16 @@ biçimindedir. Kimlik alanları GUID'dir ve arama araçlarının sonucundan geli
 - **Çıktı:** açık görevlerde gerçekten sorumlusuz, dizinde çözülemeyen atamalı, terminsiz, planlanan tarihi eksik, iş dağılımına bağlanmamış sayıları ve örnekleri; gerçekleşen bitişi eksik tamamlanan görevler.
 - **Örnek sorular:** "Planımda eksik veri var mı?"
 
+### 10.20 `rota_work_forecast` — akış öngörüsü
+
+- **Amaç:** Açık iş sayısının önümüzdeki haftalarda nereye varacağı ve yakın teslimlerin gecikme olasılığı.
+- **Girdiler:** `projectId`, `personSicil`, `assignee` (`me`, `team`), `teamLevel`, `dateTo` (öngörünün son günü; yoksa 8 hafta, en çok 12 hafta), `limit` (1–10 teslim).
+- **Yetki:** Yalnızca görünür görevler; kısmi projede proje bütününü temsil etmez ve bu, güven satırında yazılır. Sorumlu kimliği dönmez.
+- **Kaynak:** `AI_TOOL_TASK_FACTS_SQL` + `AI_TOOL_CALENDAR_SQL`; hesap `src/scheduling/flow/outlook.js` içindeki `flowOutlook`'tur. Karar Destek sayfası, Ana sayfa ve raporlar aynı işlevi kullanır; ikinci bir öngörü hesabı yoktur ([yöntem](KARAR-DESTEK.md)).
+- **Çıktı:** bugünkü açık iş, dönem sonundaki ortanca ve %80 aralık, haftada gelen ve biten iş, 14 gün içindeki teslimler, gecikebilecek teslim aralığı, olasılığı en yüksek teslimler (`atRisk[]`) ve öngörünün güveni. Geçmiş yetersizse öngörü alanları `null` döner ve nedeni `readiness` alanında yazar; sıfır yazılmaz.
+- **Sınır:** Ekip sayısı, bütün araçlardaki gibi yöneticinin yalnızca kendisine ait işlerini saymaz. Neden, kesin tarih ya da senaryo sonucu vermez; senaryolar Karar Destek sayfasındadır.
+- **Örnek sorular:** "İşler birikecek mi?", "Hangi teslim gecikebilir?"
+
 ---
 
 ## 11. Hata sınıfları
@@ -1161,8 +1171,9 @@ geri alma betiği kanıtı iletilerden önce düşürür.
 | --- | --- |
 | `test/ai-tool-contracts.test.mjs` | Katı şema, türlü kayıt/alan/değer bağı, kardeş kayıt ve tur değişimi, kısa kodlar, tarih/süre kökeni, durum/boole olumsuzluklarının düzyazıyla kabul edilmemesi, yerel sayı çizimi, NULL/0, metrikler, hareket değerleri, enjeksiyon nötrleme, güvenli NOT_FOUND, kapsam ve sınırlar |
 | `test/ai-disclosure-invariants.test.mjs` | Kalıcı yanıt/tekrar/özet yetki iptali, görev kimlik hakkı değişimi, eski kanıt, güvenli aday bağlamı, güncel bildirim görünürlüğü ve taşma sayacı |
-| `test/ai-evidence-semantics.test.mjs` | Normalize takip kapsamı, 19 kökün kataloğu, metin izdüşümü, birim/null/tamlık, ondalık kesinlik, odaklı WBS ve süzgeçten sonra sınır |
+| `test/ai-evidence-semantics.test.mjs` | Normalize takip kapsamı, 20 kökün kataloğu, metin izdüşümü, birim/null/tamlık, ondalık kesinlik, odaklı WBS ve süzgeçten sonra sınır |
 | `test/ai-domain-tools.test.mjs` | 19 aracın yetki matrisi (yönetici, FULL, READ, kısmi, yönetim kapsamı, oluşturan, ilgisiz), 10 görevden 2'si görünen kısmi toplam, gizli eş sorumlu, aynı adlı kişi, NULL kapsaması, baz plan, bağımlılık türleri ve gecikme, tekrar, takvim, Outlook, bildirimlerin işaretlenmemesi, hareketler, `' OR 1=1 --`/`%`/`_`/`[`, sınırlar, sonuç boyutu, SQL kapısının bırakılması, küme başına yetki |
+| `test/karar-destek-bilgin-araci.test.mjs` | `rota_work_forecast`: sayfayla aynı hesap, yetki ve kısmi proje, yetersiz geçmişte sayı dönmemesi, ekip kapsamı, tarih sınırı, kanıt alanları |
 | `test/ai-grounded-assistant.test.mjs` | Uçtan uca: özellik bayrağı, kip/profil, 0018 eksikliği, türlü yanıt ve kalıcılık, oynatma, uydurma atıf ve düzeltme, güvenli ileti, kısmi kapsam notu, genel niyet bildirimi ve protokol tamponlama, tanınmayan araç, tur sınırı, istem enjeksiyonu, geçmiş olgularını yeniden sorgulama, Sicil yalıtımı, iptal, içeriksiz gözlem, sürücü hatası |
 | `test/ai-evidence-boundaries.test.mjs` | Yönlendirme, aday seçimi, yeniden deneme, varlık/metin sınırı, yetki iptali, null/hassasiyet, canlı imleçler, gizli sayı, kısaltma ve tam sınırlar |
 | `test/ai-provider-tool-calls.test.mjs` | Tel biçimi, parçalı çağrı birleştirme, sınırlar, bozuk/yarım çağrı, JSON yanıtı; tek kira, döküm doğrulaması, yetenek uyuşmazlığı, SQL işlemi |
@@ -1242,7 +1253,7 @@ yetki denetimi ayrıca yanlış veya artık yetkisiz veriyi açıklayabiliyordu.
 
 **Sorumluluklar.** Rota verisi için ilk plan seçilen kipin araç profilinde
 yapılır: Standart `chat.tools`, Derin `chat.tools.reasoning`. `rota_plan` veri okumayan bir protokol
-işlemidir; kayıttaki 19 salt okunur Rota aracını veya güvenlik sınırlarını
+işlemidir; kayıttaki 20 salt okunur Rota aracını veya güvenlik sınırlarını
 genişletmez. Model doğal dili türlü isteğe ve araç planına çevirir. Sunucu
 şemayı, kapsamı, SQL sınırlarını, güncel erişimi, kanıt bütünlüğünü ve çizimi
 yürütür. Hızlı yol uygun değilse seçilen kipin modeli olguları seçer. Standart

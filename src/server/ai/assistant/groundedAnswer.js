@@ -112,12 +112,12 @@ function safeToolCallsForTranscript(toolCalls, toolMessages) {
 const PLAN_TOOL_CHOICE = Object.freeze({ name: 'rota_plan' });
 
 /** Proje kimliğiyle daraltılabilen araçlar: ad çözümünden sonra erişilebilir (kapsam sınırı yine uygulanır). */
-const PROJECT_SCOPED_FOLLOW_UPS = Object.freeze(['rota_activity_search', 'rota_recurrence_inspect', 'rota_workload_summary', 'rota_schedule_requests', 'rota_assignment_requests']);
+const PROJECT_SCOPED_FOLLOW_UPS = Object.freeze(['rota_activity_search', 'rota_recurrence_inspect', 'rota_workload_summary', 'rota_work_forecast', 'rota_schedule_requests', 'rota_assignment_requests']);
 
 const TOOL_FOLLOW_UPS = Object.freeze({
   rota_task_search: ['rota_task_detail', 'rota_task_analytics', 'rota_project_search', 'rota_outlook_status'],
   rota_project_search: ['rota_project_detail', 'rota_task_search', 'rota_task_detail', 'rota_task_analytics', 'rota_wbs_inspect', 'rota_calendar_inspect', 'rota_baseline_compare', 'rota_dependency_inspect', 'rota_data_quality', ...PROJECT_SCOPED_FOLLOW_UPS],
-  rota_person_search: ['rota_workload_summary', 'rota_task_search', 'rota_task_analytics'],
+  rota_person_search: ['rota_workload_summary', 'rota_work_forecast', 'rota_task_search', 'rota_task_analytics'],
   rota_task_detail: ['rota_task_search', 'rota_task_analytics', 'rota_dependency_inspect', 'rota_recurrence_inspect', 'rota_activity_search', 'rota_outlook_status'],
   rota_task_analytics: ['rota_task_search', 'rota_task_detail', 'rota_project_search', 'rota_project_detail'],
   rota_project_detail: ['rota_task_search', 'rota_task_detail', 'rota_task_analytics', 'rota_wbs_inspect', 'rota_calendar_inspect', 'rota_baseline_compare', 'rota_dependency_inspect', 'rota_data_quality', ...PROJECT_SCOPED_FOLLOW_UPS],
@@ -131,7 +131,8 @@ const TOOL_FOLLOW_UPS = Object.freeze({
   rota_calendar_inspect: ['rota_project_search'],
   rota_activity_search: ['rota_task_search', 'rota_task_detail'],
   rota_schedule_requests: ['rota_task_detail'], rota_assignment_requests: ['rota_task_detail'],
-  rota_outlook_status: ['rota_task_search', 'rota_task_detail'], rota_data_quality: ['rota_task_search']
+  rota_outlook_status: ['rota_task_search', 'rota_task_detail'], rota_data_quality: ['rota_task_search'],
+  rota_work_forecast: ['rota_task_search', 'rota_task_analytics', 'rota_project_search', 'rota_person_search']
 });
 
 export function toolsForInitialCalls(calls, catalog, toolMessages = null) {

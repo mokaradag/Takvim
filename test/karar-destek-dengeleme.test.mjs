@@ -1,0 +1,258 @@
+// MERGEN Rota · İş dengeleme: kuyruk hesabı, en iyilik, kısıtlar, bağımsız denetim ve yetki.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { TODAY, gorev, karistir, kayitlar } from './helpers/akisFixtures.mjs';
+import { balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, weeklySlots } from '../src/scheduling/flow/allocation.js';
+import { flowHistory } from '../src/scheduling/flow/history.js';
+import { createRandom } from '../src/scheduling/flow/random.js';
+
+import { balanceProblem, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
+
+const delayOf = (problem, moves) => [...queuesOf(problem, moves).values()].reduce((sum, queue) => sum + queue.delay, 0);
+
+/* ── Kuyruk ve tempo ─────────────────────────────────────────── */
+
+test('kuyruk termin sırasıyla kişinin haftalık iş yerine yerleşir', () => {
+  // Haftada iki iş: 0 terminli üç işin üçüncüsü bir hafta, 1 terminlinin biri gecikmez.
+  assert.deepEqual(queueOf([0, 1, 0, 0], [2, 2, 2]), { delay: 1, late: [1, 0, 0], weeks: 2, overflow: false });
+  assert.deepEqual(queueOf([], [2, 2]), { delay: 0, late: [0, 0], weeks: 0, overflow: false });
+  assert.deepEqual(queueOf([0], [0, 0, 1]), { delay: 2, late: [1, 0, 0], weeks: 3, overflow: false }, 'iş yeri olmayan hafta beklenir');
+  assert.deepEqual(queueOf([0, 0, 0, 0], [1, 1]), { delay: 3, late: [3, 0], weeks: 2, overflow: true }, 'sığmayan iş son haftada toplanır ve söylenir');
+  assert.equal(queueOf([0, 0], [1, 1]).overflow, false, 'tam sığan kuyruk taşmaz');
+  assert.deepEqual([-20, 0, 6, 7, 13].map(dueWeek), [0, 0, 0, 1, 1]);
+});
+
+test('kesirli tempo haftalara yayılır; yinelenen iş önce yerleşir ve taşarsa sonraki haftayı tutar', () => {
+  assert.deepEqual(weeklySlots(1.5, 4), [1, 2, 1, 2]);
+  assert.equal(weeklySlots(0.3, 20).reduce((sum, value) => sum + value, 0), 6);
+  assert.deepEqual(weeklySlots(2, 4, [1, 0, 3]), [1, 2, 0, 1]);
+});
+
+test('tempo kişinin gözlenen haftalarındandır; az geçmişi olan ekip ortalamasına yaklaşır', () => {
+  const tasks = [
+    ...Array.from({ length: 24 }, (_, index) => gorev(`a${index}`, { created: -200, finish: -(index % 84), assigneeIds: ['1'] })),
+    ...Array.from({ length: 4 }, (_, index) => gorev(`b${index}`, { created: -13, finish: -index, assigneeIds: ['2'] })),
+    gorev('c', { created: -100, assigneeIds: ['3'] }), gorev('eski', { created: -300, finish: -120, assigneeIds: ['3'] })
+  ];
+  const paces = observedPace(kayitlar(tasks), ['1', '2', '3', '4']);
+  // Ortalama: 28 iş / (12 + 2) hafta = 2.
+  assert.deepEqual(paces.get('1'), { pace: (24 + 4 * 2) / 16, known: true });
+  assert.deepEqual(paces.get('2'), { pace: (4 + 4 * 2) / 6, known: true });
+  assert.deepEqual(paces.get('3'), { pace: 8 / 16, known: false }, 'son on iki haftada iş bitirmeyen kişinin temposu kendi işine dayanmaz');
+  assert.equal(paces.get('4').known, false);
+  assert.ok([...observedPace([], ['1']).values()].every(({ pace }) => pace === 0));
+});
+
+/* ── En iyilik ───────────────────────────────────────────────── */
+
+function rastgeleSorun(random) {
+  const size = 2 + Math.floor(random() * 2);
+  const people = Array.from({ length: size }, (_, index) => ({ id: `k${index}`, projects: new Set(random() < 0.5 ? ['a'] : ['b']), slots: Array.from({ length: 5 }, () => Math.floor(random() * 2.4)) }));
+  const sets = [new Set(people.map((person) => person.id)), new Set(people.slice(0, size - 1).map((person) => person.id))];
+  const jobs = Array.from({ length: 3 + Math.floor(random() * 4) }, (_, index) => {
+    const week = Math.floor(random() * 3);
+    return { id: `i${index}`, owner: `k${Math.floor(random() * random() * size)}`, week, due: week * 7, project: random() < 0.5 ? 'a' : 'b', candidates: random() < 0.2 ? null : sets[random() < 0.7 ? 0 : 1] };
+  });
+  return { jobs, people };
+}
+
+/** Bütün dağılımların tek tek denenmesi: taşıma sayısına göre en az gecikme. */
+function butunDagilimlar(problem) {
+  const best = new Map();
+  const visit = (index, moves) => {
+    if (index === problem.jobs.length) {
+      const delay = delayOf(problem, moves);
+      if (!(best.get(moves.length) <= delay)) best.set(moves.length, delay);
+      return;
+    }
+    const job = problem.jobs[index];
+    visit(index + 1, moves);
+    for (const to of job.candidates ?? []) if (to !== job.owner) visit(index + 1, [...moves, { job, from: job.owner, to }]);
+  };
+  visit(0, []);
+  return best;
+}
+
+test('çözücü, bütün dağılımların tek tek denenmesiyle aynı en iyi sonucu bulur', () => {
+  const random = createRandom(7);
+  for (let trial = 0; trial < 250; trial += 1) {
+    const problem = rastgeleSorun(random);
+    const best = butunDagilimlar(problem);
+    const options = balanceWork(problem);
+    for (let threshold = 1; threshold <= 5; threshold += 1) {
+      const wanted = Math.min(...[...best].map(([moves, delay]) => delay + threshold * moves));
+      const option = options.findLast((entry) => entry.threshold == null || entry.threshold >= threshold);
+      assert.equal(option.delay + threshold * option.moves.length, wanted, `deneme ${trial}, eşik ${threshold}`);
+    }
+    for (const option of options) {
+      assert.equal(option.proven, true);
+      assert.deepEqual(verifyPlan(problem, option), { valid: true, issues: [] });
+      assert.equal(best.get(option.moves.length), option.delay, 'aynı sayıda taşımayla daha azı yoktur');
+      if (option.threshold == null) continue;
+      const tied = [...best].filter(([moves, delay]) => delay + option.threshold * moves === option.delay + option.threshold * option.moves.length);
+      assert.equal(option.moves.length, Math.max(...tied.map(([moves]) => moves)), 'kazancı tam eşik kadar olan taşıma da önerilir');
+    }
+  }
+});
+
+test('ilk seçeneğin eşiği, taşıma başına kazancın kendisidir', () => {
+  const random = createRandom(23);
+  let seen = 0;
+  for (let trial = 0; trial < 120; trial += 1) {
+    const [today, first] = balanceWork(rastgeleSorun(random));
+    if (!first) continue;
+    assert.equal(today.delay - first.delay, first.threshold * first.moves.length);
+    seen += 1;
+  }
+  assert.ok(seen > 40);
+});
+
+test('seçenekler verimlidir: her ek taşıma gecikmeyi eşik kadar azaltır, kazanç giderek düşer', () => {
+  const random = createRandom(19);
+  const people = Array.from({ length: 12 }, (_, index) => ({ id: `k${index}`, projects: new Set(), slots: Array.from({ length: 26 }, () => 1 + Math.floor(random() * 2)) }));
+  const all = new Set(people.map((person) => person.id));
+  const jobs = Array.from({ length: 140 }, (_, index) => { const week = Math.floor(random() * 8); return { id: `i${index}`, owner: `k${Math.floor(random() ** 2 * 12)}`, week, due: week * 7, project: 'p', candidates: random() < 0.25 ? null : all }; });
+  const options = balanceWork({ jobs, people });
+  assert.ok(options.length > 3);
+  assert.equal(options[0].moves.length, 0);
+  options.reduce((left, right) => {
+    const [moves, gain] = [right.moves.length - left.moves.length, left.delay - right.delay];
+    assert.ok(moves > 0 && gain > 0);
+    assert.ok(gain / moves >= right.threshold, `taşıma başına ${gain / moves}, eşik ${right.threshold}`);
+    return right;
+  });
+  assert.deepEqual(options.slice(1).map((option) => option.threshold), options.slice(1).map((option) => option.threshold).sort((left, right) => right - left));
+  const suggested = suggestedOption(options);
+  assert.ok(options[suggested].threshold >= 2 && !(options[suggested + 1]?.threshold >= 2));
+});
+
+test('aynı sorun aynı öneriyi verir; işlerin sırası sonucu değiştirmez', () => {
+  const random = createRandom(4);
+  for (let trial = 0; trial < 20; trial += 1) {
+    const problem = rastgeleSorun(random);
+    const first = balanceWork(problem);
+    assert.deepEqual(balanceWork(problem), first);
+    const shuffled = balanceWork({ ...problem, jobs: karistir(problem.jobs, trial) });
+    assert.deepEqual(shuffled.map(({ threshold, delay, moves }) => [threshold, delay, moves.length]), first.map(({ threshold, delay, moves }) => [threshold, delay, moves.length]));
+  }
+});
+
+test('eşit kazançta iş, o projede çalışmış kişiye gider', () => {
+  const slots = [1, 1, 1, 1, 1, 1];
+  const people = [{ id: 'dolu', projects: new Set(['a']), slots }, { id: 'yabanci', projects: new Set(['b']), slots }, { id: 'tanidik', projects: new Set(['a']), slots }];
+  const all = new Set(people.map((person) => person.id));
+  const jobs = Array.from({ length: 4 }, (_, index) => ({ id: `i${index}`, owner: 'dolu', week: 0, due: 0, project: 'a', candidates: all }));
+  const [, first] = balanceWork({ jobs, people });
+  assert.equal(first.moves[0].to, 'tanidik');
+});
+
+/* ── Yapılamayan durumlar ────────────────────────────────────── */
+
+test('taşınacak iş ya da kazanç yoksa öneri uydurulmaz', () => {
+  const slots = [2, 2, 2, 2];
+  const people = ['a', 'b'].map((id) => ({ id, projects: new Set(), slots }));
+  const all = new Set(['a', 'b']);
+  const job = (id, owner, week, candidates = all) => ({ id, owner, week, due: week * 7, project: 'p', candidates });
+  assert.deepEqual(balanceWork({ jobs: [], people }), [{ threshold: null, moves: [], delay: 0, proven: true }]);
+  assert.equal(balanceWork({ jobs: [job('1', 'a', 1), job('2', 'b', 1)], people }).length, 1, 'gecikme yoksa taşıma da yoktur');
+  assert.equal(balanceWork({ jobs: Array.from({ length: 9 }, (_, index) => job(String(index), 'a', 0, null)), people }).length, 1, 'taşınamayan işler için seçenek yoktur');
+  const both = [0, 1, 2, 3].flatMap((index) => ['a', 'b'].map((owner) => job(`${owner}${index}`, owner, 0)));
+  assert.equal(balanceWork({ jobs: both, people }).length, 1, 'herkes eşit yüklüyken taşıma kazandırmaz');
+  assert.equal(suggestedOption(balanceWork({ jobs: both, people })), 0);
+});
+
+test('denetim, bozulmuş öneriyi geçirmez', () => {
+  const slots = [1, 1, 1, 1];
+  const people = ['a', 'b', 'c'].map((id) => ({ id, projects: new Set(), slots }));
+  const jobs = Array.from({ length: 4 }, (_, index) => ({ id: `i${index}`, owner: 'a', week: 0, due: 0, project: 'p', candidates: new Set(['a', 'b']) }));
+  const problem = { jobs, people };
+  const good = balanceWork(problem).at(-1);
+  assert.equal(verifyPlan(problem, good).valid, true);
+  const [move] = good.moves;
+  const broken = [
+    { ...good, moves: [...good.moves, move] }, { ...good, moves: good.moves.map((entry) => ({ ...entry, to: 'c' })) },
+    { ...good, moves: good.moves.map((entry) => ({ ...entry, to: 'z' })) }, { ...good, moves: [{ ...move, from: 'b' }] },
+    { ...good, moves: [{ ...move, to: 'a' }] }, { ...good, delay: good.delay - 1 }, { ...good, moves: [], delay: 0 }
+  ];
+  for (const plan of broken) {
+    const result = verifyPlan(problem, plan);
+    assert.equal(result.valid, false);
+    assert.ok(result.issues.length);
+  }
+});
+
+test('denetimden geçmeyen ya da en iyi olduğu kanıtlanmayan seçenek gösterilmez', () => {
+  const people = ['a', 'b'].map((id) => ({ id, projects: new Set(), slots: [1, 1, 1, 1] }));
+  const problem = { people, jobs: Array.from({ length: 4 }, (_, index) => ({ id: `i${index}`, owner: 'a', week: 0, due: 0, project: 'p', candidates: new Set(['b']) })) };
+  const options = balanceWork(problem);
+  assert.deepEqual(options.map(({ threshold, delay }) => [threshold, delay]), [[null, 6], [3, 3], [1, 2]]);
+  assert.deepEqual(verifiedOptions(problem), options);
+  const [today, first, second] = options;
+  assert.deepEqual(verifiedOptions(problem, () => [today, { ...first, delay: first.delay - 1 }, { ...second, proven: false }]), [today]);
+});
+
+/* ── Yetki ve kapsam ─────────────────────────────────────────── */
+
+const uyeler = ['1', '2', '3'].map((id) => ({ id: Number(id), name: `Kişi ${id}` }));
+const gecmis = uyeler.flatMap(({ id }) => Array.from({ length: 12 }, (_, index) => gorev(`g${id}-${index}`, { created: -90, finish: -1 - index * 6, assigneeIds: [id], projectId: 'p1' })));
+const sorun = (tasks, extra = {}) => {
+  const options = [{ value: '1' }, { value: '2' }, { value: '3' }, { value: '99' }];
+  return balanceProblem({
+    items: flowHistory([...gecmis, ...tasks], TODAY).items, members: uyeler, scope: new Set(tasks.map((task) => String(task.id))),
+    toggled: new Set(), canAssign: () => true, candidatesFor: () => options, ...extra
+  });
+};
+
+test('başlamış, ortak, terminsiz ya da yetkisiz iş taşınmaz; nedeni sayılır', () => {
+  const tasks = [
+    gorev('serbest', { created: -5, due: 3, assigneeIds: [1] }),
+    gorev('suren', { created: -5, due: 3, assigneeIds: [1], status: 'in_progress' }),
+    gorev('ortak', { created: -5, due: 3, assigneeIds: [1, 2] }),
+    gorev('gizli-ortak', { created: -5, due: 3, assigneeIds: [1], assigneeCount: 2 }),
+    gorev('yetkisiz', { created: -5, due: 3, assigneeIds: [1] }),
+    gorev('terminsiz', { created: -5, assigneeIds: [1] }),
+    gorev('uzak', { created: -5, due: 80, assigneeIds: [1] })
+  ];
+  const problem = sorun(tasks, { canAssign: (task) => task.id !== 'yetkisiz' });
+  assert.deepEqual(problem.jobs.filter((job) => job.candidates).map((job) => job.id), ['serbest']);
+  assert.deepEqual(problem.outside, { undated: 1, later: 1, fixed: 4 });
+  assert.deepEqual(problem.jobs.filter((job) => String(job.id).startsWith('ortak')).map((job) => [job.id, job.owner]), [['ortak/1', '1'], ['ortak/2', '2']], 'ortak iş her sorumlusunun yükündedir');
+  assert.deepEqual([...problem.jobs[0].candidates].sort(), ['1', '2', '3'], 'yönetilmeyen kişi aday olamaz');
+});
+
+test('kapsam yalnız taşınabilecek işi seçer; kişinin yükü bütün görünen işidir', () => {
+  const tasks = [gorev('icerde', { created: -5, due: 3, assigneeIds: [1] }), gorev('disarda', { created: -5, due: 3, assigneeIds: [1], projectId: 'p2' })];
+  const problem = sorun(tasks, { scope: new Set(['icerde']) });
+  assert.equal(problem.jobs.length, 2);
+  assert.deepEqual(problem.jobs.filter((job) => job.candidates).map((job) => job.id), ['icerde']);
+  assert.deepEqual([...problem.people[0].projects].sort(), ['p1', 'p2']);
+});
+
+test('dışarıda bırakılan kişi iş almaz ama kendi işi hesapta kalır', () => {
+  const tasks = Array.from({ length: 12 }, (_, index) => gorev(`y${index}`, { created: -5, due: 0, assigneeIds: [1] }));
+  const problem = sorun(tasks, { toggled: new Set(['2']) });
+  assert.deepEqual(problem.people.map((person) => person.receives), [true, false, true]);
+  const options = balanceWork(problem);
+  assert.ok(options.length > 1);
+  for (const option of options) assert.ok(option.moves.every((move) => move.to === '3'));
+});
+
+test('geçmişi olmayan kişi önerilmez, kullanıcı isterse katar; tek kişilik ekipte sorun kurulmaz', () => {
+  const members = [...uyeler, { id: 4, name: 'Yeni' }];
+  const tasks = [gorev('is', { created: -5, due: 0, assigneeIds: [1] })];
+  const base = { members, candidatesFor: () => [{ value: '4' }] };
+  assert.equal(sorun(tasks, base).people.find((person) => person.id === '4').receives, false);
+  assert.equal(sorun(tasks, base).jobs[0].candidates, null);
+  assert.deepEqual([...sorun(tasks, { ...base, toggled: new Set(['4']) }).jobs[0].candidates], ['4']);
+  assert.equal(sorun(tasks, { members: uyeler.slice(0, 1) }), null);
+});
+
+test('dengeleme görev kayıtlarını değiştirmez', () => {
+  const tasks = Array.from({ length: 20 }, (_, index) => Object.freeze(gorev(`y${index}`, { created: -5, due: index % 14, assigneeIds: Object.freeze([1]) })));
+  const before = JSON.stringify(tasks);
+  const problem = sorun(tasks);
+  const options = balanceWork(problem);
+  for (const option of options) queuesOf(problem, option.moves);
+  assert.equal(JSON.stringify(tasks), before);
+});

@@ -1203,7 +1203,7 @@ test('yapılandırma geçersiz metin alanlarını belirtir ve rıza işlemi sır
   config.istek.kapsam = { tur: 'projeler', kimlikler: ['PROJE-1'] };
   config.kunye = { baslik: 'Baş\u200Blık', alt_baslik: 'Alt\u200B başlık' };
   config.yazim.yonetici_istegi = 'Metin\u200B';
-  const props = { now: Date.now(), initialConfig: config, options: { modeller: [{ kimlik: 'otomatik' }], kapsam: {
+  const props = { now: Date.now(), initialConfig: config, options: { modeller: [{ kimlik: 'dengeli' }], kapsam: {
     projeler: [{ deger: 'PROJE-1', etiket: 'Birinci proje' }, { deger: 'PROJE-2', etiket: 'İkinci proje' }]
   } } };
   const view = mountConfigureStage(props);
@@ -1224,6 +1224,41 @@ test('yapılandırma geçersiz metin alanlarını belirtir ve rıza işlemi sır
   } finally { view.unmount(); }
 });
 
+test('yapılandırma: yazım modeli açık seçeneklerden seçilir, kapalı seçim raporu oluşturmaz', async () => {
+  const { mountConfigureStage } = await import('./helpers/studioConfigureHarness.mjs');
+  const { defaultStudioConfig, STUDIO_LABELS, STUDIO_MODEL_CHOICES } = await import('../src/domain/ai/report/reportStudioConfig.js');
+  const { startingStudioModel } = await import('../src/features/ai/reports/executive/studioModel.js');
+  const config = defaultStudioConfig();
+  config.istek.kapsam = { tur: 'ekip', kimlikler: ['tum_ekip'] };
+  const modeller = STUDIO_MODEL_CHOICES.map((kimlik) => ({ kimlik, etiket: STUDIO_LABELS.model[kimlik], aciklama: STUDIO_LABELS.modelAciklama[kimlik] }));
+  const kapsam = { ekip: [{ deger: 'tum_ekip', etiket: 'Ekibim' }] };
+  const view = mountConfigureStage({ now: Date.now(), initialConfig: config, options: { modeller, kapsam } });
+  const group = () => [...view.host.querySelectorAll('[role="radiogroup"]')].find((node) => node.querySelector('input[value="dengeli"]') && node.querySelector('input[value="guclu"]'));
+  const generate = () => button('Rapor oluştur', view.host);
+  try {
+    assert.equal(document.getElementById(group().getAttribute('aria-labelledby')).textContent, 'Yazım modeli');
+    assert.deepEqual([...group().querySelectorAll('label')].map((label) => label.textContent), ['Hızlı', 'Dengeli', 'Güçlü']);
+    assert.equal(group().querySelectorAll('label svg[aria-hidden="true"]').length, 3);
+    assert.equal(group().querySelector('input:checked').value, 'dengeli');
+    const described = () => document.getElementById(group().getAttribute('aria-describedby')).textContent;
+    assert.equal(described(), STUDIO_LABELS.modelAciklama.dengeli);
+    click(group().querySelector('input[value="guclu"]'));
+    assert.equal(group().querySelector('input:checked').value, 'guclu');
+    assert.equal(described(), STUDIO_LABELS.modelAciklama.guclu);
+    assert.equal(generate().disabled, false);
+    // Kaydedilmiş taslağın modeli artık kurulumda yoksa seçim sessizce değişmez.
+    view.render({ now: Date.now(), initialConfig: config, options: { modeller: modeller.slice(0, 2), kapsam } });
+    assert.equal(group()?.querySelector('input:checked') ?? null, null);
+    assert.equal(generate().disabled, true);
+    assert.match(document.getElementById(generate().getAttribute('aria-describedby')).textContent, /Başka bir model seçin/u);
+  } finally { view.unmount(); }
+  // Yeni raporun başlangıcı: varsayılan yoksa açık olan en güçlü seçenek.
+  assert.equal(startingStudioModel(modeller), 'dengeli');
+  assert.equal(startingStudioModel([modeller[0], modeller[2]]), 'guclu');
+  assert.equal(startingStudioModel([modeller[0]]), 'hizli');
+  assert.equal(startingStudioModel([]), null);
+});
+
 test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayırır, sınırda metni korur', async () => {
   const { mountConfigureStage } = await import('./helpers/studioConfigureHarness.mjs');
   const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
@@ -1235,7 +1270,7 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
   const original = 'Ç'.repeat(194) + ' SONUÇ';
   config.kunye = { alt_baslik: original };
   const title = 'Çok uzun ortak proje adı';
-  const options = { yapiBasliklari: { appendixHeading: 'Ek A' }, modeller: [{ kimlik: 'otomatik' }], kapsam: { projeler: [
+  const options = { yapiBasliklari: { appendixHeading: 'Ek A' }, modeller: [{ kimlik: 'dengeli' }], kapsam: { projeler: [
     { deger: 'A', etiket: title, ust: 'P01', erisim: 'okuma' },
     { deger: 'B', etiket: title, ust: 'P02', erisim: 'kismi' }
   ] } };

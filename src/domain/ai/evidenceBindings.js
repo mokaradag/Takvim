@@ -14,6 +14,7 @@
 const TASK_SET_PATHS = Object.freeze({
   rota_wbs_inspect: /^data\.(?:nodes\.\d+\.(?:directTasks|subtreeTasks|subtreeOpen|subtreeOverdue)|tasksWithoutWbs\.(?:tasks|done|overdue))$/,
   rota_data_quality: /^data\.(?:openTaskCount|cleanOpenTaskCount|checks\.\d+\.count|completedWithoutActualFinish\.count)$/,
+  rota_work_forecast: /^data\.(?:openNow|dueNext14Days)$/,
   rota_dependency_inspect: /^data\.coverage\.(?:taskCount|tasksWithPredecessor|tasksWithSuccessor|tasksWithoutAnyDependency)$/,
   rota_baseline_compare: /^data\.counts\.(?:compared|finishSlipped|finishEarlier|finishUnchanged|startSlipped|missingDates|addedSinceBaseline)$/,
   rota_recurrence_inspect: /^data\.series\.(?:\d+\.)?(?:visibleOccurrences|open|done|overdue|upcomingCount)$/,
@@ -34,6 +35,7 @@ const ENTITY_ROWS = Object.freeze({
 const NON_ENTITY_KEYS = new Set(['other', 'unassigned', 'unresolved', 'undisclosed', 'none', 'no_unit']);
 
 const METRIC_TITLES = Object.freeze({
+  openNow: ['Öngörüye giren açık görevler', 'Open tasks in the forecast'], dueNext14Days: ['14 gün içinde terminli görevler', 'Tasks due within 14 days'],
   overdue: ['Gecikmiş görevler', 'Overdue tasks'], open: ['Açık görevler', 'Open tasks'], openTasks: ['Açık görevler', 'Open tasks'],
   done: ['Tamamlanan görevler', 'Completed tasks'], inProgress: ['Devam eden görevler', 'In-progress tasks'], todo: ['Yapılacak görevler', 'To-do tasks'],
   dueNext7Days: ['7 gün içinde terminli görevler', 'Tasks due within 7 days'], dueToday: ['Bugün terminli görevler', 'Tasks due today'],

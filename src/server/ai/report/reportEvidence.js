@@ -1035,7 +1035,8 @@ export async function buildExecutiveReportEvidence({
         });
       }
     }
-    const visibleTasks = [...dedupedTasks.values()];
+    // Kanıt özeti satırların geliş sırasına bağlı kalamaz: aynı veri her okumada bayt düzeyinde aynı paketi verir.
+    const visibleTasks = [...dedupedTasks.values()].sort((left, right) => compareAscii(left.id, right.id));
     const taskById = new Map(visibleTasks.map((task) => [task.id, task]));
 
     // Açık proje seçiminde görevsiz yetkili projeler de korunur; proje dışı kapsamlarda yalnızca görev projeleri alınır.
@@ -2096,7 +2097,7 @@ export async function buildExecutiveReportEvidence({
       consent: consentAtStart,
       ...(resolvedScope.personScopeOrdinal ? { personScopeOrdinal: resolvedScope.personScopeOrdinal } : {}),
       projectAccessLevels: Object.freeze(
-        [...projects.values()].map((project) => Object.freeze({
+        [...projects.values()].sort((left, right) => compareAscii(left.projectId, right.projectId)).map((project) => Object.freeze({
           projectId: project.projectId,
           level: project.accessLevel === 'FULL' ? 'FULL' : (project.readGrant ? 'READ' : 'PARTIAL')
         }))

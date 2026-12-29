@@ -28,6 +28,7 @@ import { containmentText, populationArguments } from './toolScope.js';
 const FAMILY_KEYS = Object.freeze({
   task: ['status', 'priority', 'deadline', 'dateField', 'dateFrom', 'dateTo', 'period', 'assignee', 'teamLevel', 'createdByMe', 'milestone', 'text', 'hasDescription'],
   workload: ['assignee', 'teamLevel'],
+  forecast: ['assignee', 'teamLevel', 'dateTo'],
   projectSearch: ['text'],
   personSearch: ['text'],
   workflow: ['tab', 'workflowStatus', 'dateFrom', 'dateTo', 'period', 'text'],
@@ -39,7 +40,7 @@ const FAMILIES = Object.freeze({
   rota_task_search: 'task', rota_task_analytics: 'task', rota_project_search: 'projectSearch', rota_person_search: 'personSearch',
   rota_schedule_requests: 'workflow', rota_assignment_requests: 'workflow',
   rota_portfolio_summary: 'portfolio', rota_activity_search: 'activity', rota_calendar_inspect: 'calendar',
-  rota_workload_summary: 'workload'
+  rota_workload_summary: 'workload', rota_work_forecast: 'forecast'
 });
 const WORKFLOW_TOOLS = new Set(['rota_schedule_requests', 'rota_assignment_requests']);
 const TASK_SORT_RANKS = Object.freeze({
@@ -98,6 +99,8 @@ export function canonicalFacets(family, values, today) {
       // İş yükü nüfusu: bütün görünür açık görevler ya da yalnızca ekip (yönetim kapsamı); başka sorumlu koşulu ifade edilemez.
       return compact({ assignee: values.assignee === 'team' ? 'team' : values.assignee ?? null,
         teamLevel: values.assignee === 'team' ? values.teamLevel || null : values.teamLevel ?? null });
+    case 'forecast':
+      return compact({ assignee: values.assignee ?? null, teamLevel: values.teamLevel ?? null, dateTo: values.dateTo ?? null });
     case 'portfolio':
       return compact({ source: values.source && values.source !== 'all' ? values.source : null, includeEmpty: values.includeEmpty === false ? false : null });
     case 'activity': {
@@ -208,7 +211,8 @@ export function sortedBy(tool, dimensions) {
     : tool === 'rota_portfolio_summary' ? PORTFOLIO_SORT_RANKS[dimensions.sort]
       : tool === 'rota_workload_summary' ? ['tasks.open', 'desc']
         : tool === 'rota_baseline_compare' ? ['task.varianceDays', 'desc']
-          : tool === 'rota_dependency_inspect' ? ['dependencies.relationCount', 'desc'] : null;
+          : tool === 'rota_dependency_inspect' ? ['dependencies.relationCount', 'desc']
+            : tool === 'rota_work_forecast' ? ['task.lateProbability', 'desc'] : null;
   return pair ? { metric: pair[0], order: pair[1] } : null;
 }
 

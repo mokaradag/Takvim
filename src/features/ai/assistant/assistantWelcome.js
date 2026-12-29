@@ -1,5 +1,6 @@
 import { departmentKey, organizationValue, unitKey } from '../../../domain/organization/organizationHierarchy.js';
 import { addDays, startOfWeek } from '../../../scheduling/dates/index.js';
+import { managementLevel } from '../../../domain/organization/managementLevel.js';
 import { focusTasks, resolveHomeFocus } from '../../dashboard/homeFocus.js';
 import { dayDistances, isMilestone, isOpen, projectComparison } from '../../dashboard/homeMetrics.js';
 
@@ -10,29 +11,6 @@ import { dayDistances, isMilestone, isOpen, projectComparison } from '../../dash
  * atılmaz, model çağrılmaz. Düzey yalnız hangi özetin gösterileceğini seçer:
  * yetki vermez, veri açmaz ve sunucuya bildirilmez.
  */
-
-/** Karşılamanın beş düzeyi, en alttan en üste. */
-export const ASSISTANT_LEVELS = Object.freeze(['member', 'lead', 'manager', 'director', 'sector']);
-
-/**
- * Yönetilen en üst kademe karşılamanın düzeyidir. Kademeyi `MR_V_ExecutiveScope`, İK kaydının yönetici sütunlarından kurar:
- * `direktorluk_yonetici_sicil` → direktör, `mudurluk_yonetici_sicil` → müdür, `birim_yonetici_sicil` → ekip lideri.
- */
-const MANAGED_LEVELS = Object.freeze([['directorate', 'director'], ['department', 'manager'], ['unit', 'lead']]);
-
-/** Sektör başkanının kurumsal rehberdeki unvanı; İK kaydında sektörün yönetici sütunu yoktur. */
-const SECTOR_HEAD_TITLE = 'Genel Müdür Yardımcısı ve Sektör Başkanı';
-
-/** Unvan bütünüyle eşit olmalıdır; yalnız büyük-küçük harf ayrımı Türkçe kuralla yok sayılır. */
-function isSectorHead(person) {
-  return String(person?.role || '').trim().localeCompare(SECTOR_HEAD_TITLE, 'tr', { sensitivity: 'accent' }) === 0;
-}
-
-/** Kullanıcının düzeyi: sektör başkanı unvanından, diğerleri yönettikleri kademeden anlaşılır. */
-export function assistantLevel({ currentUser = null, managementLevels = [] } = {}) {
-  if (isSectorHead(currentUser)) return 'sector';
-  return MANAGED_LEVELS.find(([managed]) => managementLevels.includes(managed))?.[1] ?? 'member';
-}
 
 /**
  * Düzey ile ana sayfa odağının birleşimi. "İşlerim" herkeste kişinin kendi
@@ -282,7 +260,7 @@ function directorateDelay(open, today, people) {
  * @returns {{audience: string, sentence: string, group: string, faces: object[], questions: string[][]}}
  */
 export function assistantWelcome({ tasks = [], people = [], projects = [], today, currentUser = null, isExecutive = false, assignmentScopeSicils = [], managementLevels = [], homeFocus = 'auto', missingProjects = null }) {
-  const level = assistantLevel({ currentUser, managementLevels });
+  const level = managementLevel({ currentUser, managementLevels });
   const teamIds = new Set(Array.from(assignmentScopeSicils, String).filter((id) => id !== String(currentUser?.id)));
   const audience = assistantAudience(!teamIds.size && ['lead', 'manager'].includes(level) ? 'member' : level, homeFocus, { isExecutive });
   const weekly = audience === 'director' || audience === 'sector';

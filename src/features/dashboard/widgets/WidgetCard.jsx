@@ -6,7 +6,7 @@ import { DataTable } from '../../../components/DataTable.jsx';
 import { useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useSelectedTask } from '../../../state/hooks/index.js';
 import { sizeOf } from '../widgetCatalog.js';
-import { HiddenRowsContext, SelectContext, useHome } from './parts.jsx';
+import { HiddenRowsContext, Legend, SelectContext, drawnLegend, useHome } from './parts.jsx';
 
 /** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
 function ChartTable({ rows, columns, hiddenAssignedCount }) {
@@ -19,17 +19,15 @@ function ChartTable({ rows, columns, hiddenAssignedCount }) {
   );
 }
 
-function Legend({ items }) {
-  return <ul className="widget-legend">{items.map(([key, label]) => <li key={key}><i className={`viz-key ${key}`} aria-hidden="true" />{label}</li>)}</ul>;
-}
-
 /** Kartın altı: grafiğin açıklaması ve sığmayan satırların sayısı. */
-function Foot({ inert, legend, hidden, name, onMore }) {
-  if (!legend && !hidden) return null;
+function Foot({ inert, legend, hidden, name, onMore, link = null }) {
+  const home = useHome();
+  if (!legend && !hidden && !link) return null;
   return (
     <footer className="widget-foot" inert={inert}>
       {legend && <Legend items={legend} />}
       {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
+      {link && !hidden && home.navigate && <button type="button" className="widget-more" onClick={() => home.navigate(link.view, link.intent(home))}>{link.label}<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
     </footer>
   );
 }
@@ -40,7 +38,7 @@ function useWidgetModel(view) {
   const model = useMemo(() => select(home), [select, home]);
   const texts = useMemo(() => {
     const resolve = (value) => (typeof value === 'function' ? value(model, home) : value);
-    return { finding: resolve(view.finding), about: resolve(view.about) };
+    return { finding: resolve(view.finding), about: resolve(view.about), legend: drawnLegend(view.legend, model) };
   }, [view, model, home]);
   return { home, model, ...texts };
 }
@@ -69,7 +67,7 @@ function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
  */
 export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dragging = false, controls = null }) {
   const { id, name } = widget;
-  const { model, finding, about } = useWidgetModel(view);
+  const { model, finding, about, legend } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const [hidden, setHidden] = useState(0);
   const { columns, rows } = sizeOf(size);
@@ -97,7 +95,7 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
       <div className="widget-body" inert={inert}>
         {body}
       </div>
-      {!table && <Foot inert={inert} legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
+      {!table && <Foot inert={inert} legend={legend} link={view.link} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}
     </section>
   );
@@ -106,7 +104,7 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
 /** Bileşenin geniş görünümü: satır sınırı olmadan, aynı tanım ve tabloyla. */
 export function WidgetWindow({ widget, view, opener, onClose, blocked = false }) {
   const { id, name } = widget;
-  const { home, model, finding, about } = useWidgetModel(view);
+  const { home, model, finding, about, legend } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const ref = useRef(null);
   const restoreFocusRef = useRef(opener);
@@ -126,7 +124,7 @@ export function WidgetWindow({ widget, view, opener, onClose, blocked = false })
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
         <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
-        {!table && <Foot legend={view.legend} />}
+        {!table && <Foot legend={legend} />}
       </section>
     </div>
   );

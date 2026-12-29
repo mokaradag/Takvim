@@ -20,7 +20,7 @@ function Fact({ title, items, find, value = items.length, late = false, children
 }
 
 /** Arama, kurumsal düzey süzgeçleri ve görünüm seçimi. */
-export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onSelectLevel, view, onView }) {
+export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onSelectLevel, view, onView, onBalance = null }) {
   return (
     <div className="team-toolbar">
       <label className="topbar-search">
@@ -45,6 +45,7 @@ export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onS
           <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onView(item.id)}>{item.label}</button>
         ))}
       </div>
+      {onBalance && <button type="button" className="btn" onClick={onBalance}><Icons.Compass size={14} aria-hidden="true" />Dağılımı dengele</button>}
     </div>
   );
 }

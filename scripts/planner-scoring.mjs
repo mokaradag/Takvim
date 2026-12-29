@@ -2,7 +2,7 @@
  * Rota AI planlayıcı değerlendirmesinin altın etiketleri ve puanlaması (Aşama 4C) — yalnızca değerlendirme
  * aracı ve sınamalar kullanır; üretim kodu bu dosyayı ve altın etiketleri içe aktarmaz (sınamayla korunur).
  *
- * Altın etiketler `test/fixtures/ai-planner-benchmark.json` içindedir ve Aşama 4A kıyas kümesinin (117 vaka)
+ * Altın etiketler `test/fixtures/ai-planner-benchmark.json` içindedir ve Aşama 4A kıyas kümesinin (120 vaka)
  * parmak izine bağlıdır: kıyas kümesi değişirse etiketler bayat sayılır. Belge kapalı şemadır. Her `answer`
  * vakası türlü plan kısıtları (`plan.groups`: planın gerekli bölümleri; her grup bir ihtiyaç grubunu karşılar,
  * aynı ihtiyaç iki ayrı okuma isteyebilir) ve bunları karşılayan bir örnek plan (`example`, rota_plan
@@ -44,7 +44,7 @@ const { parseToolArguments } = await import('../src/server/ai/tools/toolArgument
 
 /** Adla bildirilen varlık türünün sunucu tarafı çözüm aracı (planlayıcı önkoşulu; ihtiyaç değildir). */
 const RESOLVERS = Object.freeze({ project: 'rota_project_search', person: 'rota_person_search', task: 'rota_task_search', wbs: 'rota_wbs_inspect', baseline: 'rota_baseline_compare' });
-const CANONICAL_IDS = Object.freeze(Array.from({ length: 117 }, (_, index) => `tr-${String(index + 1).padStart(3, '0')}`));
+const CANONICAL_IDS = Object.freeze(Array.from({ length: 120 }, (_, index) => `tr-${String(index + 1).padStart(3, '0')}`));
 const SUPPLEMENTARY_IDS = Object.freeze(Array.from({ length: 19 }, (_, index) => `pl-${String(index + 1).padStart(3, '0')}`));
 const EXPECTATIONS = Object.freeze(['answer', 'clarify', 'abstain', 'general']);
 const FILTER_KEYS = Object.freeze(['status', 'priority', 'deadline', 'dateField', 'assignee', 'createdByMe', 'milestone', 'text', 'tab', 'workflowStatus',

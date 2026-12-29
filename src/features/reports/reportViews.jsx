@@ -11,6 +11,7 @@ import { taskCompletionDate } from '../../scheduling/metrics/index.js';
 import { HEALTH_LABELS, distinctRows, measurementDay, isLate, isOpen, percent, projectComparison } from '../dashboard/homeMetrics.js';
 import { sortByDue } from '../dashboard/horizon.js';
 import { UrgencyMatrix, bandPath, linePath, linePlot, PlotGrid, ScrubTip, useScrub } from '../dashboard/widgets/charts.jsx';
+import { decisionLink } from '../decision/decisionLink.js';
 import { HOME_VIEWS, count, share, text } from '../dashboard/widgets/index.jsx';
 import { OnTimeColumns, healthOption } from '../dashboard/widgets/lists.jsx';
 import {
@@ -420,6 +421,7 @@ export const REPORT_VIEWS = Object.freeze({
   },
   flow: {
     View: FlowChart,
+    link: decisionLink('outlook', 'Öngörü'),
     select: ({ tasks, today }) => ({ flow: cumulativeFlow(tasks, today) }),
     finding: ({ flow }) => {
       const last = flow.days.at(-1);

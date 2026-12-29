@@ -279,6 +279,7 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
     üretimde hemen kullanılabilir. Oluşturma ve düzeltme çağrılarını durdurmak için etkin kayıt türünü doğrulayın.
     - `MERGEN_ROTA_AI_MODEL_REGISTRY_PATH` tanımlıysa etkin harici JSON kaydından `report.writer`
       eşlemesini kaldırıp yeniden başlatın. Profil `PROFILE_NOT_CONFIGURED` döndürür. Yerleşik modele geçilmez.
+      Hızlı ve Dengeli seçenekler de bu eşleme yoksa kapanır; kayıtta ayrıca eşlenmişlerse o satırları da kaldırın.
       Eski dosyada `report.writer.quality` kalmışsa onu da kaldırın. Bu sürümde yönlendirmeye katılmaz,
       ancak eski koda dönülürse tekrar etkinleşebilir.
     - Yol tanımlı değilse yerleşik kayıt kullanılır. Kullanılmayan JSON dosyasını değiştirmek etkisizdir.
@@ -554,6 +555,8 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-12-11 | PR #139 birleştirildi. v2.3 ile B ve C aynı E3B/C işlevsel PR'ının iç iş paketleri olarak planlandı | E3A sözleşmeleri ortak tabandır. Stüdyo ve Word birlikte teslim edilerek eksik çıktı, geçici onay kuralları ve ek inceleme turları önlenir (4I-E yol haritası §4 ve §22) |
 | 2026-12-18 | İki rapor profili `DeepSeek-V4.1-Flash-1214` kullanıyor | Kurum içi kıyas, p95 ölçümü ve kör puanlama bekliyor. Nitelendirme kaydı değişmedi. |
 | 2026-12-19 | Ürün sahibi tek kurum içi yazar olarak DeepSeek’in üretimde hemen kullanımını onayladı. | Yalnız `report.writer` kullanılır. Model seçimi ve ikinci modelle kıyas yoktur. Resmî nitelendirme ve kabul ölçütleri korunur. |
+| 2026-12-29 | Yazım modeli seçimi: Hızlı, Dengeli (varsayılan), Güçlü. Hızlı ve Dengeli, Bilgin’in `chat.tools` ve `chat.tools.reasoning` modellerini izler; 2026-12-19 satırındaki “model seçimi yoktur” kararının yerine geçer. | Ürün sahibinin kararı: kurum içinde güçlü model yavaş, kullanıcı süre ile derinlik arasında seçebilmeli. Model adı arayüze çıkmaz. |
+| 2026-12-29 | Kanıt paketi satır sırasından bağımsız: araç SQL’inin her kümesi sıralı okunur, kilometre taşı ölçüleri kimlik sırasındaki görevlerden kurulur. | Sırasız okunan küme, hiçbir kayıt değişmeden farklı kanıt özeti üretiyor ve uzun yazımın sonunda raporu düşürüyordu. |
 | 2026-12-25 | Word raporunda bant kapak: üstte renkli bant, altta künye; logo yalnızca kapakta. Kapakta kapsam ve veri anı, belgede "Dayanak" kalıpları yok; sınıflandırma "Sektör İçi". İlk bölüm öne çıkan tespitle başlar, ek tablosu projeye göre gruplanır (şablon 1.3.0, stil 1.4.0). | Ürün sahibinin seçimi. Kanıt ve atıf bağları, hesaplar ve onay koşulları değişmedi. |
 
 ---

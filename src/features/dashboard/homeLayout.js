@@ -10,7 +10,8 @@ export const HOME_CATALOG = createWidgetCatalog({
     { id: 'progress', label: 'İlerleme', icon: 'TrendUp' },
     { id: 'team', label: 'Ekip', icon: 'Users' },
     { id: 'projects', label: 'Proje', icon: 'Briefcase' },
-    { id: 'risk', label: 'Risk', icon: 'Critical' }
+    { id: 'risk', label: 'Risk', icon: 'Critical' },
+    { id: 'outlook', label: 'Öngörü', icon: 'Compass' }
   ],
   widgets: [
     widget('counts', 'Durum sayıları', 'general', ['12x2']),
@@ -38,7 +39,9 @@ export const HOME_CATALOG = createWidgetCatalog({
     widget('dependencies', 'Bağımlılık riski', 'risk', ['12x4', '8x4', '6x4']),
     widget('critical', 'Kritik işler', 'risk', ['6x4', '4x4']),
     widget('matrix', 'Öncelik ve aciliyet', 'risk', ['6x4', '8x4']),
-    widget('density', 'Teslim yoğunluğu', 'risk', ['6x4', '8x4', '12x4'])
+    widget('density', 'Teslim yoğunluğu', 'risk', ['6x4', '8x4', '12x4']),
+    widget('outlook', 'Açık iş öngörüsü', 'outlook', ['6x4', '8x4', '12x4']),
+    widget('lateness', 'Gecikme olasılığı', 'outlook', ['6x4', '4x4'])
   ],
   available: (item, focus) => !(item.team && focus === 'mine'),
   ready: {
@@ -49,8 +52,8 @@ export const HOME_CATALOG = createWidgetCatalog({
     },
     team: {
       plain: 'counts horizon upcoming workload projects',
-      standard: 'counts horizon upcoming workload projects trend status decisions health aging hygiene dependencies',
-      full: 'counts horizon upcoming workload projects trend status decisions available units density.12x4 health aging hygiene matrix critical dependencies'
+      standard: 'counts horizon upcoming workload projects outlook.12x4 trend status decisions health aging hygiene dependencies',
+      full: 'counts horizon upcoming workload projects outlook.12x4 trend status decisions available units density.12x4 health aging hygiene matrix critical dependencies'
     },
     projects: {
       plain: 'counts horizon.12x5 health.6x4 projects',

@@ -19,7 +19,10 @@ import { WidgetPage } from './WidgetPage.jsx';
 import { HOME_FOCUSES, focusTasks, homeHeadline, homeTeamIds, resolveHomeFocus } from './homeFocus.js';
 import { HOME_CATALOG } from './homeLayout.js';
 import { useBoardData } from './useBoardData.js';
+import { OUTLOOK_WIDGETS } from '../decision/outlookWidgets.jsx';
 import { HOME_VIEWS } from './widgets/index.jsx';
+
+const VIEWS = { ...HOME_VIEWS, ...OUTLOOK_WIDGETS };
 
 /**
  * Ana sayfa: seçilen odağın (işlerim, ekibim, projeler) bugünü ve kullanıcının
@@ -94,7 +97,7 @@ export function DashboardView({
       <WidgetPage
         data={home}
         catalog={HOME_CATALOG}
-        views={HOME_VIEWS}
+        views={VIEWS}
         page={focus}
         layout={layout}
         onLayoutChange={onLayoutChange}

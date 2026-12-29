@@ -77,7 +77,7 @@ export const ASSISTANT_STREAM_PHASES = Object.freeze({
 /** `tools` evresinin konu başlıkları; araç adı ya da bağımsız değişkeni tarayıcıya gitmez. */
 export const ASSISTANT_TOOL_TOPICS = Object.freeze([
   'tasks', 'projects', 'portfolio', 'wbs', 'workload', 'people', 'activity', 'requests',
-  'notifications', 'baseline', 'dependencies', 'recurrence', 'calendar', 'outlook', 'quality'
+  'notifications', 'baseline', 'dependencies', 'recurrence', 'calendar', 'outlook', 'quality', 'forecast'
 ]);
 
 export const ASSISTANT_MODES = Object.freeze({

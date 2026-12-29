@@ -8,6 +8,7 @@ import {
   isOverdue,
   overdueDays,
   priorityLabel,
+  sqlDay,
   statusLabelOf
 } from './taskFacts.js';
 
@@ -165,6 +166,16 @@ export const effectivePageSize = (property, args) => {
   const fallback = limitDefaults.get(property);
   return args.limit ?? (typeof fallback === 'function' ? fallback(args) : fallback) ?? null;
 };
+/** `readCalendar` sonucunun iş günü hesabında kullanılan takvimi; tanımlı takvim yoksa `undefined` (Rota'nın varsayılanı). */
+export function workingCalendar({ calendar, workingDays, holidays }) {
+  if (!calendar) return undefined;
+  return {
+    id: canonicalActualId(calendar.CalendarId), name: String(calendar.Name || ''), timezone: String(calendar.TimeZone || 'Europe/Istanbul'),
+    workingDays: workingDays.length ? workingDays : [1, 2, 3, 4, 5],
+    holidays: holidays.map((row) => ({ date: sqlDay(row.HolidayDate), name: dataText(row.Name, 120), short: dataText(row.ShortName || row.Name, 120) }))
+  };
+}
+
 export const LIMIT_PROPERTY = (maximum, fallback, groupDefaults = null) => {
   const property = {
     type: 'integer',

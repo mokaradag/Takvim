@@ -33,6 +33,7 @@ import {
   sameStudioConfig,
   setStudioComponents,
   stageAvailability,
+  startingStudioModel,
   studioErrorTitle,
   studioSourceNoteError,
   studioBoundScopeChanged,
@@ -307,7 +308,7 @@ const NO_RUN = () => {};
  * (`belge` ya da `atolye`); dar ekranda her zaman Belge kullanılır. `progressLayout` hazırlanma, `reviewLayout` inceleme
  * ekranının düzenidir (bkz. `features/reports/studioViews.js`).
  */
-export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN, onRetainChange = NO_RUN, studioView, progressLayout, reviewLayout }) {
+export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN, onRetainChange = NO_RUN, studioView, progressLayout, reviewLayout, onOutlook = null }) {
   const { session, currentUser } = useAppState();
   const scope = useReportScopeKey();
   // Rızayı geri çekme işlemi kullanıcıya, yerel taslak ve seçenekler yetki kapsamına aittir.
@@ -317,10 +318,10 @@ export default function ExecutiveReportStudio({ active = true, onRunChange = NO_
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
   return <StudioSession key={owner ?? 'demo'} owner={owner} account={account} ownerRef={ownerRef} active={active} onRunChange={onRunChange} onRetainChange={onRetainChange} studioView={studioView}
-    progressLayout={resolveStudioProgressLayout(progressLayout)} reviewLayout={reviewLayout} />;
+    progressLayout={resolveStudioProgressLayout(progressLayout)} reviewLayout={reviewLayout} onOutlook={onOutlook} />;
 }
 
-function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetainChange, studioView, progressLayout, reviewLayout }) {
+function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetainChange, studioView, progressLayout, reviewLayout, onOutlook }) {
   const rootRef = useRef(null);
   const [room, measureRoom] = useStudioRoom(rootRef);
   const outlineOverlay = room.includes('anahat-ustte');
@@ -576,7 +577,10 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
       if (result.kaynaklar?.durum !== 'acik' && (sourcesRef.current.oturum || draftRef.current?.kaynaklar)) {
         handleSourceFailure({ code: 'SOURCES_DISABLED' });
       }
-      const { config: current, session } = configurationRef.current;
+      const { config: loaded, session } = configurationRef.current;
+      const model = !draftRef.current && !configChanges.current.get('yazim')?.has('model') && startingStudioModel(result.modeller);
+      const current = model && model !== loaded.yazim.model ? { ...loaded, yazim: { ...loaded.yazim, model } } : loaded;
+      if (current !== loaded) installConfig(current, session);
       if (!current.istek.kapsam) {
         const scopes = result.kapsam ?? {};
         const kapsam = scopes.ekip?.length
@@ -1320,7 +1324,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         if (code === 'STUDIO_ASSETS_UNAVAILABLE') setOptionsAttempt((attempt) => attempt + 1);
         const kept = result.retryable && !sourceFailure && !result.draftId && !invalidRef.current?.purge
           ? ` ${submittedSources ? 'Yapılandırmanız ve kaynaklarınız' : 'Yapılandırmanız'} duruyor. Yeniden denemek üretimi baştan başlatır.` : '';
-        setNotice({ ton: 'hata', baslik: studioErrorTitle(code), metin: result.message + kept, secenekleriYenile: code === 'STUDIO_ASSETS_UNAVAILABLE',
+        setNotice({ ton: 'hata', baslik: studioErrorTitle(code, result.details?.neden), metin: result.message + kept, secenekleriYenile: code === 'STUDIO_ASSETS_UNAVAILABLE',
           yeniden: Boolean(result.retryable), draftId: result.draftId });
       }
       return;
@@ -2141,7 +2145,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         {stage === 'yapilandir' ? <StudioConfigure report={report} options={options.data} config={config} onChange={changeConfig}
           onPreset={applyPreset} onGenerate={generate} generateButton={generateButton} panelRef={configurePanelRef} panel={configurePanel} onPanel={setConfigurePanel} workshop={workshop}
           busy={withdrawing || !active} verifying={returningToDraft || Boolean(invalid?.pending)} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
-          sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || loadingSaved} loadingDraft={loadingSaved} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
+          sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || loadingSaved} loadingDraft={loadingSaved} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} onOutlook={onOutlook} canResume={availability.duzenle}
           configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
           onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}
           onResume={(event) => goTo('duzenle', event?.currentTarget)} />

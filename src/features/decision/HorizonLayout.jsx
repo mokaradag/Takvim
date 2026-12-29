@@ -1,0 +1,209 @@
+'use client';
+import { useMemo, useRef, useState } from 'react';
+import { Icons } from '../../components/icons.jsx';
+import { Segmented } from '../../components/Segmented.jsx';
+import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
+import { forecastFlow } from '../../scheduling/flow/forecast.js';
+import { Legend, useHome, useSize } from '../dashboard/widgets/parts.jsx';
+import { WidgetPage } from '../dashboard/WidgetPage.jsx';
+import { AskAssistant } from './AskAssistant.jsx';
+import { BalancePart, Frontier, balanceAnswer, limitsText } from './BalancePanel.jsx';
+import { decisionPage } from './decisionCatalog.js';
+import { DecisionHost } from './DecisionHost.jsx';
+import { LANES, resolveLanes } from './decisionLayouts.js';
+import { BREAKDOWNS } from './decisionScope.js';
+import { changeAnswer, changeSignals, outlookAnswer, pressureAnswer, riskAnswer, weekLabel } from './decisionText.js';
+import { AREAS, DECISION_VIEWS, MAIN_QUESTIONS } from './decisionViews.jsx';
+import { deliveryLane, flowLane, groupLane, openLane, personLane, weekOffset } from './flowLanes.jsx';
+import { ScenarioLevers } from './ScenarioPanel.jsx';
+import { TimeChart } from './TimeChart.jsx';
+
+const PAST_WEEKS = 26;
+const PAST_NARROW = 10;
+const BALANCE_WEEKS = 8;
+const GROUP_LIMIT = 8;
+
+function LaneMenu({ lanes, chosen, offered, onChange }) {
+  const ref = useRef(null);
+  const trigger = useRef(null);
+  useDismissableMenu(ref, trigger);
+  return (
+    <details className="lane-menu" ref={ref}>
+      <summary ref={trigger} className="btn ghost sm"><Icons.Layers size={13} aria-hidden="true" />Katmanlar</summary>
+      <div role="group" aria-label="Çizimin katmanları">
+        {LANES.filter(([id]) => offered.includes(id)).map(([id, label]) => (
+          <label key={id}>
+            <input type="checkbox" checked={lanes.includes(id)} disabled={id === 'open'} onChange={() => onChange((lanes.includes(id) ? lanes.filter((item) => item !== id) : [...lanes, id]).join(','))} />{label}
+          </label>
+        ))}
+        {chosen && <button type="button" className="btn ghost sm" onClick={() => onChange('')}><Icons.Undo size={13} aria-hidden="true" />Önerilene dön</button>}
+      </div>
+    </details>
+  );
+}
+
+/** Kişinin son haftalarda bitirdiği işler; dengeleme satırlarının geçmişi. */
+function finishedByPerson(items, past) {
+  const rows = new Map();
+  for (const { task, finish } of items) {
+    if (finish == null || weekOffset(finish) <= -past) continue;
+    for (const id of task.assigneeIds || []) {
+      if (!rows.has(String(id))) rows.set(String(id), new Array(past).fill(0));
+      rows.get(String(id))[past - 1 + weekOffset(finish)] += 1;
+    }
+  }
+  return rows;
+}
+
+/** Haftanın arkasındaki işler: geçmişte bitenler, ileride termini gelen açık işler. */
+function weekTasks(items) {
+  const weeks = new Map();
+  for (const { task, finish, due } of items) {
+    const offset = finish != null ? weekOffset(finish) : due > 0 ? weekOffset(due) : null;
+    if (offset == null) continue;
+    if (!weeks.has(offset)) weeks.set(offset, []);
+    weeks.get(offset).push(task);
+  }
+  return weeks;
+}
+
+function useWeeks(items) {
+  const { today, openDetail } = useHome();
+  const weeks = useMemo(() => weekTasks(items), [items]);
+  return {
+    note: (offset) => { const count = weeks.get(offset)?.length; return count ? `${offset > 0 ? 'Termini gelen' : 'Biten'} ${count} işi aç` : null; },
+    open: (offset, element) => openDetail(
+      `${weekLabel(today, offset * 7)}: ${offset > 0 ? 'termini gelen açık işler' : 'biten işler'}`, weeks.get(offset), { current: element }
+    )
+  };
+}
+
+const CHART_LABEL = 'Haftalar arasında sol ve sağ ok tuşlarıyla gezinin, Enter o haftanın işlerini açar.';
+
+function FlowCanvas({ mode, lanes }) {
+  const { outlook, groups, today, horizon, scenarios, goal } = useHome();
+  const [ref, width] = useSize();
+  const narrow = width < 640;
+  const past = narrow ? PAST_NARROW : PAST_WEEKS;
+  const left = narrow ? 34 : 164;
+  const week = useWeeks(outlook.items);
+  const scenario = mode === 'scenario' ? scenarios.current.forecast : null;
+  const loads = useMemo(() => (lanes.includes('groups') && mode === 'forecast' ? groups.slice(0, GROUP_LIMIT).map((group) => ({
+    group, forecast: group.base.fit ? forecastFlow(group.base.fit, group.base.options) : null
+  })) : []), [groups, lanes, mode]);
+  const list = [
+    openLane({ outlook, scenario, scenarioName: scenarios.current.name, past, height: mode === 'scenario' ? 372 : 210, target: mode === 'scenario' ? goal.target : null }),
+    lanes.includes('flow') && flowLane({ outlook, past, height: 86, scenario }),
+    lanes.includes('delivery') && mode === 'forecast' && deliveryLane({ outlook, past, horizon, height: 78 }),
+    ...loads.map(({ group, forecast }) => groupLane({ group, forecast, past, height: 24 }))
+  ].filter(Boolean);
+  return (
+    <div className={`course-canvas is-${mode}`} ref={ref} style={{ '--left': `${left}px` }}>
+      {width > 0 && <TimeChart lanes={list} past={past} horizon={outlook.forecast ? horizon : 0} today={today} week={week} fill={false} gap={20} left={left} names={narrow ? 'above' : 'beside'} label={`Geçmişten geleceğe iş akışı. ${CHART_LABEL}`} />}
+    </div>
+  );
+}
+
+function BalanceCanvas({ proposed }) {
+  const { balance, today } = useHome();
+  const [ref, width] = useSize();
+  const narrow = width < 640;
+  const past = narrow ? PAST_NARROW : PAST_WEEKS;
+  const left = narrow ? 118 : 164;
+  const { items } = balance;
+  const finished = useMemo(() => finishedByPerson(items, past), [items, past]);
+  const week = useWeeks(items);
+  const none = new Array(past).fill(0);
+  return (
+    <div className="course-canvas is-balance" ref={ref} style={{ '--left': `${left}px` }}>
+      {width > 0 && <TimeChart past={past} horizon={BALANCE_WEEKS} today={today} week={week} fill={false} gap={12} left={left} names="beside" label={`Kişilerin bitirdiği ve sıradaki işleri. ${CHART_LABEL}`}
+        lanes={balance.plan.rows.map((row) => personLane({ row, queue: proposed ? row.after : row.before, horizon: BALANCE_WEEKS, past, finished: finished.get(row.id) ?? none }))} />}
+    </div>
+  );
+}
+
+function answersOf(data, mode) {
+  if (mode === 'balance') return [['Users', balanceAnswer(data.balance)], ['Info', limitsText(data.balance)]].filter(([, text]) => text);
+  if (mode === 'scenario') return [['Sliders', DECISION_VIEWS.scenario.finding({ outlook: data.outlook, current: data.scenarios.current })]];
+  const upper = ['manager', 'director', 'sector'].includes(data.level);
+  return [
+    ['TrendUp', outlookAnswer(data.outlook)], ['Alert', riskAnswer(data.outlook)],
+    upper && data.groups.length > 1 && ['Hierarchy', pressureAnswer(data.groups, BREAKDOWNS[data.breakdown].noun)],
+    !upper && changeSignals(data.outlook).length > 0 && ['Points', changeAnswer(data.outlook, data.today)]
+  ].filter(Boolean);
+}
+
+function Answers({ data, mode }) {
+  const [[, first], ...rest] = answersOf(data, mode);
+  return (
+    <div className="course-answers">
+      <h2>{first}</h2>
+      {rest.map(([icon, text]) => { const Icon = Icons[icon]; return <p key={icon}><Icon size={15} aria-hidden="true" />{text}</p>; })}
+    </div>
+  );
+}
+
+/** Yalnız çizilenler: öngörü ya da senaryo yoksa adı da yazılmaz. */
+const legendOf = (mode, lanes, { outlook, scenarios }) => (mode === 'balance' ? [['is-done', 'Bitirdiği iş'], ['is-load', 'Termini gelen'], ['is-late', 'Gecikecek iş']] : [
+  ['is-open', 'Gözlenen'],
+  ...(outlook.forecast ? [['is-forecast', mode === 'scenario' ? 'Bugünkü gidiş' : 'Öngörü']] : []),
+  ...(mode === 'scenario' ? [...(scenarios.current.forecast ? [['is-scenario', 'Senaryo']] : []), ['is-goal', 'Hedef']] : outlook.forecast ? [['is-band', '%50 ve %80 aralık']] : []),
+  ...(lanes.includes('flow') ? [['is-incoming', 'Gelen'], ['is-done', 'Biten']] : []),
+  ...(mode === 'forecast' && lanes.includes('delivery') ? [['is-load', 'Termini gelen'], ['is-late', 'Geciken ya da gecikmesi beklenen']] : []),
+  ...(mode === 'forecast' && lanes.includes('groups') ? [['is-heat', 'Kolun kaç haftalık işi var, az → çok']] : [])
+]);
+
+const MODE_ICONS = Object.freeze({ forecast: 'TrendUp', scenario: 'Sliders', balance: 'Users' });
+const BOARD_TITLES = Object.freeze({ forecast: 'Kanıtlar', scenario: 'Senaryonun sonucu', balance: 'Öneriler' });
+
+function BalanceSide({ data, proposed, onProposed }) {
+  return (
+    <div className="course-balance">
+      <Segmented label="Dağılım" value={proposed} onChange={onProposed} options={[[false, 'Bugün'], [true, 'Öneri']]} />
+      <Frontier balance={data.balance} />
+      <p>Herkes işini termin sırasıyla ve kendi temposuyla yapar. Birim iş sayısıdır, saat değildir.</p>
+    </div>
+  );
+}
+
+/** Ufuk: geçmiş, bugün ve gelecek tek zaman çizgisinde; varsayım ve dengeleme aynı çizimi değiştirir. */
+export function HorizonLayout({ data, area, areas, onArea, arrival, catalog, layout, onLayoutChange, lanes: laneChoice, onLanesChange, ...board }) {
+  const [proposed, setProposed] = useState(true);
+  const lanes = useMemo(() => resolveLanes(laneChoice, data.level), [laneChoice, data.level]);
+  // Verisi olmayan katman ne çizilir ne de menüde sunulur; kullanıcının seçimi yine de korunur.
+  const offered = useMemo(() => {
+    const drawable = { groups: data.groups.length > 1, delivery: data.outlook.items.some((item) => item.due != null) };
+    return LANES.map(([id]) => id).filter((id) => drawable[id] ?? true);
+  }, [data.groups, data.outlook]);
+  const drawn = useMemo(() => lanes.filter((id) => offered.includes(id)), [lanes, offered]);
+  const recorded = data.outlook.flow.firstWeek < data.outlook.flow.weeks.length;
+  const solved = data.balance.plan;
+  const side = area === 'scenario' ? <ScenarioLevers scenarios={data.scenarios} horizon={data.horizon} people={data.people} />
+    : area === 'balance' && solved ? <BalanceSide data={data} proposed={proposed} onProposed={setProposed} /> : null;
+  return (
+    <div className={`course-page is-${area}`}>
+      <DecisionHost data={data}>
+        <header className="course-head">
+          <Answers data={data} mode={area} />
+          {areas.length > 1 && <Segmented label="Görünüm" value={area} onChange={onArea} options={AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => [id, label, Icons[MODE_ICONS[id]]])} />}
+        </header>
+        {recorded && (
+          <div className={`course-main${side ? ' has-side' : ''}`}>
+            <div className="course-surface">
+              {area === 'balance' ? <BalancePart balance={data.balance}><BalanceCanvas proposed={proposed} /></BalancePart> : <FlowCanvas mode={area} lanes={drawn} />}
+              <footer>
+                <Legend items={area === 'balance' && !solved ? [] : legendOf(area, drawn, data)} />
+                {area !== 'balance' && <LaneMenu lanes={lanes} chosen={laneChoice} offered={area === 'scenario' ? ['open', 'flow'] : offered} onChange={onLanesChange} />}
+                <AskAssistant data={data} question={MAIN_QUESTIONS[area]} className="btn ghost sm" />
+              </footer>
+            </div>
+            {side && <aside className="course-side" aria-label={area === 'scenario' ? 'Varsayımlar' : 'Taşıma seçenekleri'}>{side}</aside>}
+          </div>
+        )}
+      </DecisionHost>
+      <div className="board-page">
+        <WidgetPage data={data} catalog={catalog} views={DECISION_VIEWS} page={decisionPage('ufuk', area)} layout={layout} onLayoutChange={onLayoutChange} arrival={arrival} head={<div><h2>{BOARD_TITLES[area]}</h2></div>} {...board} />
+      </div>
+    </div>
+  );
+}

@@ -294,6 +294,7 @@ const EMPTY_RESULT_DATA = Object.freeze({
   rota_task_analytics: (data) => data.totals?.total === 0 && (data.groups == null || (Array.isArray(data.groups) && (data.groups.length === 0
     || (['date_week', 'date_month', 'due_horizon'].includes(data.groupBy) && data.groups.every((group) => group && [group.count, group.open, group.overdue, group.done].every((value) => value === 0)))))),
   rota_recurrence_inspect: (data) => Array.isArray(data.series) && data.series.length === 0 && data.visibleEntryCount === 0,
+  rota_work_forecast: (data) => data.openNow === 0 && data.dueNext14Days === 0 && Array.isArray(data.atRisk) && data.atRisk.length === 0,
   rota_data_quality: (data) => data.openTaskCount === 0 && data.cleanOpenTaskCount === 0
     && validQualityChecks(data) && data.checks.every(row => Array.isArray(row.examples) && row.examples.length === 0)
     && data.completedWithoutActualFinish?.count === 0
@@ -387,7 +388,7 @@ export function savedEvidenceRequirements(entry, auth, { exact = false } = {}) {
   if ((!entry.savedPopulation && !exact) || typeof entry.authorizationEpoch !== 'string' || !/^[a-f0-9]{64}$/.test(entry.authorizationEpoch)
     || !['rota_task_analytics', 'rota_workload_summary', 'rota_task_search', 'rota_task_detail',
       'rota_project_detail', 'rota_project_search', 'rota_portfolio_summary', 'rota_wbs_inspect',
-      'rota_baseline_compare', 'rota_dependency_inspect', 'rota_recurrence_inspect', 'rota_data_quality'].includes(entry.tool)) return null;
+      'rota_baseline_compare', 'rota_dependency_inspect', 'rota_recurrence_inspect', 'rota_data_quality', 'rota_work_forecast'].includes(entry.tool)) return null;
   const proof = entry.scopedAuthorization;
   if (proof != null && (proof.version !== 1 || !/^[a-f0-9]{64}$/.test(proof.epoch || '')
     || !Array.isArray(proof.projectIds) || proof.projectIds.some(id => canonicalActualId(id) !== id)
@@ -492,7 +493,7 @@ export function savedEvidenceRequirements(entry, auth, { exact = false } = {}) {
     return { projectIds, projectLevels: taskProjectLevels || new Map(projectIds.map(id => [id, savedScopeRank])),
       identityTaskIds, identities: !identityTaskIds };
   }
-  if (!['rota_task_analytics', 'rota_workload_summary', 'rota_task_search', 'rota_task_detail'].includes(entry.tool)) {
+  if (!['rota_task_analytics', 'rota_workload_summary', 'rota_task_search', 'rota_task_detail', 'rota_work_forecast'].includes(entry.tool)) {
     return { projectIds, fullProjects: true, identities: true };
   }
   // Ekip süzgecinin güncel yönetim düzeyi ve üyeleri kayıttan yeniden kurulamaz; yalnızca birebir dönem eşleşmesi açar.
@@ -511,11 +512,13 @@ export function savedEvidenceRequirements(entry, auth, { exact = false } = {}) {
   if (entry.tool === 'rota_workload_summary' && (!Array.isArray(data.people) || data.openTaskCount !== entry.taskReferences.length)) return null;
   if (entry.tool === 'rota_task_search' && (!Array.isArray(data.tasks) || payload.totalCount !== entry.taskReferences.length)) return null;
   if (entry.tool === 'rota_task_detail' && !data.task) return null;
+  if (entry.tool === 'rota_work_forecast' && (!Array.isArray(data.atRisk) || !taskProjectLevels || payload.totalCount !== entry.taskReferences.length)) return null;
   // Kişi süzgecinin nüfusu kişinin kimliğine dayanır; kimlik güncel olarak açık değilse her görev kimlik tabanı ister.
   const personSicil = data.filters?.personSicil;
   const personHidden = personSicil != null && !permitted.has(Number(personSicil));
   // Sorumlusuz süzgeci canlı sorguda her görev için kimlik tabanı ister (gruplamadan bağımsız).
   const unassignedFilter = data.filters?.assignee === 'unassigned';
+  if (entry.tool === 'rota_work_forecast') return { projectIds, projectLevels: taskProjectLevels, identities: personHidden };
   if (entry.tool === 'rota_task_search' || entry.tool === 'rota_task_detail') {
     const identityTaskIds = savedIdentityTasks(entry.tool === 'rota_task_search' ? data.tasks : [data.task], auth, permitted);
     if (!identityTaskIds) return null;

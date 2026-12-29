@@ -164,7 +164,7 @@ test("planlayıcı dış model kesintisi tüm etkin süreçleri ve geçici dizin
 
 test('altın etiket belgesi kapalı şemadır, kıyas kümesine bağlıdır ve bozulmuş biçimleri reddeder', () => {
   const loaded = loadPlannerBenchmark({ referenceDate: '2026-10-14' });
-  assert.equal(loaded.cases.filter((testCase) => testCase.canonical).length, 117);
+  assert.equal(loaded.cases.filter((testCase) => testCase.canonical).length, 120);
   assert.match(loaded.fingerprint, /^[0-9a-f]{64}$/);
   const rejects = (mutate, issue) => {
     const document = clone(DOCUMENT);
@@ -471,7 +471,7 @@ test('anlamsal koşuda belgeler ve sayısal yeniden sıralama puanları kimlikle
 test("planlayıcı izin girdisi altından bağımsızdır; puanlı ve tanısal turlar aynı planlayıcı girdisini görür", async () => {
   const loaded = loadPlannerBenchmark();
   const diagnostic = loadPlannerBenchmark({ goldRequired: false });
-  assert.equal(diagnostic.cases.length, 136);
+  assert.equal(diagnostic.cases.length, 139);
   for (const id of ['tr-001', 'tr-016', 'tr-051', 'pl-017']) {
     const c = loaded.cases.find((c) => c.id === id);
     const d = diagnostic.cases.find((c) => c.id === id);
@@ -555,7 +555,7 @@ test("planlayıcı bozuk kayıt raporu TypeError yerine PLANNER_RUN_INVALID veri
     referenceDate: loaded.referenceDate, passes: 1, cases: loaded.cases.map((c) => c.id), records, semantic: { mode: 'none' },
     model: { commandHash: '0'.repeat(64) }, qualification: { expectedModel: 'scripted', thinking: 'off' } };
   const none = scorePlannerRun(run, loaded);
-  assert.equal(none.byPass[0].correct, 136);
+  assert.equal(none.byPass[0].correct, 139);
   assert.equal(none.gatePassed, false);
   for (const mutate of [(r) => r.records[0] = null, (r) => r.records[0].plan = {}, (r) => r.records[0].plan.requests = [null],
     (r) => r.records[0].plan.calls = null, (r) => r.records[0].rounds = [null], (r) => r.records[0].plan.requests[0].metrics = null,
@@ -634,7 +634,7 @@ test("planlayıcı dış altyapı kodları model kimliği hatasına dönüşmez;
   }
 });
 
-test("planlayıcı anlamsal artifakt tüm 136 soruyu ve tüm belge skorlarını kapsar; belgelenmiş çıkarım hatası ilk aşamadır", async (t) => {
+test("planlayıcı anlamsal artifakt tüm 139 soruyu ve tüm belge skorlarını kapsar; belgelenmiş çıkarım hatası ilk aşamadır", async (t) => {
   const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
@@ -652,7 +652,7 @@ test("planlayıcı anlamsal artifakt tüm 136 soruyu ve tüm belge skorlarını 
   const file = path.join(dir, 'run.json');
   const read = (value) => { writeFileSync(file, JSON.stringify(value)); return candidatesFromRun(file, loaded); };
   const valid = read(run);
-  assert.equal(valid.byCase.size, 136);
+  assert.equal(valid.byCase.size, 139);
   assert.equal(valid.byCase.get('pl-019').status, 'reranked');
   const missing = clone(run); missing.embedding.queries.pop();
   assert.throws(() => read(missing), error => error.code === 'SEMANTIC_RUN_INVALID'
@@ -693,7 +693,7 @@ test("planlayıcı anlamsal artifakt tüm 136 soruyu ve tüm belge skorlarını 
   const canonical = new Set(loaded.cases.filter(row => row.canonical).map(row => row.id));
   canonicalOnly.embedding.queries = canonicalOnly.embedding.queries.filter(row => canonical.has(row.case));
   canonicalOnly.rerank.queries = canonicalOnly.rerank.queries.filter(row => canonical.has(row.case));
-  assert.throws(() => read(canonicalOnly), /sorgu satırları girdiyle eşleşmiyor/, '117 rows cannot fabricate supplementary advice');
+  assert.throws(() => read(canonicalOnly), /sorgu satırları girdiyle eşleşmiyor/, '120 rows cannot fabricate supplementary advice');
   read(run);
   const { parseArguments, runEvaluation } = await import('../scripts/planner-evaluation.mjs');
   const model = path.join(dir, 'model.cjs');
@@ -2566,8 +2566,8 @@ test("model bağdaştırıcısı: sembolik bağlı değerlendirici ve model giri
   const evaluator = spawnSync(process.execPath, [path.join(link, 'scripts/planner-evaluation.mjs'), 'input'], { encoding: 'utf8' });
   assert.equal(evaluator.status, 0, evaluator.stderr);
   const input = JSON.parse(evaluator.stdout);
-  assert.equal(input.queries.length, 136);
-  assert.equal(new Set(input.queries.map(row => row.case)).size, 136);
+  assert.equal(input.queries.length, 139);
+  assert.equal(new Set(input.queries.map(row => row.case)).size, 139);
   const adapter = spawnSync(process.execPath, [path.join(link, 'scripts/planner-model-adapter.mjs')], {
     input: JSON.stringify({ messages: [], tools: [], toolChoice: 'none' }), encoding: 'utf8',
     env: { ...commandPlatformEnv(), PLANNER_CLAUDE_LOG: '' }

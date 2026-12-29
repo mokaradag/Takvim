@@ -1747,7 +1747,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   height: 36px;
   margin-left: auto;
   padding: 0 11px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 9px;
   color: var(--text-dim);
 }
@@ -1767,6 +1767,8 @@ button.person-head:hover b { color: var(--accent-ink); }
   font: inherit;
   font-size: 13.5px;
 }
+
+.kpi-task-search input::placeholder { color: var(--text-muted); opacity: 1; }
 
 .kpi-task-body {
   display: grid;

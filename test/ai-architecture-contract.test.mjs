@@ -253,6 +253,8 @@ test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve ge
     ['src/scheduling/metrics/taskCompletionRate.js', ['taskCompletionRate']],
     ['src/scheduling/recurrence/index.js', ['describeRecurrenceRule']],
     ['src/scheduling/calendars/index.js', ['countWorkingDays']],
+    ['src/scheduling/flow/outlook.js', ['RISK_DAYS', 'flowOutlook', 'reasonText']],
+    ['src/scheduling/flow/pressure.js', ['flowPressure']],
     ['src/features/dashboard/planHealth.js', ['PLAN_HYGIENE_CHECKS']],
     ['src/features/notifications/notificationCenterItems.js', ['SCHEDULE_STATUS_LABELS']]
   ]);

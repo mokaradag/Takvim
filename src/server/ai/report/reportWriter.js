@@ -1,6 +1,6 @@
 import 'server-only';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
-import { AI_REPORT_PROFILES } from '../../../domain/ai/aiModelRegistry.js';
+import { AI_REPORT_PROFILES, isReportWriterProfile } from '../../../domain/ai/aiModelRegistry.js';
 import { buildReportComponentPlan, REPORT_COMPOSITION_SCHEMA_V3 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { parseReportDraft, ReportDraftError } from '../../../domain/ai/report/reportDraft.js';
 import { bindReportPlan } from '../../../domain/ai/report/reportProvenance.js';
@@ -139,12 +139,13 @@ function writerServerCards(style) {
 /**
  * Üretim yazarı ve nitelendirme betikleri aynı girdilerle bayt düzeyinde aynı istemi hazırlar.
  *
- * @param {{ evidencePackage: object, style: object, quality?: string, kapaliBolumler?: string[], yapi?: object|null }} input - Girdiler.
+ * @param {{ evidencePackage: object, style: object, profile?: string, kapaliBolumler?: string[], yapi?: object|null }} input - Girdiler.
+ *   `profile` yalnızca çağrılacak modeli belirler; plan, istem ve çıktı isteği bütün yazar profillerinde aynıdır.
  *   `yapi` 4I-E2 rapor yapısıdır; verilmezse istem E1 istemiyle bayt düzeyinde aynıdır.
  * @returns {{ plan: object, messages: object[], profile: string, maxOutputTokens: number, sampling: object, promptVersion: string }} İstek.
  */
-export function prepareReportWriterRequest({ evidencePackage, style, quality = 'otomatik', kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null }) {
-  if (quality !== 'otomatik') throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_QUALITY_INVALID');
+export function prepareReportWriterRequest({ evidencePackage, style, profile = AI_REPORT_PROFILES.WRITER, kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null }) {
+  if (!isReportWriterProfile(profile)) throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_PROFILE_INVALID');
   sourcePackage = validateWriterEvidence(evidencePackage, sourcePackage);
   try {
     const writerStyle = requireWriterStyle(style);
@@ -164,7 +165,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = '
       plan,
       messages,
       serverCards,
-      profile: AI_REPORT_PROFILES.WRITER,
+      profile,
       maxOutputTokens,
       sampling: REPORT_WRITER_SAMPLING,
       promptVersion: REPORT_WRITER_PROMPT_VERSION
@@ -241,7 +242,7 @@ export function notifyReportProgress(observer, event) {
  * @param {{ completeChat: Function }} input.gateway - Mevcut yapay zekâ ağ geçidi.
  * @param {(options: { signal: AbortSignal|null }) => Promise<boolean>} input.revalidate - Gönderim öncesinde ve
  *   içerik dönmeden önce güncel yetki ve rızayı doğrulayan sunucu denetimi; `true` dönmezse işlem durdurulur.
- * @param {string} [input.quality] - Yalnızca `otomatik`.
+ * @param {string} [input.profile] - Yazar profili (`AI_REPORT_PROFILES`); varsayılan `report.writer`.
  * @param {string[]} [input.kapaliBolumler] - Kullanıcının kapattığı isteğe bağlı bölümler.
  * @param {object|null} [input.yapi] - 4I-E2 rapor yapısı (`rapor-yapisi-1`); yazım yine tek model çağrısıdır.
  * @param {boolean} [input.flagClaimIssues] - Stüdyo: iddia ekindeki tek tek kayıt hataları taslağı düşürmez; sonuçta
@@ -257,7 +258,7 @@ export async function writeExecutiveReportDraft({
   style,
   gateway,
   revalidate,
-  quality = 'otomatik',
+  profile = AI_REPORT_PROFILES.WRITER,
   kapaliBolumler = [],
   editoryal = null,
   sourcePackage = null,
@@ -288,7 +289,7 @@ export async function writeExecutiveReportDraft({
   } catch {
     throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, sourcePackage && evidenceSnapshot ? 'REPORT_WRITER_SOURCES_INVALID' : 'REPORT_EVIDENCE_INVALID', { problemCount: 1 });
   }
-  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, quality, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot, yapi, bilesenler });
+  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, profile, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot, yapi, bilesenler });
   stage('plan_hazir');
   const startedAt = now();
   let result;

@@ -19,6 +19,7 @@ import { WorkspaceGanttView } from '../../features/gantt/WorkspaceGanttView';
 import { KanbanView } from '../../features/kanban/KanbanView';
 import { ReportsView } from '../../features/reports/ReportsView';
 import { ExecutiveReportPage } from '../../features/reports/ExecutiveReportPage.jsx';
+import { DecisionView } from '../../features/decision/DecisionView.jsx';
 import { TeamView } from '../../features/team/TeamView';
 import { GuidePanel, HelpView } from '../../features/help/HelpView';
 import { PageHelp } from '../../features/help/GuideParts.jsx';
@@ -58,6 +59,7 @@ import { CommandPalette } from './CommandPalette';
 import { ASSISTANT_PAGE_ONLY_QUERY, resolveAssistantPlace } from './assistantPlace.js';
 import {
   ASSISTANT_PAGE_META,
+  DECISION_VIEW,
   EXECUTIVE_REPORT_VIEW,
   GLOBAL_NAV_IDS,
   PAGE_META,
@@ -86,6 +88,7 @@ import { DailyBrief } from '../../features/daily-brief/DailyBrief.jsx';
 import { markDailyBriefShown } from '../../features/daily-brief/dailyBrief.js';
 import { useDailyBrief } from '../../features/daily-brief/useDailyBrief.js';
 import { businessDate } from '../../domain/calendar/businessDate.js';
+import { sameActualId } from '../../domain/identity/actualId.js';
 import { useSignOut } from './useSignOut.js';
 import { resolveActualTaskId } from '../../data/api/activeActualIdAliases.js';
 import { assistantEnabledInDocument, studioEnabledInDocument } from '../../lib/runtimeFeatures.js';
@@ -221,6 +224,11 @@ export default function AppShell() {
   // Bilgin'in dokuyla bölünmüş pencere aynı yeri ister: dok açıkken görev yan sayfada açılır.
   const windowPlace = { plan: isPlanView(view) && !assistantPage, wide: wideScreen && !assistantDocked };
   const taskDocked = Boolean(selectedTask) && taskWindowLayout(t.taskWindow, { ...windowPlace, creating: Boolean(creationDraft) }) === 'bolunmus';
+  const pageHeading = useRef(null);
+  /** Basılan düğme yeni sayfayla birlikte kalktıysa odak açılan sayfanın başlığına geçer. */
+  const keepFocus = useCallback(() => requestAnimationFrame(() => {
+    if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) pageHeading.current?.focus({ preventScroll: true });
+  }), []);
   const navigate = useCallback((nextView, intent = null) => {
     // Bölünmüş pencere yalnızca Plan'da durur; başka sayfaya geçerken kapanır.
     if (taskDocked && !isPlanView(nextView)) {
@@ -233,12 +241,13 @@ export default function AppShell() {
     setView(nextView);
     if (isPlanView(nextView)) setPlanView(nextView);
     if (narrowSidebar) setSidebarKeyboardOpen(false);
-  }, [docks, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
-  const pageHeading = useRef(null);
-  /** Basılan düğme yeni sayfayla birlikte kalktıysa odak açılan sayfanın başlığına geçer. */
-  const keepFocus = useCallback(() => requestAnimationFrame(() => {
-    if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) pageHeading.current?.focus({ preventScroll: true });
-  }), []);
+    if (intent) keepFocus();
+  }, [docks, closeTask, confirmTaskLeave, keepFocus, narrowSidebar, taskDocked]);
+  /** Raporun kapsamından Karar Destek'e geçiş; tek projenin raporu o projenin çalışma alanını açar. */
+  const openReportOutlook = useCallback(({ projectId, focus }) => {
+    selectWorkspace(projects.find((project) => sameActualId(project.id, projectId))?.id ?? null);
+    navigate(DECISION_VIEW, { question: 'outlook', focus });
+  }, [navigate, projects, selectWorkspace]);
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
     const active = document.activeElement;
@@ -526,7 +535,21 @@ export default function AppShell() {
           onNavigate={navigate}
         />
       );
-      case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
+      case DECISION_VIEW: return (
+        <DecisionView
+          key={currentUser?.employeeNo ?? currentUser?.id}
+          intent={viewIntent}
+          view={t.decisionView}
+          layout={t.decisionLayout}
+          onLayoutChange={(layout) => setTweak('decisionLayout', layout)}
+          lanes={t.decisionLanes}
+          onLanesChange={(lanes) => setTweak('decisionLanes', lanes)}
+          widgetStyle={t.widgetStyle}
+          onWidgetStyleChange={(style) => setTweak('widgetStyle', style)}
+          onAsk={assistantEnabled ? openAssistant : null}
+        />
+      );
+      case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} onBalance={() => navigate(DECISION_VIEW, { question: 'balance', focus: 'team' })} />;
       case 'yardim': return <HelpView topics={topics} layout={guideLayout === 'sorular' ? 'sorular' : 'konular'} target={guideTarget} onTarget={setGuideTarget} actions={guideActions} />;
       case 'ayarlar': return (
         <SettingsView
@@ -825,7 +848,7 @@ export default function AppShell() {
           <button type="button" onClick={() => screen.enter('odak')}>Odak görünümünü aç</button>
           <button type="button" onClick={() => { screen.dismiss(); keepFocus(); }}>Kapat</button>
         </div>}
-        {!stage && !assistantPage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
+        {!stage && !assistantPage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} onOutlook={() => navigate(DECISION_VIEW, { question: 'outlook', focus: 'all' })} />}
         {!stage && <OldTasksNotice view={assistantPage ? null : view} />}
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
             değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
@@ -839,7 +862,7 @@ export default function AppShell() {
                 inert={assistantPage ? '' : undefined} aria-hidden={assistantPage || undefined}>
                 {studioOpen && !stage && demoNotice}
                 <PopoversSuspended.Provider value={assistantPage || cmdOpen || !studioOpen || Boolean(stage)}>
-                  <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} progressLayout={t.studioProgress} reviewLayout={t.studioReview} />
+                  <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} progressLayout={t.studioProgress} reviewLayout={t.studioReview} onOutlook={openReportOutlook} />
                 </PopoversSuspended.Provider>
               </main>
             )}

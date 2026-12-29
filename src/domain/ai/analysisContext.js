@@ -19,7 +19,7 @@ export const ANALYSIS_CONTEXT_SCOPES = Object.freeze(['self', 'team', 'person', 
 export const ANALYSIS_CONTEXT_LIMITS = Object.freeze({ maxSubjects: 2, maxRows: 10, maxFocus: 6, maxPendingFocus: 6 });
 const LEVELS = Object.freeze(['unit', 'department', 'directorate']);
 const FOCUS = Object.freeze(['overview', 'status', 'priority', 'deadlines', 'overdue', 'upcoming', 'workload', 'projects', 'schedule', 'critical', 'org', 'milestones',
-  'completed', 'created', 'activity', 'trend', 'horizons', 'notes']);
+  'completed', 'created', 'activity', 'trend', 'horizons', 'notes', 'forecast']);
 const LEGACY_FOCUS = Object.freeze(FOCUS.slice(0, 12));
 /** Aşama H: dönemin türlü alanları (karşılaştırma dönemi ve dizi kovası) yalnızca güncel sürümde saklanır. */
 const TEMPORAL_KEYS = Object.freeze(['compare', 'compareFrom', 'compareTo', 'bucket']);

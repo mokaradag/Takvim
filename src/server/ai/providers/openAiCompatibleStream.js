@@ -396,7 +396,7 @@ function interpretChunk(payload, state) {
  * birleştirilmiş çağrılar yalnızca akış TAMAMLANDIĞINDA `done.toolCalls` içinde
  * döner. Kesilen akışın yarım çağrısı hiçbir zaman dışarı verilmez.
  *
- * `strictDocument: true` içeriği olduğu gibi verir: baştaki `<think>` bloğu ayıklanmaz, dizi biçimli içerik reddedilir.
+ * `strictDocument: true` içeriği olduğu gibi verir: baştaki `<think>` bloğunu belgeyi toplayan ayıklar, dizi biçimli içerik reddedilir.
  */
 export async function* readChatCompletionStream(body, { signal = null, limits = AI_STREAM_LIMITS, toolCalls = false, strictDocument = false } = {}) {
   const reader = body?.getReader?.();

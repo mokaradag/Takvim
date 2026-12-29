@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EXECUTIVE_REPORT_VIEW, navigationAccess, navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
+import { DECISION_VIEW, EXECUTIVE_REPORT_VIEW, navigationAccess, navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
 import { COLOR_MAP } from '../src/lib/colors.js';
 import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
@@ -319,7 +319,8 @@ test("uygulama kabuğunda her gezinme hedefinin çizim dalı vardır", () => {
   const renderedIds = new Set([...source.matchAll(/case\s+['\"]([^'\"]+)['\"]\s*:/g)].map((match) => match[1]));
   // Yönetici Raporu, süren üretim başka sayfada da yaşasın diye kendi içerik alanında çizilir.
   assert.match(source, /<main key=\{EXECUTIVE_REPORT_VIEW\}/);
-  renderedIds.add(EXECUTIVE_REPORT_VIEW);
+  assert.match(source, /case DECISION_VIEW:/);
+  renderedIds.add(EXECUTIVE_REPORT_VIEW).add(DECISION_VIEW);
   assert.deepEqual([...renderedIds].sort(), NAV_ITEMS.map((item) => item.id).sort());
 });
 

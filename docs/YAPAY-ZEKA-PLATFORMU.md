@@ -12,7 +12,7 @@ istek göndermez. Standart/Derin düşünme, Durdur, yeniden deneme ve Sicil'e a
 kalıcı konuşmalar ortak altyapıyı kullanır.
 
 `MERGEN_ROTA_AI_TOOLS_ENABLED` ayrıca açık ve veri hizmeti hazırsa yardımcı,
-19 salt okunur alan aracıyla kullanıcının yetkili Rota verisini kanıta dayalı
+20 salt okunur alan aracıyla kullanıcının yetkili Rota verisini kanıta dayalı
 yanıtlar. Plan veri okumadan doğrulanır; anlamsal adaylar yetki veya kanıt
 sayılmaz. Genel sohbet veri okumaz. Model görev, atama veya iş akışı kararı
 yazamaz. Olağan görev ve anlık görüntü akışı AI sağlayıcısını beklemez.
@@ -21,7 +21,7 @@ yazamaz. Olağan görev ve anlık görüntü akışı AI sağlayıcısını bekl
 | --- | --- |
 | Bu belge §1–§17 | Anahtarlar, sağlayıcı/ağ geçidi, model profilleri, kapasite, süre sınırı, sağlık ve altyapı kabulü (Aşama 1) |
 | [§18](#18-rota-ai-akışlı-sohbet-aşama-2) | Akış, konuşma kalıcılığı, iptal/yeniden deneme, sunum ve tek süreçli dağıtım (Aşama 2) |
-| [AI Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) | Yetkili veri, 19 araç, korunan metin seçimi, kanıt ve atıf; bu belgedeki [§19](#19-rota-ai-kanıta-dayalı-alan-araçları-aşama-3) özet niteliğindedir |
+| [AI Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) | Yetkili veri, 20 araç, korunan metin seçimi, kanıt ve atıf; bu belgedeki [§19](#19-rota-ai-kanıta-dayalı-alan-araçları-aşama-3) özet niteliğindedir |
 | [AI Anlamsal Katmanı](YAPAY-ZEKA-ANLAMSAL-KATMAN.md) | Gömme/yeniden sıralama, doğrulanmış planlama, açıklama ve takip, onarım, değerlendirme ve gerçek model nitelendirme kapıları; [§20](#20-rota-ai-anlamsal-katman-aşama-4) özettir |
 | [Bilgin Yönetim Analizi Yol Haritası](BILGIN-YONETIM-ANALIZI-YOL-HARITASI.md) | Aşama 5'ten önce yürütülen harfli analitik ve raporlama programı (Aşama F–K): kapsam, kabul kapıları, oturum devri; 40 soruluk kabul matrisi [ayrı belgededir](BILGIN-ANALIZ-KABUL-MATRISI.md) |
 
@@ -105,7 +105,7 @@ Tarayıcı ──► /api/mergen-rota/ai/*  (Node çalışma zamanı, önbelleks
 | `src/domain/ai/eventStreamParser.js`, `assistantContract.js` | Sunucu ve tarayıcının ortak olay akışı çözücüsü; Rota AI protokol sabitleri, sınırlar, ileti normalleştirme ve başlık (saf) |
 | `src/server/ai/assistant/*` | Rota AI hizmeti, konuşma deposu (0017), sunucuya ait yönerge ve bağlam, tek üretim kaydı, akış yanıtı |
 | `src/features/ai/assistant/*` | Rota AI paneli, istemci ve akış çözücüsü, durum makinesi, güvenli Markdown, sunum ve etkileşim kuralları |
-| `src/server/ai/tools/*` | Aşama 3: araç kayıt defteri, katı bağımsız değişken doğrulaması, sınırlı yürütücü, araç SQL kapısı, kanıt defteri ve 19 salt okunur alan aracı (tek SQL sahibi `rota/rotaToolStore.js`) |
+| `src/server/ai/tools/*` | Aşama 3: araç kayıt defteri, katı bağımsız değişken doğrulaması, sınırlı yürütücü, araç SQL kapısı, kanıt defteri ve 20 salt okunur alan aracı (tek SQL sahibi `rota/rotaToolStore.js`) |
 | `src/domain/ai/evidenceContract.js`, `src/server/ai/assistant/grounded*.js` | Aşama 3: ortak kanıt/atıf sözleşmesi; sunucuya ait yönerge ve doğrulanan, sınırlı araç döngüsü |
 | `src/domain/ai/semanticContract.js`, `semanticEvaluation.js` | Aşama 4A: anlamsal sözleşme (model çıktısı doğrulaması, katalog, parmak izi, sıralama) ve değerlendirme (kıyas kümesi, ölçüler, sınırlı koşucu) |
 | `src/server/ai/semanticRetrieval.js` | Aşama 4B: sunucuya ait araç kataloğunda gerçek gömme ile aday keşfi ve yeniden sıralama; süreç içi dizin; danışman sonuç |
@@ -332,7 +332,9 @@ bağlıdır ve bilinmedikçe boş bırakılır.
 | `speech.tts.fast` | Metinden konuşmaya (hızlı) | `speech.tts` |
 | `speech.tts.quality` | Metinden konuşmaya (yüksek kalite) | `speech.tts` |
 | `image.generation` | Görsel üretimi | `image.generation` |
-| `report.writer` | Yönetici raporu yazarı | `chat` |
+| `report.writer` | Yönetici raporu yazarı (güçlü) | `chat` |
+| `report.writer.balanced` | Yönetici raporu yazarı (dengeli) | `chat` |
+| `report.writer.fast` | Yönetici raporu yazarı (hızlı) | `chat` |
 
 Aşama 1'de yalnızca `chat.fast` kullanılır (bağlantı sınaması). Aşama 4B'de
 `embedding` ve `rerank` anlamsal aday keşfinde kullanılır. Aşama 2'de
@@ -342,11 +344,15 @@ düşünme `chat.tools.reasoning` ile çalışır; kipin araç profili yoksa o k
 Rota verisi seçiliyken `unavailable` verir; kullanıcı Genel sohbet seçerse
 genel sohbet profilini kullanır. Diğer profiller sonraki aşamaların sözleşmesidir.
 
-Rapor oluşturma ve düzeltme için tek profil `report.writer`, tek model `DeepSeek-V4.1-Flash-1214`.
-Çıktı üst sınırı düşünme payıyla birlikte 65.536 belirteç, toplam süre sınırı 900.000 ms'dir (15 dakika).
+Rapor oluşturma ve düzeltme üç profille çalışır; yönetici Stüdyoda Hızlı, Dengeli (varsayılan) ya da Güçlü seçer.
+Güçlü, `report.writer` ile `DeepSeek-V4.1-Flash-1214` modelini çağırır. **Hızlı ve Dengeli için kayda satır eklemek
+gerekmez:** `report.writer` eşlenmişse `report.writer.fast` `chat.tools` profilinin, `report.writer.balanced`
+`chat.tools.reasoning` profilinin modelini izler. Süre sınırını `report.writer`dan alırlar; çıktı sınırı onunkini ve
+modelin bağlam penceresinin üçte birini aşmaz. Kayda açıkça yazılan eşleme izlemenin yerine geçer, `enabled: false`
+seçeneği kapatır. `report.writer` eşlenmemişse üçü de kapalıdır. Çıktı üst sınırı düşünme payıyla birlikte 65.536 belirteç, toplam süre sınırı 900.000 ms'dir (15 dakika).
 Yazım sunucu içinde akışla okunur ve belge tamamlanmadan istemciye verilmez. İlk parça ya da iki parça arası
 240 saniyeyi aşarsa çağrı `AI_TIMEOUT` / `PROVIDER_STALLED` ile kesilir; toplam süre bu denetimi uzatmaz.
-Yalnızca bu profil 900.000 ms'ye kadar değer alır, ötekilerin üst sınırı 600.000 ms'dir.
+Yalnızca bu üç profil 900.000 ms'ye kadar değer alır, ötekilerin üst sınırı 600.000 ms'dir.
 **Dağıtımda harici kayıt kullanılıyorsa** o dosyadaki `report.writer.timeoutMs`
 değeri geçerlidir. Önce eski dosyayı saklayın ve tüm süreçleri eski dosyayla yükseltin. Sonra
 `MERGEN_ROTA_AI_MODEL_REGISTRY_PATH` ile 900000 değerli kopyaya geçip süreçleri yeniden başlatın.
@@ -376,9 +382,9 @@ değişmez; JSON güncellenir ve Rota yeniden başlatılır.
 
 | Kullanım | Profiller | Model | Bağlam (belirteç) |
 | --- | --- | --- | ---: |
-| Standart Bilgin | `chat.fast`, `chat.general`, `chat.tools` | `Nemotron-3.5-Super-VL-120B-A12B-NVFP4` | 114688 |
-| Derin düşünme | `chat.reasoning`, `chat.tools.reasoning` | `Qwen4-35B-A3B` | 262144 |
-| Rapor yazımı | `report.writer` | `DeepSeek-V4.1-Flash-1214` | 524288 |
+| Standart Bilgin, Hızlı rapor | `chat.fast`, `chat.general`, `chat.tools`, `report.writer.fast` | `Nemotron-3.5-Super-VL-120B-A12B-NVFP4` | 114688 |
+| Derin düşünme, Dengeli rapor | `chat.reasoning`, `chat.tools.reasoning`, `report.writer.balanced` | `Qwen4-35B-A3B` | 262144 |
+| Güçlü rapor | `report.writer` | `DeepSeek-V4.1-Flash-1214` | 524288 |
 
 Katalog ekranındaki 112K ve 256K değerleri 1024 tabanıyla çevrildi. DeepSeek için ekrandaki 524K
 önceki kayıtla aynı 524288 belirteç olarak yorumlandı. Üç modelde araç ve görsel girdi simgeleri var.
@@ -1293,7 +1299,7 @@ seçtirmez. `chat.tools` bu aşamada kullanılmaz.
 
 **Akıl yürütme metni gösterilmez ve saklanmaz.** Sağlayıcının
 `reasoning_content`/`reasoning` alanları ve yanıtın başındaki
-`<think>…</think>` bloğu görünür metne girmez; yalnızca `status: thinking`
+`<think>…</think>` bloğu görünür metne ve rapor belgesine girmez; yalnızca `status: thinking`
 evresi bildirilir. Görünür metin üretmeden biten yanıt
 `AI_PROVIDER_RESPONSE_INVALID` (`EMPTY_COMPLETION`) olur; yanıt kaydedilmediği
 için kullanıcıya yeniden denenebilir olarak bildirilir. Her boş yanıt içeriksiz
@@ -1601,7 +1607,7 @@ Bu şart, süreç içi üretim hakkı ve silme iptalinin aynı yerde uygulanmas�
 çok örnekli destek için önce paylaşılan üretim kirası ve iptal koordinasyonu gerekir.
 
 **Yönetici Rapor Stüdyosu (Aşama 4I-D).** `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED=true` ve etkin bir
-`report.writer` eşlemesi gerektirir. Yönetici model seçmez.
+`report.writer` eşlemesi gerektirir. Yönetici Hızlı, Dengeli ya da Güçlü yazımı seçer; model adı arayüze gönderilmez.
 Uçları `/api/mergen-rota/ai/reports/executive/*` altındadır (seçenekler,
 taslak üretimi ve kendi taslak listesi, taslak okuma/kaydetme/silme, düzeltme, onay, belge). Taslaklar kalıcı
 saklanmaz: süreç belleğinde kullanıcı başına en çok 3, süreç başına en çok 64 taslak, en çok 60 dakika tutulur ve
@@ -1838,11 +1844,11 @@ devretmez. Her sağlayıcı takibinden önce güncel erişim doğrulanır (arada
 yoksa art arda yinelenmez); iptal edilen araç yükü tekrar gönderilmez. Görünür kanıtlı metin kayıttan sonraki açıklama denetimi geçince
 gönderilir ve tur telemetrisi bu son kararı kaydeder.
 
-- **Kapsam:** 19 salt okunur araç — görev arama/ayrıntı/toplamlar, proje
+- **Kapsam:** 20 salt okunur araç — görev arama/ayrıntı/toplamlar, proje
   çözümü/künyesi, portföy, iş dağılım ağacı, iş yükü, kişi çözümü, hareket
   geçmişi, tarih değişikliği talepleri, atama koordinasyonu, bildirimler, baz
   plan, bağımlılıklar, tekrar serileri, çalışma takvimi, Outlook teslim durumu,
-  plan veri kalitesi. Genel SQL aracı yoktur; hiçbir araç yazma yapmaz.
+  plan veri kalitesi, akış öngörüsü. Genel SQL aracı yoktur; hiçbir araç yazma yapmaz.
 - **Kimlik ve yetki:** güvenilir Sicil; yetki bağlamı her araç kümesinde
   yeniden okunur ve sabit SQL görünürlüğü anlık görüntüyle aynı kurallarla
   hesaplar. Kısmi kapsam kısmi kalır; gizli görev sayısı sızmaz. Kanıt görev başına kimlik görünürlüğünü de temsil eden kalıcı yetki epoch’una bağlıdır; sonraki küme ve son çizim öncesi okuma değişen erişimde eski kanıtı geçersiz yapar. Bu uygulama denetimi atomik SQL/model/teslim işlemi değildir.
@@ -1907,13 +1913,13 @@ Ayrıntılı belge: [YAPAY-ZEKA-ANLAMSAL-KATMAN.md](YAPAY-ZEKA-ANLAMSAL-KATMAN.m
 - **4A (uygulandı):** `src/domain/ai/semanticContract.js` model çıktısını
   güvenilmez veri olarak doğrular (biçim, sayı, dizin, boyut, sonluluk),
   katalog/uzay/dizin parmak izleriyle bayat gömmeyi reddeder ve belirlenimci,
-  sınırlı sıralama yapar; `semanticEvaluation.js` 117 vakalık sentetik Türkçe
+  sınırlı sıralama yapar; `semanticEvaluation.js` 120 vakalık sentetik Türkçe
   kıyas kümesini, ölçüleri ve sınırlı koşucuyu tanımlar. Gerçek model
   nitelendirmesi CI dışında elle çalıştırılır (`scripts/semantic-evaluation.mjs`,
   `scripts/semantic-model-qualification.py`).
 - **4B (uygulandı):** `semanticRetrieval.js` sorguyu kayıttaki `embedding`
   profiliyle ağ geçidinden (`embedTexts`, ön işleme önekleri kayıttan) gömer,
-  sunucuya ait 19 araçlık kataloğun süreç içi dizininde (anahtar başına tek
+  sunucuya ait 20 araçlık kataloğun süreç içi dizininde (anahtar başına tek
   uçuşlu kurulum, 4A kimliğiyle yeniden kullanım, boyut geçişinde yeniden
   kurulum, kalıcılık/vektör veritabanı yok) en çok 10
   aday bulur ve yalnızca bu adayları `rerank` profiliyle (`rerankTexts`)
@@ -1936,7 +1942,7 @@ Ayrıntılı belge: [YAPAY-ZEKA-ANLAMSAL-KATMAN.md](YAPAY-ZEKA-ANLAMSAL-KATMAN.m
   ilk üç kayıt sınırı ve eksik kalan kayıt açıklaması bundan sonra uygulanır. Değerlendirici
   `scripts/planner-evaluation.mjs`; tarihsel Haiku 4.5 88/117 ölçümü
   düzeltilmiş kapıdan önceye aittir. Güncel kabul ölçümü bekliyor:
-  117/117 + zorunlu ek 19/19; ayrıntı ve bekleyenler anlamsal katman §12.
+  120/120 + zorunlu ek 19/19; ayrıntı ve bekleyenler anlamsal katman §12.
 - **4D (uygulandı; kurum içi kabul açık):** doğrulanmış yanıtın KANITA BAĞLI ANLATIMI. Sunucu neyin doğru olduğunu
   belirler: doğrulanmış olgulardan önermeleri (`P#`: sayım, en büyük/en küçük, ortalama, bir haftayı aşan gecikme, proje
   yoğunlaşması, tarih aralığı, çoğunluk ya da en büyük grup, tamamlanma, toplam, döküm), sunucu tonlarını ve başlık

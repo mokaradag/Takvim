@@ -1554,7 +1554,8 @@ const ASPECTS = Object.freeze({
   workload: ['iş yükü', 'workload'], projects: ['proje dağılımı', 'project spread'], schedule: ['aylara göre terminler', 'deadlines by month'], critical: ['kritik işler', 'critical work'],
   org: ['alt birimlere göre dağılım', 'breakdown by sub-unit'], milestones: ['kilometre taşları', 'milestones'],
   completed: ['tamamlanan işler', 'completed work'], created: ['oluşturulan işler', 'created work'], activity: ['kaydedilen hareketler', 'recorded activity'],
-  trend: ['tamamlanma eğilimi', 'completion trend'], horizons: ['teslim ufukları', 'delivery horizons'], notes: ['notlar ve değişiklik metinleri', 'notes and change text']
+  trend: ['tamamlanma eğilimi', 'completion trend'], horizons: ['teslim ufukları', 'delivery horizons'], notes: ['notlar ve değişiklik metinleri', 'notes and change text'],
+  forecast: ['öngörü', 'the forecast']
 });
 /** Analitik yönün sunucu adı, başlıkta kullanılmak üzere büyük harfle ("Kilometre taşları"); bilinmeyen yönde `null`. */
 export function aspectTitle(focus, locale = 'tr') {
@@ -1601,7 +1602,8 @@ const NEXT_STEPS = Object.freeze({
   created: ['Bu dönemde oluşturulan görevleri tek tek görmek isterseniz listeleyebilirim.', 'I can list the tasks created in this period if you want.'],
   activity: ['Belirli bir projenin ya da kişinin hareketlerini ayrıntılı görmek isterseniz adını yazmanız yeterli.', "If you want one project's or person's activity in detail, just name it."],
   trend: ['Aynı eğilimi tek bir proje ya da ekip için görmek isterseniz söylemeniz yeterli.', 'I can show the same trend for a single project or team if you want.'],
-  horizons: ['Bu ufuklardaki görevleri tek tek görmek isterseniz listeleyebilirim.', 'I can list the tasks in these horizons one by one if you want.']
+  horizons: ['Bu ufuklardaki görevleri tek tek görmek isterseniz listeleyebilirim.', 'I can list the tasks in these horizons one by one if you want.'],
+  forecast: ['Bu öngörü yalnızca bugünkü gidişi anlatır. Kişi sayısı, tempo ya da iş miktarı değişirse ne olacağını Karar Destek sayfasındaki Senaryolar bölümünde deneyebilirsiniz.', 'This forecast describes the current course only. To see what happens if people, pace or the amount of work change, try it under Senaryolar on the Karar Destek page.'],
 });
 
 /**

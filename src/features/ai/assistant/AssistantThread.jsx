@@ -125,7 +125,7 @@ function AnswerLine({ answer, evidence, listId, listed, onList, trail }) {
 
 /**
  * Yanıtın tek satırı. Hazırlanırken im çalışır; tamamlanınca aynı im taşa döner ve satır yanıtın künyesi olur.
- * Adım izinde geride kalan adımlar satırın üstünde birikir, yanıt gelince künyedeki düğmeye toplanır.
+ * Adım izinde geride kalan adımlar satırın altında birikir: soru ile süren evre arasında boş yer açılmaz, yanıt gelince künyedeki düğmeye toplanır.
  */
 function AnswerFoot({ answer, active, view, progress }) {
   const [listed, setListed] = useState(false);
@@ -143,13 +143,13 @@ function AnswerFoot({ answer, active, view, progress }) {
   );
   return (
     <>
-      {active && view === 'iz' && !written && <StepList steps={progress?.steps} reserved={progress?.grounded} />}
       {active && view === 'tas' && !written ? <div className="rota-assistant-filling"><FillingStone passed={progress?.steps?.length} /><div>{line}</div></div> : (
         <div className="rota-assistant-foot">
           <AssistantMark size={20} working={active} />
           {line || <AnswerLine answer={answer} evidence={evidence} listId={listId} listed={shown} onList={() => setListed((open) => !open)} trail={trail} />}
         </div>
       )}
+      {active && view === 'iz' && !written && <StepList steps={progress?.steps} reserved={progress?.grounded} />}
       {trail && trailOpen && <StepList id={`${listId}-adim`} steps={answer.steps} />}
       {shown && <SourceList id={listId} evidence={evidence} />}
     </>

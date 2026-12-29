@@ -47,7 +47,9 @@ export const STUDIO_DRAFT_VIEW_SCHEMA = '4i-studyo-taslak-1';
 export const STUDIO_OPTIONAL_SECTIONS = Object.freeze(['riskler', 'oncelikler']);
 export const STUDIO_VISUAL_PREFERENCES = Object.freeze(['duzyazi_agirlikli', 'temel', 'ayrintili']);
 export const STUDIO_COVER_VARIANTS = Object.freeze(['koyu', 'acik']);
-export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik']);
+/** Rapor yazarının kullanıcıya gösterilen seçenekleri; teknik model adı taşımaz. */
+export const STUDIO_MODEL_CHOICES = Object.freeze(['hizli', 'dengeli', 'guclu']);
+export const STUDIO_DEFAULT_MODEL = 'dengeli';
 /** Kaynak ve Yöntem Notu'nun inceleme ve onay durumuna bağlı cümleleri. */
 export function reportApprovalNote(approved, editedCount = 0, components = false, arranged = false) {
   const source = arranged
@@ -109,7 +111,12 @@ export const STUDIO_LABELS = Object.freeze({
     tamamlanan: 'Dönemde tamamlananlar', suren: 'Süren işler', geciken: 'Gecikenler', yaklasan: '7 gün içinde terminli', kilometre_tasi: 'Kilometre taşları'
   }),
   bolumler: Object.freeze({ riskler: 'Riskler, Engeller ve Bağımlılıklar', oncelikler: 'Önümüzdeki Dönem Öncelikleri' }),
-  model: Object.freeze({ otomatik: 'Otomatik' }),
+  model: Object.freeze({ hizli: 'Hızlı', dengeli: 'Dengeli', guclu: 'Güçlü' }),
+  modelAciklama: Object.freeze({
+    hizli: 'Bilgin’in standart modeli. En kısa sürede yazar.',
+    dengeli: 'Bilgin’in Derin düşünme modeli. Süre ile derinliği dengeler.',
+    guclu: 'Rapor yazımına ayrılan en güçlü model. Yazım uzun sürebilir.'
+  }),
   hedefKitle: REPORT_AUDIENCE_LABELS,
   uslup: REPORT_PROSE_STYLE_LABELS
 });
@@ -180,7 +187,7 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
   if (!editorial.ok) {
     throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Editoryal tercih geçersiz.', [`$.yazim.${editorial.reason}:invalid`]);
   }
-  const model = enumValue(yazimRaw.model, STUDIO_MODEL_CHOICES, 'otomatik', '$.yazim.model');
+  const model = enumValue(yazimRaw.model, STUDIO_MODEL_CHOICES, STUDIO_DEFAULT_MODEL, '$.yazim.model');
 
   const sunumRaw = input.sunum ?? {};
   if (!isPlainObject(sunumRaw)) throw new StudioConfigError('STUDIO_INVALID', 'Sunum tercihleri bir nesne olmalıdır.', ['$.sunum:object_required']);
@@ -244,12 +251,12 @@ export function describeStudioConfigError(error) {
   return 'Rapor yapılandırması doğrulanamadı.';
 }
 
-/** Varsayılan Stüdyo isteği: geçen hafta, standart ayrıntı, dengeli odak, notlar hariç, lacivert kapak. */
+/** Varsayılan Stüdyo isteği: bu hafta, standart ayrıntı, dengeli odak ve model, notlar hariç, lacivert kapak. */
 export function defaultStudioConfig() {
   return {
     sema: STUDIO_CONFIG_SCHEMA,
     istek: { rapor_turu: 'haftalik', donem: 'this_week', kapsam: null, ayrinti: 'standart', odak: 'dengeli', notlar: 'haric', karsilastirma: 'yok' },
-    yazim: { kapali_bolumler: [], hedef_kitle: REPORT_EDITORIAL_DEFAULTS.hedef_kitle, uslup: REPORT_EDITORIAL_DEFAULTS.uslup, model: 'otomatik' },
+    yazim: { kapali_bolumler: [], hedef_kitle: REPORT_EDITORIAL_DEFAULTS.hedef_kitle, uslup: REPORT_EDITORIAL_DEFAULTS.uslup, model: STUDIO_DEFAULT_MODEL },
     sunum: { gorseller: 'temel', ekler: true, kapak: 'koyu' },
     kunye: {}
   };

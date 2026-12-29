@@ -36,7 +36,7 @@ const distinct = (rows, field) => [...new Set(rows.flatMap((row) => row[field]))
  * yok. Üç görünüm aynı kişileri ve aynı süzgeçleri kullanır; sayılar yalnızca
  * kullanıcının yetkili olduğu görevlerden hesaplanır.
  */
-export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
+export function TeamView({ view: viewPreference = 'harita', onViewChange, onBalance = null }) {
   const tasks = useTasks();
   const people = usePeople();
   const projects = useAllProjects();
@@ -147,6 +147,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           onSelectLevel={selectOrgLevel}
           view={view}
           onView={(next) => { setOpenPersonId(null); onViewChange(next); }}
+          onBalance={onBalance}
         />
 
         <TeamFacts

@@ -147,12 +147,16 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
         const payload = errorPayload(failure);
         if ((failure?.status >= 500 && payload.kod !== 'STUDIO_DISABLED' && !(failure instanceof ReportSourceError)) || payload.kod === 'STUDIO_INTERNAL_ERROR'
           || (failure instanceof ToolError && failure.code === TOOL_ERROR_CODES.INTERNAL)) {
+          // Yalnızca kararlı kodlar: yazımın hangi denetimde durduğu, model metni olmadan günlükten anlaşılır.
+          const { reason = null, draftCode = null, draftReason = null } = failure?.details ?? {};
           logEvent({
             severity: EVENT_SEVERITIES.ERROR,
             component: COMPONENTS.AI,
             operation: 'ai.report.studio.generation',
             code: payload.kod,
-            message: 'Stüdyo rapor üretimi sunucu hatasıyla durdu.'
+            message: 'Stüdyo rapor üretimi sunucu hatasıyla durdu.',
+            durationMs: performance.now() - startedAt,
+            context: { reason, draftCode, draftReason }
           });
         }
         send('hata', payload);

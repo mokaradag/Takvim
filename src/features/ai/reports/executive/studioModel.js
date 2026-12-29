@@ -1,4 +1,4 @@
-import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, STUDIO_PRESETS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, STUDIO_DEFAULT_MODEL, STUDIO_LABELS, STUDIO_PRESETS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
@@ -220,6 +220,11 @@ function stable(value) {
       .map((key) => [key, stable(value[key])]));
   }
   return value;
+}
+
+/** Yeni raporun başlangıç modeli: varsayılan kurulumda açık değilse açık olan en güçlü seçenek (liste zayıftan güçlüye sıralıdır). */
+export function startingStudioModel(choices = []) {
+  return (choices.find(({ kimlik }) => kimlik === STUDIO_DEFAULT_MODEL) ?? choices.at(-1))?.kimlik ?? null;
 }
 
 /** İki yapılandırmanın üretimi etkileyen içerikte aynı olup olmadığı (boş alanlar yok sayılır). */
@@ -502,15 +507,16 @@ export function formatElapsed(ms) {
 }
 
 /** Sunucu hata kodunun kullanıcıya dönük kısa açıklaması (korunan içerik içermez). */
-export function studioErrorTitle(code) {
+export function studioErrorTitle(code, neden = null) {
   switch (code) {
     case 'STUDIO_DRAFT_EXPIRED': return 'Taslağın süresi doldu';
     case 'STUDIO_DRAFT_INVALIDATED': return 'Taslak geçersiz kılındı';
     case 'STUDIO_DRAFT_NOT_FOUND': return 'Taslak bulunamadı';
     case 'STUDIO_VERSION_CONFLICT': return 'Taslak başka bir pencerede değişti';
-    case 'STUDIO_MODEL_UNAVAILABLE': return 'Nitelikli rapor modeli tanımlı değil';
+    case 'STUDIO_MODEL_UNAVAILABLE': return 'Seçilen model kullanılamıyor';
+    case 'STUDIO_MODEL_REJECTED': return 'Seçilen model raporu kabul etmedi';
     case 'STUDIO_GENERATION_IN_PROGRESS': return 'Süren bir üretim var';
-    case 'STUDIO_GENERATION_SCOPE_CHANGED': return 'Seçilen kapsam değişti';
+    case 'STUDIO_GENERATION_SCOPE_CHANGED': return neden === 'kanit' ? 'Kapsamdaki kayıtlar değişti' : neden === 'yetki' ? 'Yetki kapsamı değişti' : 'Seçilen kapsam değişti';
     case 'STUDIO_NOT_APPROVED': return 'Güncel onay yok';
     case 'STUDIO_CLAIMS_UNRESOLVED': return 'İşaretli ifadeler incelenmedi';
     case 'STUDIO_EVIDENCE_EMPTY': return 'Yeterli kanıt bulunamadı';

@@ -201,10 +201,10 @@ test('iptal sağlayıcıya ulaşır; kira, zamanlayıcı ve dinleyici bırakıl�
   await ilerlet(ROUTE.timeoutMs);
 });
 
-test('yarıda kopan, gizli ön ek taşıyan ve dizi biçimli belge reddedilir', async (t) => {
+test('yarıda kopan, düşünmesi kapanmayan ve dizi biçimli belge reddedilir', async (t) => {
   for (const [parcalar, beklenen] of [
     [[olay({ content: 'yarım' })], { code: 'AI_PROVIDER_UNAVAILABLE', reason: 'STREAM_TRUNCATED' }],
-    [[olay({ content: '<thi' }), olay({ content: 'nk>gizli</think>{}' }), BITIS], { code: 'AI_PROVIDER_RESPONSE_INVALID', reason: 'INVALID_CONTENT' }],
+    [[olay({ content: '<thi' }), olay({ content: 'nk>gizli {}' }), BITIS], { code: 'AI_PROVIDER_RESPONSE_INVALID', reason: 'EMPTY_COMPLETION' }],
     [[olay({ content: [{ type: 'text', text: '{}' }] }), BITIS], { code: 'AI_PROVIDER_RESPONSE_INVALID', reason: 'INVALID_CONTENT' }],
     [[olay({ reasoning_content: 'düşünce' }), BITIS], { code: 'AI_PROVIDER_RESPONSE_INVALID', reason: 'EMPTY_COMPLETION' }]
   ]) {
@@ -222,6 +222,17 @@ test('yarıda kopan, gizli ön ek taşıyan ve dizi biçimli belge reddedilir', 
     });
     t.mock.timers.reset();
   }
+});
+
+test('belgenin başındaki düşünme bloğu parçalara bölünse de atılır, sonucun hiçbir yerinde görünmez', async (t) => {
+  const akis = saglayiciAkisi();
+  const { yaz } = kur(t, akis.fetchImpl);
+  const pending = yaz();
+  await bosalt();
+  for (const parca of [olay({ content: '<thi' }), olay({ content: 'nk>gizli</th' }), olay({ content: 'ink>{"a":"<think>"}' }), BITIS]) await akis.yaz(parca);
+  const sonuc = await pending;
+  assert.equal(sonuc.text, '{"a":"<think>"}', 'yalnız baştaki blok atılır; belgenin kendi metni değişmez');
+  assert.doesNotMatch(JSON.stringify(sonuc), /gizli/);
 });
 
 test('akışı yok sayıp tek JSON dönen sağlayıcının belgesi de kabul edilir; uzun belge sohbet metin sınırına takılmaz', async (t) => {

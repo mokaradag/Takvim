@@ -20,6 +20,7 @@ import { TWEAK_DEFAULTS, mergeTweakPreferences } from '../src/lib/tweaks-default
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
 const { TaskBreakdown } = await import('../src/features/dashboard/TaskBreakdown.jsx');
 const { HOME_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
+const { OUTLOOK_WIDGETS } = await import('../src/features/decision/outlookWidgets.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -37,7 +38,7 @@ const ids = (items) => items.map((item) => item.id);
 test('katalogdaki her bileşenin görünümü, grubu ve geçerli boyları vardır', () => {
   const groups = new Set(ids(WIDGET_GROUPS));
   assert.equal(new Set(ids(HOME_WIDGETS)).size, HOME_WIDGETS.length);
-  assert.deepEqual(Object.keys(HOME_VIEWS).sort(), ids(HOME_WIDGETS).sort());
+  assert.deepEqual([...Object.keys(HOME_VIEWS), ...Object.keys(OUTLOOK_WIDGETS)].sort(), ids(HOME_WIDGETS).sort());
   for (const item of HOME_WIDGETS) {
     assert.ok(groups.has(item.group), item.id);
     assert.ok(item.sizes.length, item.id);

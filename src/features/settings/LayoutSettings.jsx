@@ -1,6 +1,7 @@
 'use client';
 import { useLayoutEffect, useRef } from 'react';
 import { Icons } from '../../components/icons';
+import { DECISION_LAYOUTS, resolveDecisionLayout } from '../decision/decisionLayouts.js';
 import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js';
 import { CALENDAR_VIEWS, resolveCalendarView } from '../calendar/calendarLayout.js';
 import { PLAN_VIEWS, resolvePlanView } from '../gantt/planViews.js';
@@ -95,6 +96,9 @@ const PREVIEWS = {
   adimIzi: [['mark', 6, 7, 7, 7], ['line', 18, 9, 34, 3], ...[0, 1, 2].flatMap((row) => [['mark', 18, 20 + row * 7, 3, 3], ['line', 25, 20 + row * 7, [28, 22, 25][row], 2]])],
   tekSatir: [['mark', 6, 19, 7, 7], ['line', 18, 21, 34, 3]],
   dolanTas: [['mark', 8, 12, 9, 9], ['mark', 19, 12, 9, 9], ['soft', 8, 23, 9, 9], ['none', 19, 23, 9, 9], ['line', 36, 17, 28, 3], ['line', 36, 24, 15, 2]],
+  kararUfuk: [['mark', 5, 4, 34, 3], ['sheet', 5, 10, 62, 22], ['soft', 36, 14, 31, 14], ['rule', 36, 10, 1, 22], ...[[9, 26], [15, 24], [21, 21], [27, 19], [33, 17]].map(([x, y]) => ['mark', x, y, 4, 2]), ...[[41, 18], [49, 19], [57, 20]].map(([x, y]) => ['line', x, y, 4, 2]), ...rows(5, 36, 28, 2, 5), ...rows(39, 36, 28, 2, 5)],
+  kararDefter: [['sheet', 4, 4, 22, 9], ...[0, 1, 2, 3].flatMap((row) => [['mark', 7, 7 + row * 10, 3, 3], ['line', 13, 7.5 + row * 10, [10, 12, 9, 11][row], 2]]), ['sheet', 30, 4, 38, 38], ['mark', 34, 8, 22, 3], ['soft', 34, 15, 30, 16], ['line', 34, 35, 13, 3]],
+  kararPano: [['mark', 5, 4, 12, 3], ['line', 22, 4, 12, 3], ['line', 39, 4, 12, 3], ['rule', 5, 9, 62, 1], ['sheet', 5, 13, 39, 14], ['sheet', 47, 13, 20, 14], ['sheet', 5, 30, 20, 12], ['sheet', 28, 30, 39, 12], ['mark', 9, 17, 14, 2], ['mark', 51, 17, 9, 2], ['mark', 9, 34, 9, 2], ['mark', 32, 34, 14, 2]],
   karar: [['line', 5, 6, 62, 3], ...[0, 1, 2, 3].flatMap((row) => [['rule', 5, 13 + row * 8, 62, 1], ['line', 5, 17 + row * 8, 30, 2], ['mark', 47, 16 + row * 8, 8, 4], ['line', 58, 16 + row * 8, 8, 4]])],
 };
 
@@ -123,10 +127,20 @@ const CHOICES = [
     key: 'widgetStyle',
     icon: Icons.Dashboard,
     tone: 'blue',
-    title: 'Ana sayfa ve Raporlar bileşenleri',
-    desc: 'Kartların ve grafiklerin görünümü.',
+    title: 'Sayfa bileşenleri',
+    desc: 'Ana sayfa, Raporlar ve Karar Destek kartlarının görünümü.',
     options: WIDGET_STYLES,
     current: resolveWidgetStyle,
+  },
+  {
+    key: 'decisionView',
+    icon: Icons.Compass,
+    tone: 'blue',
+    title: 'Karar Destek',
+    desc: 'Ufuk; geçmişi, öngörüyü ve senaryoyu tek çizimde birleştirir. Sorular ve sayılar üçünde de aynıdır.',
+    options: DECISION_LAYOUTS,
+    current: resolveDecisionLayout,
+    preview: { ufuk: 'kararUfuk', defter: 'kararDefter', pano: 'kararPano' },
   },
   {
     key: 'guideLayout',

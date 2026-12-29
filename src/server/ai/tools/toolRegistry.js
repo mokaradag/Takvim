@@ -1,6 +1,7 @@
 import 'server-only';
 import { ASSISTANT_TOOL_TOPICS } from '../../../domain/ai/assistantContract.js';
 import { EVIDENCE_KINDS } from '../../../domain/ai/evidenceContract.js';
+import { FORECAST_TOOLS } from './rota/forecastTools.js';
 import { INTEGRITY_TOOLS } from './rota/integrityTools.js';
 import { PEOPLE_TOOLS } from './rota/peopleTools.js';
 import { PLAN_TOOLS } from './rota/planTools.js';
@@ -103,7 +104,8 @@ const REGISTRY = buildRegistry([
   ...PEOPLE_TOOLS,
   ...WORKFLOW_TOOLS,
   ...PLAN_TOOLS,
-  ...INTEGRITY_TOOLS
+  ...INTEGRITY_TOOLS,
+  ...FORECAST_TOOLS
 ]);
 
 /** Kayıt defteri geçerli mi? Değilse araç yolu kullanılmaz (sorun listesi günlüğe yazılabilir). */

@@ -9,6 +9,7 @@ import './styles/project.css';
 import './styles/kanban.css';
 import './styles/calendar.css';
 import './styles/reports.css';
+import './styles/decision.css';
 import './styles/system-admin.css';
 import './styles/task-editor.css';
 import './styles/task-window.css';

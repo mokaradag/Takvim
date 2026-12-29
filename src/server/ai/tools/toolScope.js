@@ -14,7 +14,8 @@ const NAME_PROBE_KEYS = new Set(['text', 'limit', 'projectId']);
 /** Kimliksiz geniş nüfustan aynı görünür görev nüfusuna geçişler. */
 const BROAD_FOLLOW_UPS = Object.freeze({
   rota_data_quality: ['rota_task_search', 'rota_task_analytics'],
-  rota_portfolio_summary: ['rota_task_analytics']
+  rota_portfolio_summary: ['rota_task_analytics'],
+  rota_work_forecast: ['rota_task_search', 'rota_task_analytics']
 });
 /**
  * Takip çağrısına açık, sunucunun döndürdüğü görev satırı kimlikleri. Toplu
@@ -30,7 +31,8 @@ const FOLLOW_UP_TASK_PATHS = Object.freeze({
   rota_assignment_requests: ['items.*.task.taskId'],
   rota_outlook_status: ['task.taskId', 'items.*.task.taskId'],
   rota_notifications: ['scheduleRequests.latest.*.taskId', 'assignmentCoordination.latest.*.taskId', 'taskEvents.latest.*.taskId'],
-  rota_baseline_compare: ['mostSlipped.*.taskId']
+  rota_baseline_compare: ['mostSlipped.*.taskId'],
+  rota_work_forecast: ['atRisk.*.taskId']
 });
 
 export function followUpTaskPaths(name) {

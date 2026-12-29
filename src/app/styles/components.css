@@ -288,6 +288,15 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-indicat
   cursor: pointer;
 }
 
+.range-input.has-origin {
+  --range-start: calc(var(--range-height) / 2 + (100% - var(--range-height)) * var(--range-origin));
+  --range-track:
+    linear-gradient(to right, transparent min(var(--range-start), var(--range-fill)), var(--range-tone) 0 max(var(--range-start), var(--range-fill)), transparent 0) border-box,
+    linear-gradient(to right, transparent calc(var(--range-start) - 1px), var(--control-border) 0 calc(var(--range-start) + 1px), transparent 0) border-box,
+    linear-gradient(var(--bg-hover), var(--bg-hover)) padding-box,
+    linear-gradient(var(--control-border), var(--control-border)) border-box;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   body:not(.reduce-motion) .range-input { transition: --range-ratio 0.16s ease-out; }
 }
@@ -955,6 +964,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   color: var(--text);
   font: inherit;
 }
+.searchable-select-search > input::placeholder { color: var(--text-muted); opacity: 1; }
 .searchable-select-clear {
   flex: 0 0 auto;
   display: flex;

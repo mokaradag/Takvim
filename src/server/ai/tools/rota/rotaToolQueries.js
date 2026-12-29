@@ -259,7 +259,7 @@ const assigneeRows = (teamMember) => `
   FROM #AiAssignees a
   LEFT JOIN (SELECT Sicil, MIN(DisplayName) AS DirectoryName, MIN(Unit) AS DirectoryUnit, MIN(Department) AS DirectoryDepartment, MIN(Directorate) AS DirectoryDirectorate
     FROM #AiDirectory GROUP BY Sicil) d ON d.Sicil = a.Sicil
-  ORDER BY a.TaskId;
+  ORDER BY a.TaskId, a.Sicil;
 `;
 const ASSIGNEE_ROWS = assigneeRows(LIVE_TEAM_MEMBER);
 
@@ -472,12 +472,14 @@ ${ASSIGNMENT_FACTS}
       OR (@assigneeMode = 'team' AND ${ROSTER_TEAM_TASK}))
   ORDER BY t.TaskId;
 
-  SELECT * FROM #AiFacts;
+  -- Geçici tablodan sırasız okuma satır sırasını güvenceye almaz: sınırı aşan tek satır ve kanıt özeti her okumada aynı kalmalıdır.
+  SELECT * FROM #AiFacts ORDER BY TaskId;
 
   SELECT p.ProjectId, p.ProjectName, p.ProjectCode, p.SourceType, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
   FROM #AiScopeProjects v
   JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId
-  WHERE @projectId IS NOT NULL OR EXISTS (SELECT 1 FROM #AiFacts f WHERE f.ProjectId = v.ProjectId);
+  WHERE @projectId IS NOT NULL OR EXISTS (SELECT 1 FROM #AiFacts f WHERE f.ProjectId = v.ProjectId)
+  ORDER BY p.ProjectId;
 ${assigneeRows(ROSTER_TEAM_MEMBER)}
 ${TEAM_ROSTER}
   -- Veri kesiti verildiyse kesit sonrası kapsam içi silme olup olmadığı tek bit ile bildirilir (yetkisiz kayıt açıklanmaz).
@@ -716,7 +718,8 @@ ${TEAM_ROSTER}
       MAX(CASE WHEN TargetFinishRank = 1 THEN OccurredAt END) AS LastTargetFinishChangeAt,
       MAX(CASE WHEN TargetFinishRank = 1 THEN AuditId END) AS LastTargetFinishChangeAuditId
     FROM TaskTransitions
-    GROUP BY TaskId;
+    GROUP BY TaskId
+    ORDER BY TaskId;
     DROP TABLE #AiPostCutoffGrants;
   END
   DROP TABLE #AiAssignments, #AiResolvedPeople, #AiAssignmentFacts, #AiAssignees, #AiDirectory, #AiFacts, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiAssigneeFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects, #AiRosterStart, #AiRosterEnd;`;
@@ -1917,7 +1920,8 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   FROM #ReportActivityGroups g
   LEFT JOIN #ReportActivityLatestCompletion lc ON lc.EntityId = g.EntityId AND lc.IsLive = 1
   WHERE g.IsLive = 1 AND g.CurrentTaskId IS NOT NULL
-  GROUP BY g.CurrentTaskId, g.CurrentProjectId;
+  GROUP BY g.CurrentTaskId, g.CurrentProjectId
+  ORDER BY g.CurrentTaskId, g.CurrentProjectId;
 
   SELECT
     g.ProjectId,

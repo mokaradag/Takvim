@@ -10,6 +10,9 @@ import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { executiveStudioSeed, STUDIO_SEED_USERS } from './helpers/executiveStudioSeed.mjs';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+import { WEEKLY_TEAM_LEADER, WEEKLY_TEAM_NOW, weeklyTeamReportSeed } from './helpers/weeklyTeamReportScenario.mjs';
+import { AI_ERROR_CODES } from '../src/domain/ai/aiErrorCatalog.js';
+import { validateModelRegistry } from '../src/domain/ai/aiModelRegistry.js';
 import { REPORT_EVIDENCE_TIMEOUT_MS } from '../src/domain/ai/report/reportRequest.js';
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
@@ -19,6 +22,7 @@ const { findStudioDraft, removeStudioDraft, STUDIO_DRAFT_LIMITS, studioStoreStat
 const { applyStudioDocument } = await import('../src/server/ai/report/reportStudioDraft.js');
 const { writeExecutiveReportDraft } = await import('../src/server/ai/report/reportWriter.js');
 const { ToolError, TOOL_ERROR_CODES } = await import('../src/server/ai/tools/toolErrors.js');
+const { AiError } = await import('../src/server/ai/aiErrors.js');
 
 const CONFIG = Object.freeze({
   sema: '4i-studyo-1',
@@ -67,7 +71,7 @@ test('üretim: gerçek evreler sırayla bildirilir, tek yazım çağrısı yapı
       'yazim:basladi', 'yazim:tamamlandi', 'taslak:basladi', 'taslak:tamamlandi'
     ]);
     assert.equal(gateway.calls.length, 1);
-    assert.equal(gateway.calls[0].profile, 'report.writer');
+    assert.equal(gateway.calls[0].profile, 'report.writer.balanced', 'seçim yapılmayan rapor dengeli modelle yazılır');
     assert.equal(gateway.calls[0].allowRetry, false);
     assert.equal(view.sema, '4i-studyo-taslak-1');
     assert.equal(view.surum, 1);
@@ -750,6 +754,89 @@ test('üretim: yazım öncesinde veya sonrasında değişen kanıt kendi nedeniy
       assert.equal(studioStoreStatus().drafts, 0);
     });
   }
+});
+
+test('üretim: satırların veritabanından farklı sırayla gelmesi kanıt değişikliği sayılmaz', async () => {
+  const { getSqlPool } = await import('../src/server/db/pool.js');
+  let turn = 0;
+  // Her okuma aynı satırları başka sırayla verir: sırasız küme okuyan sorgu gerçek sunucuda böyle davranır.
+  const reordered = (rows) => rows.slice(turn % (rows.length || 1)).concat(rows.slice(0, turn % (rows.length || 1))).reverse();
+  const getPool = async () => {
+    const pool = await getSqlPool();
+    return { request() {
+      const request = pool.request();
+      const query = request.query.bind(request);
+      request.query = async (text) => {
+        const result = await query(text);
+        turn += 1;
+        const recordsets = (result.recordsets ?? []).map(reordered);
+        return { ...result, recordsets, recordset: recordsets[0] };
+      };
+      return request;
+    } };
+  };
+  const scenarios = [
+    [{}, CONFIG],
+    [{ sicil: WEEKLY_TEAM_LEADER, now: WEEKLY_TEAM_NOW, seed: weeklyTeamReportSeed() },
+      withConfig({ istek: { kapsam: { tur: 'ekip', kimlikler: ['ekibim'] }, notlar: 'dahil', karsilastirma: 'onceki_donem' } })]
+  ];
+  for (const [options, config] of scenarios) await withStudioStack(options, async ({ deps }) => {
+    const buildEvidence = (request) => buildExecutiveReportEvidence({ ...request, getPool });
+    const { view } = await generate({ ...deps, buildEvidence }, config);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: { ...deps, buildEvidence } })).kimlik, view.kimlik);
+  });
+});
+
+test('üretim: kanıt gerçekten değişirse günlük yalnızca değişen alanların adını taşır', async (t) => {
+  const lines = [];
+  t.mock.method(console, 'warn', (...values) => lines.push(values.join(' ')));
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const { view } = await generate(deps);
+    const titles = new Set(view.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ baslik }) => baslik));
+    stack.db.tasks.find(({ Title }) => titles.has(Title)).Title = 'Gizli yeni başlık';
+    await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), 'STUDIO_DRAFT_INVALIDATED');
+  });
+  const events = lines.filter((line) => line.includes('REPORT_EVIDENCE_CHANGED'));
+  assert.equal(events.length, 1);
+  assert.deepEqual(JSON.parse(events[0]).context, { parts: 'kanitlar,tamlik' }, 'başlıkla birlikte paketin karakter sayısı da değişir');
+  assert.doesNotMatch(events[0], /Gizli/u);
+});
+
+test('model seçimi: seçilen yazar raporu ve düzeltmesini yazar; açık olmayan seçenek başka modele çevrilmez', async () => {
+  for (const [model, profile, label] of [['hizli', 'report.writer.fast', 'Hızlı'], ['guclu', 'report.writer', 'Güçlü']]) {
+    const gateway = studioGateway((options, position) => ({ text: position === 1 ? writerResponseFor(options.messages)
+      : JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: [{ metin: 'Dönemin çalışmaları değerlendirildi.' }] }) }));
+    await withStudioStack({ gateway }, async ({ deps }) => {
+      const { view } = await generate(deps, { ...CONFIG, yazim: { ...CONFIG.yazim, model } });
+      assert.equal(view.model.profil, label);
+      assert.equal(view.yapilandirma.yazim.model, model);
+      await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: view.bolumler[0].kimlik, kapsam: 'bolum', eylem: 'kisalt' } });
+      assert.deepEqual(gateway.calls.map((call) => call.profile), [profile, profile]);
+    });
+  }
+  const { registry } = validateModelRegistry({
+    version: 1, models: [{ id: 'yazar-model', capabilities: ['chat'] }], profiles: { 'report.writer': { model: 'yazar-model' } }
+  });
+  await withStudioStack({ registry }, async ({ deps, gateway }) => {
+    assert.deepEqual((await svc.loadStudioOptions({ deps })).modeller.map(({ kimlik }) => kimlik), ['guclu']);
+    await rejects(generate(deps), 'STUDIO_MODEL_UNAVAILABLE');
+    assert.equal(gateway.calls.length, 0);
+    await generate(deps, { ...CONFIG, yazim: { ...CONFIG.yazim, model: 'guclu' } });
+  });
+  await withStudioStack({}, async ({ deps }) => {
+    const { modeller } = await svc.loadStudioOptions({ deps });
+    assert.deepEqual(modeller.map(({ kimlik, etiket }) => [kimlik, etiket]), [['hizli', 'Hızlı'], ['dengeli', 'Dengeli'], ['guclu', 'Güçlü']]);
+    assert.doesNotMatch(JSON.stringify(modeller), /report\.writer|chat\.|-model/u, 'teknik ad istemciye gitmez');
+  });
+});
+
+test('model seçimi: içeriği kabul etmeyen model anlaşılır nedenle bildirilir', async () => {
+  const gateway = studioGateway(() => {
+    throw new AiError(AI_ERROR_CODES.AI_CONFIGURATION_ERROR, { details: { reason: 'PROVIDER_REJECTED_FIXED_REQUEST', providerStatus: 400 } });
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    await assert.rejects(generate(deps), (error) => error.code === 'STUDIO_MODEL_REJECTED' && error.status === 422 && /başka bir model/u.test(error.message));
+  });
 });
 
 test('üretim: hafta değişse de kanıt dönemi, önizleme ve belge adı aynı kalır', async () => {

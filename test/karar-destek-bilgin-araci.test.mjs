@@ -1,0 +1,136 @@
+/**
+ * Bilgin'in öngörü aracı: sayılar Karar Destek sayfasındaki hesapla birebir aynıdır,
+ * yetki kapsamı genişlemez, yetersiz geçmişte sayı üretilmez.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAiStack } from './helpers/aiStack.mjs';
+import { callRotaTool } from './helpers/aiToolFixtures.mjs';
+import { DECISION_PROFILES, decisionSupportSeed, decisionSupportSnapshot } from './helpers/decisionSupportSeed.mjs';
+import { phase4eConversation } from './helpers/phase4eScenario.mjs';
+
+const { flowOutlook, reasonText } = await import('../src/scheduling/flow/outlook.js');
+const { flowPressure } = await import('../src/scheduling/flow/pressure.js');
+
+const TODAY = '2026-11-18';
+const NOW = new Date(`${TODAY}T09:00:00Z`);
+const { lead, member, director, newcomer, projectLead } = DECISION_PROFILES;
+const SEED = decisionSupportSeed(TODAY);
+const { tasks: TASKS } = decisionSupportSnapshot(TODAY);
+// Bilgin'in "ekip"i bütün araçlarında yöneticinin kendisini saymaz.
+const teamOf = (manager) => new Set(SEED.executiveScope.filter((row) => row.ManagerSicil === manager && row.EmployeeSicil !== manager).map((row) => String(row.EmployeeSicil)));
+const workOf = (ids) => TASKS.filter((task) => task.assigneeIds.some((id) => ids.has(id)));
+
+const forecastFor = async (t, sicil, args) => {
+  const stack = createAiStack(t, { sicil, seed: decisionSupportSeed(TODAY) });
+  return (await callRotaTool(stack, sicil, 'rota_work_forecast', args, { now: NOW })).result;
+};
+// Sayfa da araç da kurumun veritabanındaki takvimini kullanır; Rota'nın yerleşik tatilleri bu kurumda yoktur.
+const { WorkingDays: workingDays, Holidays: holidays } = SEED.calendars[0];
+const pageOutlook = (tasks, { horizon = 8, partial = 0 } = {}) => flowOutlook({ tasks, today: TODAY, calendar: { workingDays, holidays, timezone: 'Europe/Istanbul' }, horizon, partial });
+const projectsOf = (tasks) => new Set(tasks.map((task) => task.projectId));
+/** Sorumlusu olduğu proje dışındaki projeler yöneticiye kısmi görünür. */
+const partialFor = (sicil, tasks) => [...projectsOf(tasks)].filter((id) => SEED.projects.find((project) => project.ProjectId === id).LeadSicil !== sicil).length;
+
+function assertSameAsPage(data, outlook) {
+  const end = outlook.forecast.at(-1).open;
+  const pace = flowPressure(outlook.flow);
+  assert.deepEqual(
+    [data.openNow, data.forecastOpen, data.forecastOpenLow, data.forecastOpenHigh, data.incomingPerWeek, data.completedPerWeek, data.dueNext14Days, data.expectedLateLow, data.expectedLateHigh],
+    [outlook.open.length, ...[end[2], end[0], end[4]].map(Math.round), ...[pace.incoming, pace.done].map((value) => Math.round(value * 10) / 10), outlook.soon.total, outlook.soon.low, outlook.soon.high]
+  );
+  assert.equal(data.readiness, outlook.readiness.reasons[0]?.id ?? 'ready');
+  for (const reason of outlook.readiness.reasons) assert.ok(data.notes.includes(reasonText(reason)), reason.id);
+}
+
+test('ekip liderinin öngörüsü sayfadaki hesapla aynıdır ve ne kadar okunursa okunsun değişmez', async (t) => {
+  const first = await forecastFor(t, lead, { assignee: 'team' });
+  const again = await forecastFor(t, lead, { assignee: 'team' });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const work = workOf(teamOf(lead));
+  assertSameAsPage(first.data, pageOutlook(work, { partial: partialFor(lead, work) }));
+  assert.deepEqual(again.data, first.data);
+});
+
+test('direktörün öngörüsü bütün direktörlüğünü, istenen süre boyunca sayar', async (t) => {
+  const { data } = await forecastFor(t, director, { assignee: 'team', dateTo: '2027-02-10' });
+  assert.equal(data.horizonWeeks, 12);
+  const work = workOf(teamOf(director));
+  assertSameAsPage(data, pageOutlook(work, { horizon: 12, partial: partialFor(director, work) }));
+});
+
+test('proje ve kişi süzgeci yalnızca o işleri sayar', async (t) => {
+  const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
+  const inProject = await forecastFor(t, projectLead, { projectId: project.ProjectId });
+  assertSameAsPage(inProject.data, pageOutlook(TASKS.filter((task) => task.projectId === project.ProjectId)));
+  const ofPerson = await forecastFor(t, lead, { personSicil: member });
+  const work = workOf(new Set([String(member)]));
+  assertSameAsPage(ofPerson.data, pageOutlook(work, { partial: partialFor(lead, work) }));
+});
+
+test('çalışan ekip öngörüsü alamaz; görmediği işler kendi öngörüsüne ve notlarına sızmaz', async (t) => {
+  const team = await forecastFor(t, member, { assignee: 'team' });
+  assert.equal(team.ok ? team.data.openNow : 0, 0, JSON.stringify(team));
+  const own = await forecastFor(t, member, {});
+  const work = workOf(new Set([String(member)]));
+  const partial = partialFor(member, work);
+  assert.ok(partial > 0);
+  assertSameAsPage(own.data, pageOutlook(work, { partial }));
+  const colleague = await forecastFor(t, member, { personSicil: projectLead });
+  assert.equal(colleague.ok ? colleague.data.openNow : 0, 0, JSON.stringify(colleague));
+});
+
+test('gecikebilecek teslimler kişi adı taşımaz, olasılığa göre sıralıdır ve kesildiği açıkça bildirilir', async (t) => {
+  const { data, returnedCount, complete, truncated } = await forecastFor(t, lead, { assignee: 'team', limit: 5 });
+  const shares = data.atRisk.map((row) => row.lateProbabilityPercent);
+  assert.deepEqual([shares.length, returnedCount, complete, truncated], [5, 5, false, true]);
+  assert.deepEqual(shares, [...shares].sort((left, right) => right - left));
+  assert.ok(shares.every((share) => share >= 0 && share <= 100));
+  assert.ok(data.measuredDeliveries > shares.length);
+  for (const { DisplayName, Sicil } of SEED.people) {
+    const text = JSON.stringify(data);
+    assert.ok(!text.includes(DisplayName) && !text.includes(String(Sicil)), DisplayName);
+  }
+});
+
+test('geçmişi olmayan kullanıcıya sıfır değil "bilinmiyor" döner', async (t) => {
+  const { data } = await forecastFor(t, newcomer, { assignee: 'me' });
+  assert.equal(data.openNow, 0);
+  assert.equal(data.readiness, 'weeks');
+  for (const field of ['forecastOpen', 'forecastOpenLow', 'forecastOpenHigh', 'incomingPerWeek', 'completedPerWeek', 'expectedLateLow', 'expectedLateHigh']) assert.equal(data[field], null, field);
+});
+
+test('geçersiz süre ve çelişen kapsam reddedilir', async (t) => {
+  for (const args of [{ dateTo: TODAY }, { dateTo: '2026-11-01' }, { dateTo: '2027-02-11' }, { assignee: 'me', personSicil: member }, { teamLevel: 'unit' }, { limit: 11 }, { horizon: 8 }]) {
+    const result = await forecastFor(t, lead, args);
+    assert.equal(result.ok, false, JSON.stringify(args));
+    assert.equal(result.error.code, 'INVALID_ARGUMENTS', JSON.stringify(args));
+  }
+});
+
+const answerTo = async (t, sicil, analysis, language) => {
+  const { ask } = phase4eConversation(t, { sicil, seed: decisionSupportSeed(TODAY), now: NOW });
+  return (await ask({ text: 'Bu hızla giderse bekleyen iş iki ayda nereye varır?', plan: { intent: 'rota', language, analysis } })).answer.content;
+};
+
+test('yanıt aralığı söz gibi değil olasılık olarak söyler ve kesilen listeyi ölçüsüyle adlandırır', async (t) => {
+  const { data } = await forecastFor(t, lead, { assignee: 'team' });
+  const answer = await answerTo(t, lead, { scope: 'team', focus: ['forecast'] }, 'tr');
+  assert.ok(answer.includes(`Bugün ekibinizde **${data.openNow}** açık iş var; geçmişteki akış sürerse **8** hafta sonra açık iş sayısı büyük olasılıkla **${data.forecastOpenLow}** ile **${data.forecastOpenHigh}** arasında olur, orta tahmin **${data.forecastOpen}**. Yalnızca size ait işler bu sayılara girmez.`), answer);
+  assert.ok(answer.includes(`Toplam ${data.measuredDeliveries} görevden, gecikme olasılığı en yüksek olandan başlayarak ilk 5 tanesi aşağıda.`), answer);
+  assert.ok(data.atRisk.every((row) => answer.includes(`%${row.lateProbabilityPercent}`)));
+  assert.match(answer, /yalnızca bugünkü gidişi anlatır\. .*Senaryolar bölümünde/, 'koşullu bir sorunun yanıtı sanılmaz');
+});
+
+test('İngilizce yanıtın öngörü cümlelerinde Türkçe metin kalmaz', async (t) => {
+  const answer = await answerTo(t, lead, { scope: 'team', focus: ['forecast'], dateFrom: TODAY, dateTo: '2027-02-28' }, 'en');
+  assert.match(answer, /Your team has \*\*\d+\*\* open tasks today; if past flow continues, there will probably be between \*\*\d+\*\* and \*\*\d+\*\* open tasks in \*\*12\*\* weeks/);
+  assert.match(answer, /Confidence in this forecast is \*\*limited; /);
+  assert.doesNotMatch(answer.split('\n').filter((line) => !line.startsWith('|')).join('\n').replaceAll('Karar Destek', ''), /[çğıöşüİ]/);
+});
+
+test('geçmiş yetersizken yanıt nedenini söyler, sayı uydurmaz', async (t) => {
+  const answer = await answerTo(t, newcomer, { scope: 'self', focus: ['forecast'] }, 'tr');
+  assert.ok(answer.includes('Bugün sorumlusu olduğunuz açık iş yok; öngörü için geçmiş **yetersiz; kayıtlar 12 haftadan kısa**.'), answer);
+  assert.doesNotMatch(answer, /orta tahmin|büyük olasılıkla/);
+});

@@ -1387,7 +1387,7 @@ test('üretim istek gövdesi İstanbul haftası değişse de gösterilen tarih �
   t.mock.method(Date, 'now', () => now);
   let request;
   const studio = studioClient(t, 'gosterilen-donem', async (url, init = {}) => {
-    if (url.endsWith('/options')) return Response.json({ durum: 'acik', modeller: [{ kimlik: 'otomatik' }], kapsam: { ekip: [{ deger: 'tum_ekip' }] } });
+    if (url.endsWith('/options')) return Response.json({ durum: 'acik', modeller: [{ kimlik: 'dengeli' }], kapsam: { ekip: [{ deger: 'tum_ekip' }] } });
     if (init.method === 'GET') return Response.json({ taslaklar: [] });
     request = JSON.parse(init.body).yapilandirma;
     return failureResponse('DATABASE_UNAVAILABLE', 503);

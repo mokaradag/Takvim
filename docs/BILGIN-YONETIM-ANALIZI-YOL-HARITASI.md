@@ -7,7 +7,7 @@ oturumu sohbet geçmişine dayanmadan bu belgeden devam edebilmelidir.
 | Konu | Yetkili belge |
 | --- | --- |
 | Altyapı, anahtarlar, model profilleri, akış (Aşama 1–2) | [Yapay Zekâ Platformu](YAPAY-ZEKA-PLATFORMU.md) |
-| 19 salt okunur alan aracı, kanıt, atıf, yetki (Aşama 3) | [AI Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) |
+| 20 salt okunur alan aracı, kanıt, atıf, yetki (Aşama 3) | [AI Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) |
 | Anlamsal katman, planlayıcı, 4A–4E, nitelendirme kapıları | [AI Anlamsal Katmanı](YAPAY-ZEKA-ANLAMSAL-KATMAN.md) |
 | Yetki modeli | [Yetkilendirme Modeli](YETKILENDIRME-MODELI.md) |
 | Bu girişimin 40 soruluk kabul matrisi, Aşama G ve H kıyas kümeleri ve nitelendirme kayıtları | [Bilgin Analiz Kabul Matrisi](BILGIN-ANALIZ-KABUL-MATRISI.md) |
@@ -78,13 +78,13 @@ K  Endüstriyel nitelendirme ve işletim mükemmeliyeti (sistem düzeyi; temel k
 
 - Varsayılan dal `main`; gözlenen baş `51d2cb46890576effd0a1841045438246564ed1f` (PR #114 birleştirildi).
   Açık PR yoktu.
-- 19 salt okunur Rota aracı (`src/server/ai/tools/toolRegistry.js`); genel SQL aracı yok; model SQL üretmez.
+- 20 salt okunur Rota aracı (`src/server/ai/tools/toolRegistry.js`); genel SQL aracı yok; model SQL üretmez.
 - Aşama 4E: analitik özet (`rota_plan.analysis`, `src/server/ai/tools/analysisPlan.js`), kanıta bağlı önermeler
   (`src/domain/ai/groundedPropositions.js`), kapalı düzen ve sunucu yuvalı düzyazı
   (`src/domain/ai/groundedComposition.js`, `groundedProse.js`), grafik dilbilgisi (`answerChart.js`),
   yanıt ayrıntısı (`answerDetail.js`), kanonik takip bağlamı (`analysisContext.js`).
 - Nitelendirme altyapısı: `scripts/planner-model-adapter.mjs` (Claude CLI, model kimliği ve düşünmesizlik her
-  çağrıda gözlemden doğrulanır), `planner-evaluation.mjs` + `planner-scoring.mjs` (kanonik **117/117** ve zorunlu
+  çağrıda gözlemden doğrulanır), `planner-evaluation.mjs` + `planner-scoring.mjs` (kanonik **120/120** ve zorunlu
   ek **19/19** kapısı), `analysis-qualification.mjs` (4E katmanları B/C/D/E), `answer-composition-qualification.mjs`,
   `planner-followup-qualification.mjs`, arayüz kabulü `scripts/ui-acceptance/` (gerçek `next build` + SQL ikizi +
   Haiku köprüsü + Playwright).
@@ -174,7 +174,7 @@ karakterler korunur; dar ekranda okunabilirlik zorunludur. Doğru değerli ama o
 3. Yalnızca kanıtlanmış hataların onarımı; her küçük değişiklikte bütün küme koşulmaz.
 4. 40 özgün senaryonun tam Haiku nitelendirmesi.
 5. Zor ayrık (holdout) kümenin nitelendirmesi.
-6. Planlayıcı davranışı değiştiyse kanonik 117/117 + zorunlu ek 19/19; anlatım değiştiyse ilgili düzen kapıları.
+6. Planlayıcı davranışı değiştiyse kanonik 120/120 + zorunlu ek 19/19; anlatım değiştiyse ilgili düzen kapıları.
 7. Uygulama kararlı olduktan sonra yalnızca gerekli tam kabul kapılarının son teyidi.
 
 Kurallar: kararlı sistem yönergesi ve önbelleğe alınabilir önek korunur; araç bildirim sırası sabittir; çağrı ve
@@ -355,7 +355,7 @@ masaüstü ve mobil; açık ve koyu tema.
    sınırlarla doğru kısmi yanıt · gerçek veri/yetenek sınırı (aşama bağımlılığıyla) · çözülmemiş kusur.
    Gerekçesiz başarısızlık geçiş sayılmaz.
 2. F ile desteklenen sorularda: tam doğru işleme, uygun görselleştirme ve doğal düzyazı (Haiku nitelendirmesi).
-3. Mevcut kapılar: `npm test`, `npm run lint`, `npm run build`; kanonik 117/117 ve ek 19/19 (planlayıcı
+3. Mevcut kapılar: `npm test`, `npm run lint`, `npm run build`; kanonik 120/120 ve ek 19/19 (planlayıcı
    davranışı değiştiyse); mevcut düzen kapıları; bütün yetki değişmezleri.
 4. Görsel kabul kanıtı (gerçek ekran görüntüleri incelendi).
 5. Windows VM kabulü (§11) — ayrı kayıt; F'nin **TAMAMLANDI** olması için gerekir.
@@ -696,7 +696,7 @@ Bu bölüm her oturumun sonunda güncellenir. Güncel durum ve sonraki giriş no
   açık/koyu temada kısa olgusal, yönetici özeti, proje karşılaştırması, proje yöneticisi, çoklu grafik, eksik veri,
   uzun adlar, tablo ağırlıklı ve güvenli ret senaryoları (sayfa yatay kaymıyor; tablolar kendi kabında kayıyor).
 - **Açık:** Windows VM yeniden oynatması (§11; Qwen/Gemma kabulü yalnızca orada yapılabilir); anlamsal danışmanlıklı
-  kanonik kapı (117/117 + 19/19) şirket içi anlamsal modelle; özet + ek liste birleşik planı (o38, G); Haiku düzen
+  kanonik kapı (120/120 + 19/19) şirket içi anlamsal modelle; özet + ek liste birleşik planı (o38, G); Haiku düzen
   modelinin karşılaştırma/halka sayfası reddi (o33/o39); ayrık kümede h03, h18, h23; çok kapsamlı soru (G); dönem
   karşılaştırması, çoklu ufuk ve tarihsel eğilim (H); "14 gün" gibi ufukların modelce `next_7_days`'e indirgenmesi
   (gözlendi; tarih aralığı açıklaması G'de güçlendirilecek); yönetici özetinde farklı kanıtlardan gelen aynı toplamın
@@ -739,7 +739,7 @@ Bu bölüm her oturumun sonunda güncellenir. Güncel durum ve sonraki giriş no
   Derin isteği (model değişkenliği); CLI bağdaştırıcısının ara sıra `error_max_turns` altyapı hatası; Haiku ile canlı arayüz koşusu
   (kota); baz plan kayması bulgusu; dönemsel/tarihsel sorular (H).
 - **Sonraki giriş noktası:** §11 yordamıyla VM yeniden oynatması (G soruları dahil; kabul matrisi §7.6); ardından Haiku
-  yakınsaması, doğal düzyazı kabulü ve anlamsal danışmanlıklı kanonik 117/117 + 19/19 kapısının tamamlanması. Aşama H
+  yakınsaması, doğal düzyazı kabulü ve anlamsal danışmanlıklı kanonik 120/120 + 19/19 kapısının tamamlanması. Aşama H
   (dönem karşılaştırması, tamamlanma eğilimi, çoklu ufuk — g23, o07, o27, o30) yalnızca bu Aşama G kabul kapılarının tamamı
   doğrulandıktan sonra başlar.
 

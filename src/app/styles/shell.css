@@ -1054,6 +1054,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   background: var(--accent-indicator);
 }
 .plan-view:focus-visible { outline-offset: -3px; }
+.plan-view.plan-outlook { margin-left: auto; }
 .sidebar-is-mobile .plan-views { padding-inline: 0; }
 
 @media (forced-colors: active) {

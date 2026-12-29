@@ -395,10 +395,18 @@ test('yazar: tek ağ geçidi çağrısı, rapor profili, sabit istek bayrağı v
   assert.equal(result.meta.modelKimligiDogrulandi, true);
   assert.equal(result.meta.istemSurumu, prompt.REPORT_WRITER_PROMPT_VERSION);
   assert.equal(JSON.stringify(result.meta).includes('Can Ertem'), false, 'üstveri içerik taşımaz');
-  const quality = fakeGateway(() => okResult(validDraftText(request.plan)));
-  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: quality,
-    revalidate: async () => true, quality: 'yuksek_kalite' }), 'REPORT_WRITER_QUALITY_INVALID');
-  assert.equal(quality.calls.length, 0);
+  // Yazar profili yalnızca modeli seçer: istem, çıktı isteği ve örnekleme baytı baytına aynı kalır.
+  for (const profile of ['report.writer.fast', 'report.writer.balanced']) {
+    const other = fakeGateway(() => okResult(validDraftText(request.plan)));
+    await writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: other, revalidate: async () => true, profile });
+    const { profile: used, messages, maxOutputTokens, sampling } = other.calls[0];
+    assert.deepEqual({ used, messages, maxOutputTokens, sampling },
+      { used: profile, messages: request.messages, maxOutputTokens: request.maxOutputTokens, sampling: request.sampling });
+  }
+  const chat = fakeGateway(() => okResult(validDraftText(request.plan)));
+  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: chat,
+    revalidate: async () => true, profile: 'chat.tools' }), 'REPORT_WRITER_PROFILE_INVALID');
+  assert.equal(chat.calls.length, 0);
 });
 
 test('yazar: geçersiz paket, rıza ihlali, eksik yetki denetimi ve geçersiz seçenek model çağrısından önce reddedilir', async () => {
@@ -416,7 +424,7 @@ test('yazar: geçersiz paket, rıza ihlali, eksik yetki denetimi ve geçersiz se
   broken.kanitlar[0].id = 'E1;DROP';
   await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: broken, style, gateway, revalidate: async () => true }), 'REPORT_EVIDENCE_INVALID');
   await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style, gateway }), 'REPORT_WRITER_REVALIDATION_MISSING');
-  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style, gateway, revalidate: async () => true, quality: 'en_iyi' }), 'REPORT_WRITER_QUALITY_INVALID');
+  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style, gateway, revalidate: async () => true, profile: 'report.writer.quality' }), 'REPORT_WRITER_PROFILE_INVALID');
   await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style: {}, gateway, revalidate: async () => true }), 'REPORT_WRITER_STYLE_INVALID');
   assert.equal(gateway.calls.length, 0);
 });
@@ -524,19 +532,23 @@ test('yazar: eşzamanlı istekler birbirinden yalıtılmıştır; paylaşılan d
 
 const onprem = JSON.parse(fs.readFileSync(new URL('../config/ai-model-registry.onprem.json', import.meta.url), 'utf8'));
 
-test('model kaydı: tek yazar profili DeepSeek kullanır, dış kayıtta eksik profil kapalı kalır', () => {
+test('model kaydı: güçlü yazar DeepSeek kullanır, hızlı ve dengeli yazar Bilgin modellerini izler, ana profil eksikse hepsi kapalı kalır', () => {
   for (const document of [DEFAULT_AI_MODEL_REGISTRY, onprem]) {
     const validated = registry.validateModelRegistry(document);
     assert.equal(validated.ok, true);
-    for (const profile of Object.values(registry.AI_REPORT_PROFILES)) {
+    const { 'report.writer': removed, ...profiles } = document.profiles;
+    assert.ok(removed);
+    const external = registry.validateModelRegistry({ ...document, profiles });
+    for (const [profile, model, maxOutputTokens] of [
+      ['report.writer', 'DeepSeek-V4.1-Flash-1214', 65536],
+      ['report.writer.balanced', document.profiles['chat.tools.reasoning'].model, 65536],
+      ['report.writer.fast', document.profiles['chat.tools'].model, 38229]
+    ]) {
       assert.equal(registry.isKnownAiProfile(profile), true);
       const { route } = registry.resolveModelProfile(validated.registry, profile);
-      assert.equal(route.model, 'DeepSeek-V4.1-Flash-1214');
-      assert.equal(route.maxOutputTokens, 65536);
+      assert.equal(route.model, model);
+      assert.equal(route.maxOutputTokens, maxOutputTokens, profile);
       assert.equal(route.timeoutMs, 900000);
-      const profiles = { ...document.profiles };
-      delete profiles[profile];
-      const external = registry.validateModelRegistry({ ...document, profiles });
       assert.equal(registry.resolveModelProfile(external.registry, profile).reason, registry.AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED, profile);
     }
     // Sohbet profilleri değişmeden çözülür.
@@ -1077,16 +1089,16 @@ test('istem ve kanıt gerileme: dışlanan görev takma adları, not rızası-me
   }
 });
 
-test('yazar ve ağ geçidi gerileme: kalite prototipi, kanıt anlık görüntüsü, kesik/filtre yanıt, gerçek ağ geçidi çağrı öncesi yetki, örnekleme, iptal/zaman aşımı ve URL/sınır paylaşımı', async () => {
+test('yazar ve ağ geçidi gerileme: profil prototipi, kanıt anlık görüntüsü, kesik/filtre yanıt, gerçek ağ geçidi çağrı öncesi yetki, örnekleme, iptal/zaman aşımı ve URL/sınır paylaşımı', async () => {
   const { createAiGateway, computeEffectiveOutputTokenLimit } = await import('../src/server/ai/aiGateway.js');
   const { validateAiBaseUrl } = await import('../src/server/ai/aiConfig.js');
   const pkg = pkgOf('S01');
   const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
 
-  // Prototip zincirinden gelen quality değerleri reddedilir.
+  // Prototip zincirinden gelen profil değerleri reddedilir.
   await rejectsWithReason(
-    writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: fakeGateway(() => okResult(validDraftText(request.plan))), revalidate: async () => true, quality: 'constructor' }),
-    'REPORT_WRITER_QUALITY_INVALID'
+    writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: fakeGateway(() => okResult(validDraftText(request.plan))), revalidate: async () => true, profile: 'constructor' }),
+    'REPORT_WRITER_PROFILE_INVALID'
   );
 
   // Çağırıcı await sırasında kendi evidencePackage nesnesini değiştirse bile doğrulama başlangıçtaki anlık görüntüyle yapılır.
@@ -3847,9 +3859,10 @@ test('Windows kipinde vekil iptali bağdaştırıcı ağacını kabuksuz durduru
   }
 });
 
-for (const [durum, content] of [
+for (const [durum, content, sonuc = 'altyapi_hatasi'] of [
   ['hizmet hatası', null],
-  ['gizli ön ek', '<think>özel</think>{}'],
+  ['akıl yürütme bloğu', '<think>özel</think>', 'ayristirma_hatasi'],
+  ['kapanmayan akıl yürütme bloğu', '<think>özel {}', 'ayristirma_hatasi'],
   ['parçalı belge', [{ type: 'text', text: '{}' }]]
 ]) test(`kurum içi koşuda ${durum} ham yanıta ve vekil defterine yazılmaz, kaynak sürümü korunur`, async (t) => {
   const { execFile, execFileSync } = await import('node:child_process');
@@ -3893,9 +3906,10 @@ for (const [durum, content] of [
     if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(sha)) source = sha;
   } catch { /* Git yok ya da çalışma kopyası değil. */ }
   assert.equal(record.kaynak_commit, source);
-  assert.equal(record.durum, 'altyapi_hatasi');
-  assert.equal(record.ham_yanit, undefined);
-  if (content) assert.equal(record.hata_kodu, 'AI_PROVIDER_RESPONSE_INVALID');
+  assert.equal(record.durum, sonuc);
+  assert.ok(!record.ham_yanit);
+  assert.doesNotMatch(fs.readFileSync(output, 'utf8'), /özel/u);
+  if (content && sonuc === 'altyapi_hatasi') assert.equal(record.hata_kodu, 'AI_PROVIDER_RESPONSE_INVALID');
   assert.match(fs.readFileSync(output, 'utf8'), /"senaryo":"S01"/u);
   await assert.rejects(promisify(execFile)(process.execPath, [command, ...common, '--tasiyici', 'vekil'], { timeout: 5000 }),
     /Çıktı dosyası işçi defteriyle aynı olamaz/u);

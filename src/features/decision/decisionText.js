@@ -1,0 +1,110 @@
+import { addDays, fmtAxisDate } from '../../scheduling/dates/index.js';
+import { RISK_DAYS, reasonText } from '../../scheduling/flow/outlook.js';
+
+/**
+ * Karar Destek'in cümleleri: her soru, sayılardan kurallarla yazılan kısa bir
+ * yanıt alır. Cümleler yapay zekâ olmadan da eksiksizdir ve aynı sayılardan her
+ * zaman aynı cümle çıkar.
+ */
+
+export const whole = (value) => Math.round(value);
+export const percentOf = (share) => `%${Math.round(share * 100)}`;
+/** Benzetimin verdiği olasılık; hiçbir sonuç kesinmiş gibi yazılmaz. */
+export const chanceOf = (share) => (share < 0.005 ? '<%1' : share > 0.995 ? '>%99' : percentOf(share));
+export const decimal = (value) => value.toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+export const signed = (value, format = decimal) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${format(Math.abs(value))}`;
+export const signedPercent = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}%${whole(Math.abs(value))}`;
+export const range = ([low, , , , high]) => `${whole(low)}–${whole(high)}`;
+export const weekLabel = (today, end) => `${fmtAxisDate(addDays(today, end - 6))} – ${fmtAxisDate(addDays(today, end))}`;
+
+/** Açık işin yönü ancak ortadaki %50 aralık bugünkü sayıyı dışarıda bırakıyorsa söylenir. */
+export function outlookAnswer({ forecast, open, readiness }) {
+  if (!forecast) return reasonText(readiness.reasons[0]);
+  const { open: levels } = forecast.at(-1);
+  const now = open.length;
+  const tail = `${forecast.length} hafta sonra ${range(levels)} arası`;
+  if (levels[3] < now) return `Açık iş azalabilir: bugün ${now}, ${tail}`;
+  if (levels[1] > now) return `Açık iş artabilir: bugün ${now}, ${tail}`;
+  return `Belirgin bir yön yok: bugün ${now}, ${tail}`;
+}
+
+export function flowAnswer({ recent, readiness }) {
+  const weeks = recent.slice(-12);
+  if (weeks.length < 4) return reasonText(readiness.reasons[0]);
+  const average = (pick) => weeks.reduce((sum, week) => sum + pick(week), 0) / weeks.length;
+  return `Haftada ${decimal(average((week) => week.incoming + week.planned))} iş geliyor, ${decimal(average((week) => week.done))} iş bitiyor`;
+}
+
+/** Açık iş var ama hiçbirinin termini yazılmamış: "teslim yok" demek yanıltır. */
+export const lacksDueDates = ({ open }) => open.length > 0 && open.every((item) => item.due == null);
+
+export function riskAnswer(outlook) {
+  const { soon, late } = outlook;
+  const passed = late.length ? `; ${late.length} iş şimdiden gecikti` : '';
+  if (!soon.total && lacksDueDates(outlook)) return 'Açık işlerin hiçbirinde termin yok; gecikme riski hesaplanamaz';
+  if (!soon.total) return `${RISK_DAYS} gün içinde teslim yok${passed}`;
+  if (soon.unknown === soon.total) return `${soon.total} teslim için karşılaştırılacak geçmiş yok${passed}`;
+  const count = soon.low === soon.high ? soon.low : `${soon.low}–${soon.high}`;
+  return `${RISK_DAYS} günde ${soon.total} teslimin ${count} tanesi gecikebilir${passed}`;
+}
+
+export function agingAnswer({ aging, open }) {
+  if (!open.length) return 'Açık iş yok';
+  if (!aging.rows.length) return 'Açık işlerin geldiği gün yazılı değil';
+  const unusual = aging.rows.filter((row) => row.unusual).length;
+  if (unusual) return `${unusual} iş, benzerlerinin %90’ından uzun süredir açık`;
+  return aging.rows.some((row) => row.share != null) ? 'Olağandan uzun süren iş yok' : 'Süreleri karşılaştıracak kadar biten iş yok';
+}
+
+export function pressureAnswer(groups, noun) {
+  const growing = groups.filter((group) => group.state === 'growing');
+  if (!groups.some((group) => group.state !== 'unknown')) return 'Karşılaştırma için yeterli geçmiş yok';
+  if (!growing.length) return `Belirgin biçimde iş biriken ${noun} yok`;
+  const first = growing.reduce((fastest, group) => (group.net > fastest.net ? group : fastest));
+  return growing.length === 1
+    ? `${first.name}: iş birikiyor, haftada ${signed(first.net)}`
+    : `${growing.length} ${noun} birikiyor; en hızlısı ${first.name}, haftada ${signed(first.net)}`;
+}
+
+/** Son sekiz haftanın sınır dışı haftaları; eski sinyal "yeni" diye okunmaz. */
+export function changeSignals({ control, recent }) {
+  if (!control) return [];
+  const names = { incoming: 'gelen iş', done: 'biten iş' };
+  return Object.entries(names).flatMap(([key, label]) => (control[key]?.signals ?? []).map((signal) => ({
+    ...signal, key, label, end: recent[signal.index].end, value: recent[signal.index][key], low: control[key].low, high: control[key].high
+  }))).filter((signal) => signal.index >= recent.length - 8).sort((left, right) => right.end - left.end);
+}
+
+export function changeAnswer(outlook, today) {
+  if (!outlook.control) return 'Haftalık sayılar olağan aralık kurmaya yetmiyor';
+  const [signal] = changeSignals(outlook);
+  if (!signal) return 'Son sekiz haftada olağandışı bir hafta yok';
+  const week = fmtAxisDate(addDays(today, signal.end));
+  return signal.kind === 'spike'
+    ? `${week} haftasında ${signal.label} ${signal.value}; olağan aralık ${whole(signal.low)}–${whole(signal.high)}`
+    : `${signal.label[0].toLocaleUpperCase('tr')}${signal.label.slice(1)} sekiz haftadır ortanın ${signal.side > 0 ? 'üstünde' : 'altında'}`;
+}
+
+/** Hedefe %80 olasılıkla inmek için ne gerekir? */
+export function goalAnswer({ forecast, readiness }, { target, chance, tempo }) {
+  if (!forecast) return reasonText(readiness.reasons[0]);
+  if (chance.probability >= 0.8) return `Bugünkü gidişle ${forecast.length} haftada ${target} açık işe inilebilir`;
+  return tempo ? `${forecast.length} haftada ${target} açık işe inmek için tempo %${tempo.percent} artmalı` : `${forecast.length} haftada ${target} açık işe inmek için tempoyu iki katına çıkarmak da yetmiyor`;
+}
+
+const OWNERS = Object.freeze({ mine: 'Üzerimdeki', team: 'Ekibimdeki', all: 'Görebildiğim' });
+
+/** Yalnızca Bilgin'in yetkili kayıtlardan okuyabildiği sorular; senaryo, iş yaşı, olağandışı hafta ve taşıma önerisi için kanıtı yoktur. */
+const ASSISTANT_QUESTIONS = Object.freeze({
+  outlook: (owner, horizon) => `${owner} açık iş önümüzdeki ${horizon} haftada nasıl değişir? Öngörünün güvenini de değerlendir.`,
+  rates: (owner) => `${owner} işlerde gelen ve biten iş dengede mi?`,
+  risk: (owner) => `${owner} hangi teslimlerin gecikme olasılığı yüksek ve önce hangisine bakmalıyım?`,
+  pressure: (owner) => `${owner} işler nerede birikiyor?`,
+  balance: () => 'Ekibimde iş yükü dengeli mi, kimde gecikecek iş birikiyor?'
+});
+
+/**
+ * Bilgin'e açılacak hazır soru; Bilgin'in kanıt okuyamadığı soruda `null`. Ekrandaki
+ * sayılar gönderilmez: Bilgin aynı hesabı yetkili kayıtlardan kendi okur.
+ */
+export const questionForAssistant = (question, { focus, horizon }) => ASSISTANT_QUESTIONS[question]?.(OWNERS[focus], horizon) ?? null;

@@ -1,0 +1,531 @@
+// MERGEN Rota · Karar Destek sayfası: düzeyler, üç düzen, geçişler, senaryo ve dengeleme davranışı, Bilgin'in isteğe bağlılığı.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { act, createElement } from 'react';
+import test from 'node:test';
+
+import { TODAY, gorev } from './helpers/akisFixtures.mjs';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { MANAGEMENT_LEVELS } from '../src/domain/organization/managementLevel.js';
+import { decisionCatalog } from '../src/features/decision/decisionCatalog.js';
+import { LANES, resolveDecisionLayout, resolveLanes } from '../src/features/decision/decisionLayouts.js';
+import { decisionLink } from '../src/features/decision/decisionLink.js';
+import { breakdownsOf, focusOfLevel, resolveBreakdown } from '../src/features/decision/decisionScope.js';
+import { agingAnswer, chanceOf, questionForAssistant, signed, signedPercent } from '../src/features/decision/decisionText.js';
+import { sharedOutlook } from '../src/features/decision/sharedOutlook.js';
+import { createRandom } from '../src/scheduling/flow/random.js';
+
+const { DecisionView } = await import('../src/features/decision/DecisionView.jsx');
+const { DECISION_VIEWS, applicableQuestions } = await import('../src/features/decision/decisionViews.jsx');
+const { OUTLOOK_WIDGETS } = await import('../src/features/decision/outlookWidgets.jsx');
+const { HOME_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
+const { REPORT_VIEWS } = await import('../src/features/reports/reportViews.jsx');
+const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
+const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
+
+globalThis.window.HTMLElement.prototype.scrollIntoView = () => {};
+const LAYOUTS = ['ufuk', 'defter', 'pano'];
+const unitOf = (unit, department = 'Uçuş') => ({ directorate: 'Yazılım', department, unit });
+const PEOPLE = [
+  { id: '1', name: 'Ayşe Işık', organization: unitOf('Aviyonik') }, { id: '2', name: 'Bora Demir', organization: unitOf('Aviyonik') },
+  { id: '3', name: 'Can Kaya', organization: unitOf('Aviyonik') }, { id: '4', name: 'Derya Şen', organization: unitOf('Sınama') },
+  { id: '5', name: 'Ece Tan', organization: unitOf('Benzetim') }
+].map((person) => ({ ...person, employeeNo: person.id }));
+const PROJECTS = [
+  { id: 'p1', code: 'P-1', name: 'Kuzey', accessLevel: 'FULL', leadUserIds: ['1'], projectLeaderId: '1' },
+  { id: 'p2', code: 'P-2', name: 'Güney', accessLevel: 'FULL', leadUserIds: ['1'], projectLeaderId: '1' }
+];
+
+/** Altı aylık akış; ikinci kişinin önünde herkesinkinden çok iş vardır. */
+function gorevler() {
+  const random = createRandom(17);
+  const tasks = Array.from({ length: 260 }, (_, index) => {
+    const created = -Math.floor(random() * 190);
+    const finish = created + 1 + Math.floor(random() * 25);
+    const owner = PEOPLE[index % 5];
+    return gorev(`g${index}`, { created, finish: finish <= 0 ? finish : null, due: created + 6 + Math.floor(random() * 24), projectId: index % 3 ? 'p1' : 'p2', assigneeIds: [owner.id], sorumlu: [owner.name] });
+  });
+  tasks.push(...Array.from({ length: 14 }, (_, index) => gorev(`yuk${index}`, { created: -4, due: 1 + (index % 6), assigneeIds: ['2'], sorumlu: ['Bora Demir'] })));
+  return tasks.map((item) => ({ version: `v-${item.id}`, task: `Görev ${item.id}`, proje: item.projectId === 'p1' ? 'Kuzey' : 'Güney', priority: 'medium', progress: 0, deps: [], ...item }));
+}
+const TASKS = gorevler();
+const MANAGED = { member: [], lead: ['unit'], manager: ['department'], director: ['directorate'], sector: ['directorate'] };
+
+class Observer {
+  constructor(callback) { this.callback = callback; }
+
+  observe(element) { this.callback([{ target: element }]); }
+
+  disconnect() {}
+}
+
+function mountPage(t, { level = 'lead', tasks = TASKS, width = 1100, scope = ['1', '2', '3', '4', '5'], saveTaskEdits, state: extra = {}, Component = DecisionView, ...props } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 29, 10) });
+  const before = [globalThis.ResizeObserver, Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'clientWidth'), Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'clientHeight')];
+  globalThis.ResizeObserver = Observer;
+  Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
+  Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 420 });
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const calls = { saved: [], opened: [], layouts: [], lanes: [], asked: [] };
+  const state = {
+    workspace: { tasks, people: PEOPLE, projects: PROJECTS, wbs: [] }, tasks, people: PEOPLE, projects: PROJECTS, calendars: [], baselines: [], taskBaselineSnapshots: [],
+    assignableProjects: [], currentUser: { ...PEOPLE[0], role: level === 'sector' ? 'Genel Müdür Yardımcısı ve Sektör Başkanı' : 'Mühendis' },
+    managementLevels: MANAGED[level], assignmentScopeSicils: level === 'member' ? [] : scope, isExecutive: level !== 'member', isSystemAdmin: false,
+    actions: {
+      openTask: (item) => { calls.opened.push(item.id); return { ok: true }; },
+      saveTaskEdits: async (edits, options) => { calls.saved.push([edits, options]); return saveTaskEdits ? saveTaskEdits() : { ok: true }; }
+    },
+    ...extra
+  };
+  let current = { view: 'ufuk', layout: '', lanes: '', widgetStyle: 'levha', onLayoutChange: (value) => calls.layouts.push(value), onLanesChange: (value) => calls.lanes.push(value), onWidgetStyleChange() {}, ...props };
+  const Page = (pageProps) => createElement(TaskOrganizationFilterProvider, null, createElement(Component, pageProps));
+  const view = mountDom(Page, current, state);
+  t.after(() => {
+    view.unmount();
+    globalThis.ResizeObserver = before[0];
+    ['clientWidth', 'clientHeight'].forEach((name, index) => { if (before[index + 1]) Object.defineProperty(window.HTMLElement.prototype, name, before[index + 1]); else delete window.HTMLElement.prototype[name]; });
+    delete window.matchMedia;
+  });
+  return { ...view, calls, update: (next) => { current = { ...current, ...next }; view.render(current); } };
+}
+
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+const textOf = (node) => node.textContent.replace(/\s+/g, ' ');
+const pressed = (host, label) => [...host.querySelectorAll(`[aria-label="${label}"] [aria-pressed="true"], [aria-label="${label}"] [aria-checked="true"]`)].map((node) => node.textContent.trim());
+const outlook = (tasks = TASKS) => sharedOutlook({ tasks, projects: PROJECTS, today: TODAY, horizon: 8 });
+
+/* ── Düzey, düzen ve katalog ─────────────────────────────────── */
+
+test('düzey yalnız açılış kapsamını seçer; üç düzen de aynı yanıtı ve dört-altı bileşeni gösterir', async (t) => {
+  for (const level of MANAGEMENT_LEVELS) {
+    const answers = new Set();
+    for (const view of LAYOUTS) {
+      await t.test(`${level} · ${view}`, (inner) => {
+        const { host } = mountPage(inner, { level, view });
+        assert.deepEqual(pressed(host, 'Kapsam'), [{ mine: 'İşlerim', team: 'Ekibim', all: 'Tümü' }[focusOfLevel(level)]]);
+        assert.doesNotMatch(textOf(host), /NaN|undefined|Infinity|\bnull\b|\[object/);
+        const answer = textOf(host).match(/bugün \d+, 8 hafta sonra \d+–\d+ arası/)?.[0];
+        assert.ok(answer, textOf(host).slice(0, 300));
+        answers.add(answer);
+      });
+    }
+    assert.equal(answers.size, 1, `${level}: düzenler farklı sayı söylemez`);
+    const catalog = decisionCatalog(level);
+    const main = { ufuk: 1, defter: 0, pano: 0 };
+    for (const page of LAYOUTS) {
+      const count = catalog.readyLayout(page).length + main[page];
+      assert.ok(count >= 3 && count <= 6, `${level} ${page}: ${count}`);
+    }
+  }
+});
+
+test('kullanıcının kendi düzeni, görevi değişince de geçerli kalır', () => {
+  const lead = decisionCatalog('lead');
+  const stored = lead.storeLayout('', 'ufuk', [{ id: 'drivers', size: '6x4' }, { id: 'risk', size: '12x5' }]);
+  for (const level of MANAGEMENT_LEVELS) {
+    assert.deepEqual(decisionCatalog(level).layoutFor(stored, 'ufuk'), [{ id: 'drivers', size: '6x4' }, { id: 'risk', size: '12x5' }], level);
+    assert.deepEqual(decisionCatalog(level).layoutFor(stored, 'pano'), decisionCatalog(level).readyLayout('pano'), 'düzenlenmeyen sayfa düzeyin önerisidir');
+  }
+});
+
+test('her sorunun görünümü, sorusu ve simgesi vardır; gösterim anahtarları boyanmıştır', () => {
+  const css = readdirSync(new URL('../src/app/styles/', import.meta.url)).map((file) => readFileSync(new URL(`../src/app/styles/${file}`, import.meta.url), 'utf8')).join('\n');
+  const { widgets } = decisionCatalog('lead');
+  assert.deepEqual(widgets.map((item) => item.id).sort(), Object.keys(DECISION_VIEWS).sort());
+  // Renksiz tanımlanan anahtar, biten işin rengini taşır.
+  assert.match(css, /\.viz-key \{[^}]*background: var\(--status-done\)/);
+  for (const { id, name } of widgets) {
+    const view = DECISION_VIEWS[id];
+    assert.equal(view.question, name, 'katalogdaki ad, yönetim sorusunun kendisidir');
+    assert.match(name, /\?$/);
+    for (const [legend] of view.legend ?? []) if (legend !== 'is-done') assert.ok(new RegExp(`^\\.viz-key.*\\.${legend}\\b`, 'm').test(css), `${id}: ${legend}`);
+  }
+});
+
+test('tanınmayan düzen Ufuk’a, tanınmayan katman seçimi açık işe döner', () => {
+  assert.deepEqual([undefined, 'eski', 'pano'].map(resolveDecisionLayout), ['ufuk', 'ufuk', 'pano']);
+  assert.deepEqual(resolveLanes('yok', 'lead'), ['open']);
+  assert.deepEqual(resolveLanes('groups,flow', 'member'), ['open', 'flow', 'groups']);
+  assert.deepEqual(resolveLanes('', 'bilinmeyen'), resolveLanes('', 'member'));
+  for (const level of MANAGEMENT_LEVELS) assert.ok(resolveLanes('', level).every((id) => LANES.some(([lane]) => lane === id)));
+});
+
+test('kırılım en az üç kolla açılır; kullanıcının seçimi her zaman geçerlidir', () => {
+  const groups = (count) => Array.from({ length: count }, (_, id) => ({ id }));
+  const available = { directorate: groups(2), department: groups(4), project: groups(9) };
+  assert.equal(resolveBreakdown(null, available, 'sector'), 'department', 'iki direktörlük yerine dört müdürlük');
+  assert.equal(resolveBreakdown('directorate', available, 'sector'), 'directorate');
+  assert.equal(resolveBreakdown(null, { directorate: groups(2), project: groups(5) }, 'sector'), 'directorate', 'daha iç örgüt düzeyi yoksa ilki kalır');
+  assert.equal(resolveBreakdown(null, available, 'lead'), 'project');
+  assert.equal(resolveBreakdown('unit', {}, 'lead'), null);
+  const kollar = breakdownsOf([{ task: { projectId: 'p1', assigneeIds: ['1', '4'] } }, { task: { projectId: 'p2', assigneeIds: ['1', '2'] } }], PEOPLE, PROJECTS);
+  assert.deepEqual(Object.keys(kollar), ['unit', 'project'], 'tek kollu kırılım sunulmaz');
+  assert.deepEqual(kollar.unit.map((group) => group.items.length), [2, 1], 'ortak iş her kolda bir kez sayılır');
+});
+
+/* ── Geçişler ────────────────────────────────────────────────── */
+
+test('öteki sayfaların bağlantıları var olan bir soruya, kendi kapsamıyla gider', () => {
+  const links = [...Object.values(HOME_VIEWS), ...Object.values(REPORT_VIEWS), ...Object.values(OUTLOOK_WIDGETS)].map((view) => view.link).filter(Boolean);
+  assert.ok(links.length >= 5);
+  for (const link of links) {
+    assert.equal(link.view, 'karar');
+    for (const [focus, expected] of [['mine', 'mine'], ['team', 'team'], ['projects', 'all'], [undefined, 'all']]) {
+      const intent = link.intent({ focus });
+      assert.ok(DECISION_VIEWS[intent.question], intent.question);
+      assert.equal(intent.focus, expected);
+    }
+  }
+  assert.equal(decisionLink('risk').label, 'Karar Destek');
+});
+
+test('gelen soru kendi kapsamı ve süresiyle, doğru yerde açılır; tanınmayan soru sayfayı bozmaz', (t) => {
+  const page = mountPage(t, { intent: { question: 'aging', focus: 'all', horizon: 12 } });
+  assert.deepEqual(pressed(page.host, 'Kapsam'), ['Tümü']);
+  assert.deepEqual(pressed(page.host, 'Öngörü süresi'), ['12 hafta']);
+  const dialog = document.querySelector('[role="dialog"]');
+  assert.match(textOf(dialog), /Hangi iş olağandan uzun sürüyor\?/);
+  click(button('Kapat', dialog));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  page.update({ intent: { question: 'balance', focus: 'team' } });
+  assert.deepEqual(pressed(page.host, 'Kapsam'), ['Ekibim']);
+  assert.deepEqual(pressed(page.host, 'Görünüm'), ['Dengeleme']);
+  assert.equal(document.querySelector('[role="dialog"]'), null, 'ana soru büyük çizimdedir; pencere açılmaz');
+  page.update({ intent: { question: 'constructor', focus: 'herkes', horizon: 99 } });
+  assert.deepEqual(pressed(page.host, 'Kapsam'), ['Ekibim']);
+  assert.deepEqual(pressed(page.host, 'Öngörü süresi'), ['12 hafta']);
+});
+
+test('Ana sayfadaki öngörü, aynı kapsamda Karar Destek ile aynı cümleyi kurar', async (t) => {
+  let sentence;
+  await t.test('Karar Destek', (inner) => { sentence = textOf(mountPage(inner).host.querySelector('.course-answers h2')); });
+  await t.test('Ana sayfa', (inner) => {
+    const home = mountPage(inner, { Component: DashboardView, focusPreference: 'team', layout: 'team:outlook', onFocusChange() {}, onNavigate: (...args) => { home.gone = args; } });
+    assert.ok(textOf(home.host.querySelector('[data-widget="outlook"]')).includes(sentence), sentence);
+    click(button('Karar Destek', home.host.querySelector('[data-widget="outlook"]')));
+    assert.deepEqual(home.gone, ['karar', { question: 'outlook', focus: 'team' }]);
+  });
+});
+
+/* ── Öngörü ──────────────────────────────────────────────────── */
+
+test('sayfa değişince aynı görevlerin öngörüsü yeniden hesaplanmaz; tek görev, gün ya da süre değişince hesaplanır', () => {
+  const ask = (change) => sharedOutlook({ tasks: TASKS, projects: PROJECTS, today: TODAY, horizon: 8, ...change });
+  const first = ask();
+  assert.equal(ask({ tasks: [...TASKS] }), first, 'her sayfa kendi dizisini kurar');
+  const edited = [...TASKS.slice(0, -1), { ...TASKS.at(-1), targetFinish: null }];
+  for (const change of [{ tasks: edited }, { tasks: TASKS.slice(0, -1) }, { horizon: 12 }, { projects: [...PROJECTS] }, { today: new Date(TODAY.getTime() + 864e5) }]) {
+    assert.notEqual(ask(change), first, Object.keys(change)[0]);
+  }
+});
+
+test('çizim klavyeyle gezilir, haftayı sesli okur ve Enter arkasındaki işleri açar', (t) => {
+  const { host } = mountPage(t);
+  const plot = host.querySelector('.flow-plot');
+  act(() => plot.focus());
+  key('ArrowRight', plot);
+  const live = () => textOf(host.querySelector('.flow-chart [aria-live]'));
+  assert.match(live(), /Orta değer \d+, %80 aralık \d+–\d+/);
+  key('ArrowLeft', plot);
+  key('ArrowLeft', plot);
+  const count = Number(live().match(/Enter: Biten (\d+) işi aç/)[1]);
+  key('Enter', plot);
+  assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, count);
+});
+
+test('geçmişi yetmeyen kullanıcıya sayı uydurulmaz; senaryo bölümü de sunulmaz', async (t) => {
+  for (const view of LAYOUTS) {
+    await t.test(view, (inner) => {
+      const { host } = mountPage(inner, { level: 'member', tasks: TASKS.slice(0, 6), view });
+      assert.match(textOf(host), /öngörü için en az/);
+      assert.doesNotMatch(textOf(host), /hafta sonra|Senaryolar|Dengeleme/);
+    });
+  }
+  await t.test('hiç görev yok', (inner) => assert.match(textOf(mountPage(inner, { tasks: [] }).host), /Yetersiz veri/));
+});
+
+test('yalnız verisi ve yetkisi bulunan soru sunulur', () => {
+  const ready = outlook();
+  const none = { problem: null };
+  assert.equal(applicableQuestions({ outlook: ready, groups: [1, 2], balance: { problem: {} } }).size, 13);
+  const member = applicableQuestions({ outlook: ready, groups: [1], balance: none });
+  for (const id of ['balance', 'frontier', 'moves', 'pressure']) assert.equal(member.has(id), false, id);
+  const empty = sharedOutlook({ tasks: [], today: TODAY });
+  assert.deepEqual([...applicableQuestions({ outlook: empty, groups: [], balance: none })], ['outlook', 'risk', 'aging']);
+});
+
+/** Her veri kümesi, düzenlerin ve alanların tamamında gezilir; hiçbir yazı ya da çizim tanımsız değer taşımaz. */
+const uzunAd = 'Entegre Lojistik Destek Şartnamesi Hazırlığı, Gözden Geçirmesi ve Müşteri Görüşlerinin İşlenmesi ';
+const VERILER = {
+  'tek görev': () => TASKS.slice(0, 1),
+  'seyrek geçmiş': () => TASKS.filter((_, index) => index % 9 === 0),
+  'yalnız biten iş': () => TASKS.filter((item) => item.actualFinish),
+  'yalnız açık iş': () => TASKS.filter((item) => !item.actualFinish),
+  'terminsiz işler': () => TASKS.map((item) => ({ ...item, targetFinish: null })),
+  'oluşturma tarihi eksik': () => TASKS.map((item, index) => (index % 3 ? item : { ...item, createdAt: null })),
+  'bitiş tarihi eksik biten iş': () => TASKS.map((item, index) => (item.actualFinish && index % 4 === 0 ? { ...item, actualFinish: null } : item)),
+  'yeniden açılan iş': () => TASKS.map((item, index) => (item.actualFinish && index % 5 === 0 ? { ...item, status: 'in_progress' } : item)),
+  'geçersiz ilişki': () => TASKS.map((item, index) => (index % 6 ? item : { ...item, deps: [{ id: 'yok', type: 'FS', lag: 0 }] })),
+  'tekrarlayan işler': () => TASKS.map((item, index) => (index % 2 ? item : { ...item, recurrence: { frequency: 'weekly', interval: 1 } })),
+  'sorumlusuz işler': () => TASKS.map((item) => ({ ...item, assigneeIds: [], sorumlu: [] })),
+  'tek kişinin üstünde': () => TASKS.map((item) => ({ ...item, assigneeIds: ['2'], sorumlu: ['Bora Demir'] })),
+  'ani iş artışı': () => [...TASKS, ...Array.from({ length: 90 }, (_, index) => ({ ...TASKS.at(-1), id: `ani${index}`, task: `Ani ${index}`, createdAt: TODAY }))],
+  'duran akış': () => TASKS.filter((item) => item.createdAt < new Date(2026, 9, 1)),
+  'uzun Türkçe adlar': () => TASKS.map((item) => ({ ...item, task: `${uzunAd}${item.id}` })),
+  'çok eski ve çok uzak tarihler': () => TASKS.map((item, index) => (index % 7 ? item : { ...item, createdAt: new Date(2001, 0, 5), targetFinish: new Date(2060, 5, 1) })),
+  'kısmi görünen proje': () => TASKS
+};
+
+test('veri değişkelerinin tamamında üç düzen de doğru ve boşluksuz okunur', async (t) => {
+  for (const [name, build] of Object.entries(VERILER)) {
+    const tasks = build();
+    const state = name === 'kısmi görünen proje' ? { projects: PROJECTS.map((project) => ({ ...project, accessLevel: 'PARTIAL' })) } : {};
+    for (const view of LAYOUTS) {
+      await t.test(`${name} · ${view}`, async (inner) => {
+        const { host } = mountPage(inner, { tasks, view, state });
+        const steps = view === 'defter' ? [...host.querySelectorAll('.ledger-row > button:first-child')].map((_, index) => () => host.querySelectorAll('.ledger-row > button:first-child')[index])
+          : [...host.querySelectorAll('.course-head .seg > *, .decision-tabs > button')].map((_, index) => () => host.querySelectorAll('.course-head .seg > *, .decision-tabs > button')[index]);
+        if (name === 'uzun Türkçe adlar') assert.ok(steps.length >= 3, 'bütün alanlar gezilir');
+        for (const step of [null, ...steps]) {
+          if (step) { click(step()); await settle(); }
+          const drawn = `${textOf(host)} ${[...host.querySelectorAll('svg *, [style]')].map((node) => ['d', 'x', 'y', 'width', 'height', 'cx', 'cy', 'transform', 'style'].map((key) => node.getAttribute(key) ?? '').join(' ')).join(' ')}`;
+          assert.doesNotMatch(drawn, /NaN|undefined|Infinity|\[object/);
+          assert.ok(textOf(host).length > 60);
+        }
+      });
+    }
+  }
+});
+
+/* ── Senaryo ─────────────────────────────────────────────────── */
+
+const slide = (label, value, scope) => {
+  const input = [...scope.querySelectorAll('input[type="range"]')].find((node) => node.getAttribute('aria-label') === label || node.labels[0]?.textContent.trim() === label);
+  assert.ok(input, `${label} sürgüsü bulunmalıdır`);
+  enter(input, String(value));
+};
+
+test('birden çok kişinin yokluğu birlikte denenir, tek tek çıkarılır; hiçbir kayıt değişmez', async (t) => {
+  for (const view of LAYOUTS) {
+    await t.test(view, (inner) => {
+      const { host, calls } = mountPage(inner, { view, intent: { question: 'scenario' } });
+      const group = () => host.querySelector('[aria-label="Yokluğu denenen kişiler"]');
+      const add = (name) => {
+        click(group().querySelector('[aria-label="Yokluğu denenecek kişi ekle"]'));
+        const option = [...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes(name));
+        assert.ok(option, `${name} seçenekte olmalıdır`);
+        click(option);
+      };
+      const lost = () => Number(textOf(group()).match(/tempo %(\d+) azalır/)[1]);
+      add('Bora Demir');
+      const one = lost();
+      add('Can Kaya');
+      add('Derya Şen');
+      assert.deepEqual([...group().querySelectorAll('.away-people span:not([class])')].map((node) => node.textContent), ['Bora Demir', 'Can Kaya', 'Derya Şen']);
+      const three = lost();
+      const parts = [...group().querySelectorAll('.away-people small')].map((node) => Number(node.textContent.slice(1)));
+      assert.ok(Math.abs(three - parts.reduce((sum, value) => sum + value, 0)) <= 2, `${three} ≈ ${parts}`);
+      assert.match(textOf(group().querySelector('output')), /4 hafta/, 'süre hepsi için ortaktır');
+      slide('Yokluk süresi', 6, group());
+      assert.match(textOf(group().querySelector('output')), /6 hafta/);
+      assert.match(textOf(host), /Senaryo A: 8 hafta sonra \d+ iş daha fazla/);
+      click(button('Can Kaya: çıkar', group()));
+      assert.ok(lost() < three && lost() > one);
+      click(button('Bora Demir: çıkar', group()));
+      click(button('Derya Şen: çıkar', group()));
+      assert.equal(group().querySelector('.away-people'), null);
+      assert.match(textOf(group().querySelector('output')), /Yok/);
+      assert.doesNotMatch(textOf(host), /iş daha fazla/);
+      assert.deepEqual(calls.saved, []);
+    });
+  }
+});
+
+test('en çok üç senaryo kurulur; her biri kendi varsayımını taşır, kaldırılan gider', (t) => {
+  const { host } = mountPage(t, { intent: { question: 'scenario' } });
+  const tabs = () => [...host.querySelectorAll('.levers-tabs button')].map((node) => node.textContent.trim() || node.getAttribute('aria-label'));
+  slide('Gelen iş', 40, host);
+  click(button('Senaryo ekle', host));
+  slide('Gelen iş', -30, host);
+  slide('Tempo', 20, host);
+  click(button('Senaryo ekle', host));
+  assert.deepEqual(tabs(), ['Senaryo A', 'Senaryo B', 'Senaryo C']);
+  const table = host.querySelector('.scenario-table');
+  assert.deepEqual([...table.querySelectorAll('thead th')].slice(1).map((node) => node.textContent), ['Bugünkü gidiş', 'Senaryo A', 'Senaryo B', 'Senaryo C']);
+  const deltas = [...table.querySelectorAll('tbody tr')][0].querySelectorAll('small');
+  assert.match(deltas[0].textContent, /^\+/);
+  assert.match(deltas[1].textContent, /^−/);
+  click(button('Senaryo A', host));
+  click(button('Kaldır', host));
+  assert.deepEqual(tabs(), ['Senaryo A', 'Senaryo B', 'Senaryo ekle']);
+  click(button('Sıfırla', host));
+  assert.match(textOf(host.querySelector('.course-answers')), /Bir varsayımı değiştirin/);
+});
+
+/* ── Dengeleme ───────────────────────────────────────────────── */
+
+test('öneri kendiliğinden kayıt değiştirmez; Devret yalnız o işi, bilinen kayıt yoluyla aktarır', async (t) => {
+  for (const view of LAYOUTS) {
+    await t.test(view, async (inner) => {
+      const { host, calls } = mountPage(inner, { view, intent: { question: 'balance' } });
+      await settle();
+      const moves = [...host.querySelectorAll('.move-list li')];
+      assert.ok(moves.length > 1, textOf(host).slice(0, 400));
+      assert.deepEqual(calls.saved, []);
+      const [first] = moves;
+      const name = first.querySelector('.move-task b').textContent;
+      const task = TASKS.find((item) => item.task === name);
+      click([...first.querySelectorAll('button')].find((node) => node.textContent === 'Devret'));
+      await settle();
+      assert.equal(calls.saved.length, 1, 'tek düğme tek işi aktarır');
+      const [[edit, ...more], options] = calls.saved[0];
+      assert.deepEqual([more.length, edit.id, edit.version, options], [0, task.id, task.version, { taskId: task.id, external: true }]);
+      assert.deepEqual(Object.keys(edit.patch).filter((field) => !/assignee|sorumlu/i.test(field)), [], 'termin, durum ya da plan değişmez');
+      assert.equal(edit.patch.assigneeIds.length, 1);
+      assert.notDeepEqual(edit.patch.assigneeIds, task.assigneeIds);
+      assert.match(textOf(host), new RegExp(`“${name}” .* üzerine devredildi`));
+    });
+  }
+});
+
+test('kaydedilemeyen devir başarı gibi gösterilmez', async (t) => {
+  const { host } = mountPage(t, { intent: { question: 'balance' }, saveTaskEdits: () => ({ ok: false, error: { message: 'Görev başka biri tarafından değiştirildi.' } }) });
+  await settle();
+  click(button('Devret', host));
+  await settle();
+  assert.match(textOf(host), /Görev başka biri tarafından değiştirildi\./);
+  assert.doesNotMatch(textOf(host), /üzerine devredildi/);
+});
+
+test('sayılan haftalara sığmayan kuyruk kesin süreymiş gibi yazılmaz', async (t) => {
+  const pile = Array.from({ length: 260 }, (_, index) => ({ ...TASKS[0], ...gorev(`k${index}`, { created: -40, due: -1 - (index % 30) }), task: `Biriken iş ${index}`, status: 'todo', actualFinish: null, assigneeIds: ['1'] }));
+  for (const view of LAYOUTS) await t.test(view, async (inner) => {
+    const { host } = mountPage(inner, { view, tasks: [...TASKS, ...pile], intent: { question: 'balance' } });
+    await settle();
+    assert.match(textOf(host), /beklenen toplam gecikme \d+\+ haftadan \d+\+? haftaya iner/);
+    assert.match(textOf(host.querySelector('.move-list')), /işlerini 26 haftadan uzun sürede/);
+    assert.doesNotMatch(textOf(host.querySelector('.move-list')), /işlerini 26 haftada,/);
+    if (view === 'ufuk') assert.match(textOf(host), /1 kişinin işi 26 haftaya sığmıyor; \+ işaretli gecikme en az o kadardır\./);
+    else assert.ok([...host.querySelectorAll('.balance-rows li')].some((node) => /gecikme \d+\+/.test(node.textContent)), 'alt sınır olan gecikme + ile yazılır');
+  });
+});
+
+test('açıklama yalnız çizilen işaretleri yazar; öngörü, senaryo ya da karşılaştırma yoksa adları da yoktur', async (t) => {
+  const legendsOf = (host) => [...host.querySelectorAll('.widget-legend')].map((list) => [...list.children].map((node) => node.textContent));
+  const recent = Array.from({ length: 24 }, (_, index) => ({ ...TASKS[index], ...gorev(`y${index}`, { created: -20, finish: index % 2 ? -5 : null, due: 4 }), assigneeIds: ['1'] }));
+  for (const view of ['ufuk', 'pano']) await t.test(`kısa geçmiş, ${view}`, (inner) => {
+    const [first] = legendsOf(mountPage(inner, { view, tasks: recent }).host);
+    assert.ok(first.includes('Gözlenen') && !first.some((name) => /Öngörü|aralık|Beklenen/.test(name)), String(first));
+  });
+  await t.test('senaryo kurulmadan', (inner) => {
+    const [first] = legendsOf(mountPage(inner, { intent: { question: 'scenario' } }).host);
+    assert.ok(first.includes('Bugünkü gidiş') && first.includes('Hedef') && !first.includes('Senaryo'), String(first));
+  });
+  await t.test('karşılaştırılacak iş yok', (inner) => {
+    const names = legendsOf(mountPage(inner, { tasks: recent }).host).flat();
+    assert.ok(names.includes('İşin yaşı') && !names.includes('Olağandan uzun'), String(names));
+  });
+});
+
+test('hiç kayıt yoksa büyük çizim yerine nedeni, hiç termin yoksa teslim yokmuş gibi değil eksiği söylenir', async (t) => {
+  await t.test('kayıt yok', (inner) => {
+    const { host } = mountPage(inner, { tasks: [] });
+    assert.equal(host.querySelector('.course-main'), null);
+    assert.match(textOf(host), /Günü bilinen geçmiş iş kaydı yok; öngörü için en az 12 haftalık kayıt gerekir\./);
+  });
+  await t.test('geliş günü yazılı değil', (inner) => {
+    const { host } = mountPage(inner, { tasks: TASKS.map((task) => ({ ...task, createdAt: null, status: 'todo', actualFinish: null, assigneeIds: ['1'] })) });
+    assert.match(textOf(host), /Günü bilinen geçmiş iş kaydı yok/);
+    assert.match(textOf(host.querySelector('[data-widget="aging"]')), /Açık işlerin geldiği gün yazılı değil/);
+    assert.doesNotMatch(textOf(host), /Açık iş yok|kadar biten iş yok/, 'gelmiş gün bilinmiyor diye iş yok denmez');
+  });
+  await t.test('termin yok', (inner) => {
+    const { host } = mountPage(inner, { tasks: TASKS.map((task) => ({ ...task, targetFinish: null })) });
+    assert.match(textOf(host), /Açık işlerin hiçbirinde termin yok; gecikme riski hesaplanamaz/);
+    assert.match(textOf(host.querySelector('[data-widget="risk"] .widget-body')), /^Açık işlerin hiçbirinde termin yok\.$/);
+    assert.doesNotMatch(textOf(host), /gün içinde teslim yok/);
+    assert.doesNotMatch(textOf(host.querySelector('.course-surface')), /Teslimler|Termini gelen/, 'boş katman ne çizilir ne sunulur');
+  });
+});
+
+test('bütün işler bittiyse yaş sorusu eksik veri değil açık iş olmadığını söyler', () => {
+  assert.equal(agingAnswer({ open: [], aging: { rows: [] } }), 'Açık iş yok');
+});
+
+test('seyrek gelen iş için olağan aralık uydurulmaz; öteki sayı kendi aralığıyla çizilir', (t) => {
+  const steady = Array.from({ length: 26 }, (_, week) => Array.from({ length: 2 + (week % 3) }, (_, index) => ({ ...TASKS[0], ...gorev(`s${week}-${index}`, { created: -400, finish: -week * 7 - 1, due: -week * 7 }) }))).flat();
+  const rare = [30, 90].map((day) => ({ ...TASKS[0], ...gorev(`n${day}`, { created: -day }) }));
+  const { control } = outlook([...steady, ...rare]);
+  assert.equal(control.incoming, null);
+  assert.ok(control.done.high > control.done.low);
+  const { host } = mountPage(t, { view: 'defter', tasks: [...steady, ...rare].map((task) => ({ ...task, assigneeIds: ['1'] })), intent: { question: 'change' } });
+  assert.match(textOf(host.querySelector('.stage-body')), /Olağan aralık için çok seyrek/);
+  assert.equal(host.querySelectorAll('.stage-body .flow-usual').length, 1);
+  assert.equal(outlook(rare).control, null, 'iki sayı da seyrekse soru hiç sunulmaz');
+});
+
+test('atama yetkisi olmayan kullanıcı dengelemeyi görmez; bağlantıyla gelse de açılmaz', (t) => {
+  const { host } = mountPage(t, { level: 'member', intent: { question: 'balance', focus: 'all' } });
+  assert.deepEqual(pressed(host, 'Görünüm'), ['Öngörü']);
+  assert.doesNotMatch(textOf(host), /Dengeleme|Devret/);
+});
+
+test('dışarıda bırakılan kişi önerilerden çıkar', async (t) => {
+  const { host } = mountPage(t, { view: 'defter', intent: { question: 'balance' } });
+  await settle();
+  const takers = () => new Set([...host.querySelectorAll('.move-way')].map((node) => node.lastChild.lastChild.textContent));
+  const [name] = takers();
+  click(button(`${name}: yeni iş alabilir`, host));
+  await settle();
+  assert.equal(button(`${name}: yeni iş alabilir`, host).getAttribute('aria-pressed'), 'false');
+  assert.ok(takers().size && !takers().has(name));
+});
+
+/* ── Bilgin ve metin ─────────────────────────────────────────── */
+
+test('Bilgin kapalıyken sayfa eksiksizdir; açıkken yalnız düğmeyle, ekrandaki sayı gönderilmeden sorulur', async (t) => {
+  for (const view of LAYOUTS) {
+    await t.test(view, (inner) => {
+      const page = mountPage(inner, { view });
+      const plain = textOf(page.host);
+      assert.doesNotMatch(plain, /Bilgin/);
+      const asked = [];
+      page.update({ onAsk: (draft) => asked.push(draft) });
+      assert.deepEqual(asked, [], 'sayfa açılınca soru sorulmaz');
+      assert.equal(textOf(page.host).replaceAll('Bilgin ile değerlendir', ''), plain, 'sayılar ve cümleler aynıdır');
+      click(button('Bilgin ile değerlendir', page.host));
+      assert.equal(asked.length, 1);
+      assert.match(asked[0], /^Ekibimdeki/);
+      assert.deepEqual(asked[0].match(/\d+/g) ?? [], asked[0].includes('haftada') ? ['8'] : [], 'yalnız öngörü süresi yazılır');
+    });
+  }
+});
+
+test('Pano ana yanıtı iki kez yazmaz; bileşen çıkarılınca yanıt başlıkta kalır', (t) => {
+  const { host, update } = mountPage(t, { view: 'pano' });
+  assert.ok(host.querySelector('.board-head h2.sr-only'));
+  update({ layout: decisionCatalog('lead').storeLayout('', 'pano', [{ id: 'risk' }]) });
+  assert.equal(host.querySelector('.board-head h2').className, '');
+});
+
+test('benzetim olasılığı kesinlik gibi yazılmaz', () => {
+  assert.deepEqual([0, 0.004, 0.031, 0.8, 0.999, 1].map(chanceOf), ['<%1', '<%1', '%3', '%80', '>%99', '>%99']);
+});
+
+test('hazır Bilgin cümlesi kapsama uyar; Bilgin’in kanıtı olmayan soruda düğme yoktur', (t) => {
+  const asked = Object.keys(DECISION_VIEWS).filter((id) => questionForAssistant(id, { focus: 'team', horizon: 8 }));
+  assert.deepEqual(asked.sort(), ['balance', 'outlook', 'pressure', 'rates', 'risk']);
+  for (const id of asked) {
+    for (const [focus, owner] of [['mine', 'Üzerimdeki'], ['team', 'Ekibimdeki'], ['all', 'Görebildiğim']]) {
+      const text = questionForAssistant(id, { focus, horizon: 12 });
+      assert.match(text, /[?.]$/);
+      if (id !== 'balance') assert.ok(text.startsWith(owner), `${id}: ${text}`);
+    }
+  }
+  const page = mountPage(t, { onAsk() {} });
+  assert.ok(button('Bilgin ile değerlendir', page.host));
+  click(button('Senaryolar', page.host));
+  assert.deepEqual(pressed(page.host, 'Görünüm'), ['Senaryolar']);
+  assert.doesNotMatch(textOf(page.host), /Bilgin/);
+  assert.deepEqual([signed(2.84), signed(-3), signed(0), signedPercent(12.4), signedPercent(-7)], ['+2,8', '−3', '0', '+%12', '−%7']);
+});

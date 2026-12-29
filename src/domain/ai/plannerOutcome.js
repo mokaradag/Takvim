@@ -37,7 +37,8 @@ const TOPIC_LABELS = Object.freeze({
   recurrence: ['tekrarlayan görevler', 'recurring tasks'],
   calendar: ['çalışma takvimi', 'working calendar'],
   outlook: ['Outlook takvimi', 'Outlook calendar'],
-  quality: ['plan veri kalitesi', 'plan data quality']
+  quality: ['plan veri kalitesi', 'plan data quality'],
+  forecast: ['iş akışı öngörüsü', 'work forecast']
 });
 
 const ABSTAIN_TEXT = Object.freeze({

@@ -463,13 +463,16 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
 - Ürün sahibi, kurumsal nitelendirme tamamlanmadan bu modelin üretimde oluşturma ve düzeltme için
   kullanılmasını onayladı. Bu işletim kararı resmî 4I-B kabulünü tamamlamaz. İkinci modelle karşılaştırma
   gerekmez. Tek yazar mevcut güvenlik, olgu, editoryal kalite ve süre eşiklerine göre ölçülür.
-- Stüdyo oluşturma ve düzeltmede yalnız `report.writer` kullanır. Yazımın toplam süre sınırı 15 dakikadır;
+- Yönetici, Stüdyonun Rapor bölümünde **Yazım modeli** olarak Hızlı, Dengeli ya da Güçlü seçer; varsayılan Dengeli'dir
+  (29.12.2026). Hızlı `report.writer.fast` ile Bilgin'in standart modelini, Dengeli `report.writer.balanced` ile Derin
+  düşünme modelini, Güçlü `report.writer` ile yukarıdaki yazarı çağırır. Düzeltme, taslağı yazan profille yapılır; bir
+  seçenek kapalıysa başka modele sessizce geçilmez. İstem, kanıt, doğrulama ve onay üçünde de aynıdır. Yazımın toplam süre sınırı 15 dakikadır;
   ilk ve sonraki anlamlı ilerleme için ayrı ayrı 240 saniye tanınır. Yerel düzeltmede sağlayıcı bütçesi 10 dakikadır.
   Sıra, kimlik bilgisi ve yeniden doğrulama süreleri bu bütçeye eklenir.
-  Çıktı üst sınırı 65.536 belirteçtir. Yönetici model seçmez. Sunucu Stüdyo durumunu, profil eşlemesini,
+  Çıktı üst sınırı 65.536 belirteçtir; Hızlı ve Dengeli'de ayrıca modelin bağlam penceresinin üçte birini aşmaz. Arayüz model adını göstermez. Sunucu Stüdyo durumunu, profil eşlemesini,
   kapsamı ve yetkiyi denetler. Açık bir kurulumda yetkili kanıtlar kurum içi uca gönderilebilir.
-  Canlı bağlantı, p95 ve kurumsal nitelendirme henüz doğrulanmadı.
-- Kurum daha uygun bir model sunduğunda katalog kimliği ve yetenekleri doğrulanır, tek profilin
+  Canlı bağlantı, p95 ve kurumsal nitelendirme üç seçenek için de henüz doğrulanmadı.
+- Kurum daha uygun bir model sunduğunda katalog kimliği ve yetenekleri doğrulanır, `report.writer`
   eşlemesi ve stil belgesinin adayı güncellenir. Önceki nitelendirme aktarılmaz.
   Gönderimi durdurma adımları yol haritası 4I-B madde 14'te yer alır.
 - Dağıtımdan sonra kayıtlı grafikleri incelemeden önce Stüdyo sayfasını tamamen yenileyin.
@@ -1014,7 +1017,7 @@ belgeye gömülmez. Stüdyo taslağı sunucunun süreç belleğinde en çok 60 d
 | YAML'ın çalışma zamanında okunması | 4I-D | **Karar (01.12.2026):** `js-yaml@4.3.2` (yamalı v4 sürümü; `4.3.0`'ı etkileyen iki CPU tüketimi açığı kapalı) doğrudan çalışma zamanı bağımlılığı oldu; kanonik stil yalnızca `reportStudioAssets.js` içinde çekirdek şemayla, boyut sınırıyla okunur ve yazar doğrulayıcısından geçer |
 | Taslak durumunun tutulması | 4I-D | **Karar (01.12.2026):** süreç içi sınırlı geçici depo (§13.5); kalıcılık yok; çok örnekli dağıtım desteklenmez (§18.14 tek süreç kuralı) |
 | Logo PNG yedeği | 4I-C | **Karar:** aynı klasördeki aynı adlı onaylı PNG; sunucuda rasterleştirme yok |
-| Rapor yazarı | 4I-B (kısmen) | Tek profil DeepSeek’e bağlı. Kurum içi nitelendirme bekliyor. |
+| Rapor yazarı | 4I-B (kısmen) | `report.writer` DeepSeek’e bağlı; Hızlı ve Dengeli Bilgin’in modellerini izler (29.12.2026). Kurum içi nitelendirme bekliyor. |
 | Ek kaynak ayrıştırıcıları | 4I-E1 | **Karar (05.12.2026):** depoda, harici kitaplıksız sınırlı DOCX/PDF/XLSX çıkarıcıları; süreç içi, süre/iptal denetimli (§12.1); işçi iş parçacığı gerekirse gerçek donanım ölçümüyle sonraki artımda |
 | Ek kaynakların modele iletimi | 4I-E1 | **Karar (05.12.2026):** tek yazım çağrısında ayrı güvenilmez iletiler; belge başına çağrı, özetleyici ya da denetçi yok |
 | Bileşen sözleşmesinin sürümü | 4I-E3A | **Karar (10.12.2026):** saf `rapor-bileseni-1` ve `bolum-sunumu-1`; üretim sürümü açılmadı; `4i-kompozisyon-3` ve yapılandırma bağlantısı E3B'de (§12.3) |

@@ -16,17 +16,23 @@ import { HomeProvider } from './widgets/parts.jsx';
  * @param {object} props.data bileşenlerin ortak verisi; kararlı bir nesne olmalıdır
  * @param {object} props.catalog bkz. widgetCatalog.js
  * @param {string} props.page kataloğun sayfası; her sayfanın düzeni ayrı saklanır
+ * @param {{id: string}|null} [props.arrival] başka sayfadan gelen kişiye büyütülmüş açılacak bileşen; her yeni nesne bir geliştir
  * @param {React.ReactNode} props.head başlık ve sayfa seçimi; `useHome` ile aynı veriyi okuyabilir
  */
 export function WidgetPage(props) {
   return <WidgetScope key={useReportScopeKey()} {...props} />;
 }
 
-function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange }) {
+function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange, arrival = null }) {
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState(null);
   const revision = useReportDetailRevision(detail?.ids);
-  const [enlarged, setEnlarged] = useState(null);
+  const [enlarged, setEnlarged] = useState(arrival);
+  const [arrived, setArrived] = useState(arrival);
+  if (arrived !== arrival) {
+    setArrived(arrival);
+    if (arrival) setEnlarged(arrival);
+  }
   const widgetStyle = resolveWidgetStyle(stylePreference);
   const openDetail = useCallback((title, items, opener, pick = null) => {
     setDetail({ revision, title, opener, pick, ids: new Set(items.map((task) => task.id)) });

@@ -182,13 +182,13 @@ test('gömme yanıtının okuma sınırı girdi sayısıyla ölçeklenir: 4096 b
   t.after(() => server.close());
   const provider = createOpenAiCompatibleProvider();
   const { signal } = new AbortController();
-  const input = Array.from({ length: 19 }, (_, i) => `Araç ${i}`);
-  // Sabit 1 MiB sınırını aşan gerçekçi yanıt: 19 belge × 4096 boyut, uzun ondalıklar.
+  const input = Array.from({ length: 20 }, (_, i) => `Araç ${i}`);
+  // Sabit 1 MiB sınırını aşan gerçekçi yanıt: 20 belge × 4096 boyut, uzun ondalıklar.
   server.setScenario({ semanticPayload: (body) => ({ model: body.model, data: body.input.map((_, index) => ({
     index, embedding: Array.from({ length: 4096 }, (__, j) => Math.sin(index * 4096 + j + 0.123456789))
   })) }) });
   const large = await provider.embeddings({ baseUrl: server.baseUrl, apiKey: 'k', model: 'm', input, signal });
-  assert.equal(large.embeddings.length, 19);
+  assert.equal(large.embeddings.length, 20);
   assert.equal(large.embeddings[18].vector.length, 4096);
   // Tek girdinin bütçesi 1 MiB + 256 KiB'dir; fazlası okunmadan reddedilir.
   server.setScenario({ oversizedBytes: 1024 * 1024 + 8192 * 32 + 64 });
@@ -347,7 +347,7 @@ test('katalog belgesi sunucuya aittir: kurumsal anahtar ve sunucu kapasite anaht
   await embedQuery(gateway);
   provider.calls[0].resolve();
   await building;
-  assert.deepEqual(provider.calls.map((call) => [call.input.length, call.apiKey]), [[19, DEFAULT_KEY], [1, PERSONAL_KEY_A]]);
+  assert.deepEqual(provider.calls.map((call) => [call.input.length, call.apiKey]), [[20, DEFAULT_KEY], [1, PERSONAL_KEY_A]]);
   assert.equal(users[0], '\u0000server');
   assert.equal(String(users[1]), '900001');
   // Kurumsal anahtar yoksa sunucu işi kişisel anahtara geçmez: yapılandırma hatasıdır ve sağlayıcıya ulaşmaz.

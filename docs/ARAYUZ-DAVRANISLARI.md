@@ -87,7 +87,7 @@ bileşenleri ve raporlar ondan etkilenmez.
 Ana sayfa bir durum cümlesi ve bileşen panosudur. Varsayılan düzen durum sayıları, zaman şeridi ve yaklaşan
 teslimlerle başlar; sıradaki bileşenler odağa göre değişir.
 
-**Bileşen kataloğu** (`src/features/dashboard/homeLayout.js`) beş grupta 26 bileşen taşır. Her odağın üç hazır düzeni
+**Bileşen kataloğu** (`src/features/dashboard/homeLayout.js`) altı grupta 28 bileşen taşır. Her odağın üç hazır düzeni
 vardır: Sade, Varsayılan ve Ayrıntılı. **Düzenle** ile bileşen eklenir, kaldırılır, sürüklenir, boyu
 değiştirilir; tutamak ok tuşlarıyla da çalışır. Düzen odak başına, yalnızca bu tarayıcıdaki görünüm tercihlerinde
 saklanır ve okunurken katalogla doğrulanır. Bileşen eklemek yeni veri istemez.
@@ -255,7 +255,8 @@ kayıt davranışı değişmez.
 
 | Yüzey | Varsayılan | Öteki seçenekler |
 | --- | --- | --- |
-| Ana sayfa bileşenleri | Levha | Karo, Sayfa |
+| Sayfa bileşenleri (Ana sayfa, Raporlar, Karar Destek) | Levha | Karo, Sayfa |
+| Karar Destek | Ufuk | Soru defteri, Pano |
 | Görev penceresi | Yan sayfa | Ortada pencere, Bölünmüş (Plan sayfalarında, geniş ekranda) |
 | Gantt ve Proje Yapısı | Çizelge | Cetvel, Odak |
 | Kanban | Pano | Akış, Renkli |
@@ -882,6 +883,14 @@ Liste tablosunda **Başlangıç** = `actualStart || plannedStart`, **Bitiş** = 
 
 Tablonun altındaki tek satırda solda **✓ Gerçekleşen tarih · İşaretsiz tarih planlanandır**, sağda **İlk / Önceki / Sayfa n / N / Sonraki / Son** bulunur. İlk sayfada İlk/Önceki, son sayfada Sonraki/Son devre dışıdır. Tek sayfada da konum anlaşılır kalır; dar ekranlarda satır gerektiğinde sarılır.
 
+## Karar Destek
+
+**İzle** grubundadır ve herkese açıktır; Dengeleme yalnız atama yetkisi olan kişiye görünür. Üst şeritteki kapsam (İşlerim, Ekibim,
+Tümü), kurumsal süzgeç ve öngörü süresi bütün sayfaya birlikte uygulanır. Üç düzen aynı soruları ve sayıları gösterir; düzen Ayarlar →
+Düzen'den, Ufuk'un katmanları sayfanın içinden seçilir. Öteki sayfalardan gelen bağlantılar kapsamı ve soruyu taşır. Senaryolar yalnız
+açık sayfada yaşar. **Devret**, tek bir işi var olan görev güncelleme yolundan aktarır. Yöntemler ve sınırlar
+[Karar Destek](KARAR-DESTEK.md) belgesindedir.
+
 ## Yazarken imleç ve taslak eşitleme
 
 Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yerine üst görev düzenleyicisinin aynı taslağından doğrudan çizilir. Her tuştan sonra etkiyle eski kontrollü değeri geri yazma yoktur; ortada yazma, seçim değiştirme, silme ve Türkçe karakterler normal alan davranışını izler. Taslak halen yalnızca **Kaydet** ile kalıcılaşır. Dışarıdan gelen görev, dokunulmayan alanları yeniler; yerel yamalar korunur ve başladıkları sürümle kaydedilir. Gerçek dış sürüm çakışması reddedilir.
@@ -937,6 +946,8 @@ Ayarlar · Düzen'den seçilir.
   ve kaynak notu bunu yazar. Süren hafta karşılaştırılmaz; bugünü içeren başka dönem seçilemez.
 - **Oluşturma**: belge, sunucudan gelen gerçek evrelerle büyür. Yüzde ve kalan süre yazılmaz. Hata yapılandırmayı ve
   kaynakları korur.
+- **Yazım modeli**: Hızlı, Dengeli (varsayılan) ya da Güçlü; ne kazandırdığı altında yazar, model adı yazmaz. Yalnız kurulumda
+  açık olanlar görünür. Taslağın düzeltmeleri de aynı modelle yapılır.
 - **Süre**: üretimi modelin sessizliği (240 saniye) ve toplam sınır (`report.writer.timeoutMs`, varsayılan 15 dakika) keser. İptal model
   isteğini de kapatır; önceki taslak yerinde kalır.
 - **Bölüm onayı**: metin ve kanıtı yan yana okunur (`studioReview`). Bir bölüm değişince yalnız onun incelemesi ve raporun onayı düşer;

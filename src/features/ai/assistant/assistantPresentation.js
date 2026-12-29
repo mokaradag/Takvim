@@ -265,7 +265,8 @@ const TOOL_TOPIC_LABELS = Object.freeze({
   recurrence: 'Tekrar serileri inceleniyor…',
   calendar: 'Çalışma takvimi okunuyor…',
   outlook: 'Outlook durumu okunuyor…',
-  quality: 'Plan veri kalitesi denetleniyor…'
+  quality: 'Plan veri kalitesi denetleniyor…',
+  forecast: 'Akış öngörüsü hesaplanıyor…'
 });
 
 /** Üretim evresinin kısa metni; metin akmaya başlayınca gösterilmez. */
@@ -307,7 +308,8 @@ const PASSED_TOPIC_LABELS = Object.freeze({
   recurrence: 'Tekrar serilerine bakıldı',
   calendar: 'Çalışma takvimine bakıldı',
   outlook: 'Outlook durumuna bakıldı',
-  quality: 'Plan veri kalitesi denetlendi'
+  quality: 'Plan veri kalitesi denetlendi',
+  forecast: 'Akış öngörüsüne bakıldı'
 });
 
 /** Bilgin'in geride bıraktığı, okurun bilmesi gereken adımlar; hazırlık ve yazım evreleri ayrı satır almaz. */

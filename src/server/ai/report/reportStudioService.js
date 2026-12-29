@@ -38,6 +38,7 @@ import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
   STUDIO_DRAFT_VIEW_SCHEMA,
   STUDIO_LABELS,
+  STUDIO_MODEL_CHOICES,
   studioPersonScopeName,
   StudioConfigError,
   studioPeriodShortcuts,
@@ -47,10 +48,12 @@ import { formatTurkishDay, formatTurkishRange, projectEvidencePackageForWriter }
 import { businessDate } from '../../../domain/calendar/businessDate.js';
 import { ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL } from '../../../domain/organization/organizationHierarchy.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
+import { COMPONENTS, EVENT_SEVERITIES } from '../../../domain/observability/eventModel.js';
 import { loadReportLogoAssets } from '../../branding/reportLogoAssets.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { getTrustedCurrentSicil } from '../../identity/currentUserProvider.js';
 import { raceWithSignal } from '../../observability/boundedExecution.js';
+import { logEvent } from '../../observability/structuredLogger.js';
 import { parseAiBooleanFlag, readAiConfig } from '../aiConfig.js';
 import { AiError } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
@@ -107,6 +110,7 @@ const OPTIONS_TIMEOUT_MS = 20000;
 const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_DISABLED: 503,
   STUDIO_MODEL_UNAVAILABLE: 409,
+  STUDIO_MODEL_REJECTED: 422,
   STUDIO_INVALID_CONFIG: 400,
   STUDIO_INVALID_REQUEST: 400,
   STUDIO_BODY_TIMEOUT: 408,
@@ -213,8 +217,10 @@ function requireStudio(deps) {
   return state.config;
 }
 
+const WRITER_PROFILES = Object.freeze({ hizli: AI_REPORT_PROFILES.FAST, dengeli: AI_REPORT_PROFILES.BALANCED, guclu: AI_REPORT_PROFILES.WRITER });
+
 /**
- * Profil çözümlemesi bağlantıyı veya kurumsal nitelendirmeyi doğrulamaz. Eşlenmemiş
+ * Kullanılabilen yazar seçenekleri. Profil çözümlemesi bağlantıyı veya kurumsal nitelendirmeyi doğrulamaz. Eşlenmemiş
  * profil hiçbir zaman başka bir modele sessizce çevrilmez; teknik model ayarı gösterilmez.
  */
 async function modelChoices(config, deps) {
@@ -224,8 +230,8 @@ async function modelChoices(config, deps) {
   } catch {
     return [];
   }
-  const profil = AI_REPORT_PROFILES.WRITER;
-  return resolveModelProfile(registry, profil).ok ? [{ kimlik: 'otomatik', etiket: STUDIO_LABELS.model.otomatik, profil }] : [];
+  return STUDIO_MODEL_CHOICES.filter((kimlik) => resolveModelProfile(registry, WRITER_PROFILES[kimlik]).ok)
+    .map((kimlik) => ({ kimlik, etiket: STUDIO_LABELS.model[kimlik], aciklama: STUDIO_LABELS.modelAciklama[kimlik] }));
 }
 
 // ------------------------------------------------------------------ seçenekler
@@ -421,6 +427,19 @@ export function normalizeStudioFailure(error) {
 const AUTH_CHANGE_CODES = new Set(['AUTHORIZATION_CHANGED', 'UNAUTHORIZED', 'FORBIDDEN', 'SESSION_REQUIRED']);
 const SCOPE_LOSS_TOOL_CODES = new Set(['NOT_FOUND', 'UNSUPPORTED_SCOPE', 'INVALID_ARGUMENTS']);
 
+/** Kanıtın hangi alanlarının farklı geldiğini yalnızca alan adıyla günlüğe yazar; kayıt içeriği, kimlik ya da kişi taşınmaz. */
+function logEvidenceChange(before, after) {
+  const parts = Object.keys({ ...before, ...after }).filter((key) => canonicalJson(before[key]) !== canonicalJson(after[key]));
+  logEvent({
+    severity: EVENT_SEVERITIES.WARNING,
+    component: COMPONENTS.AI,
+    operation: 'ai.report.studio.evidence',
+    code: 'REPORT_EVIDENCE_CHANGED',
+    message: 'Rapor kanıtı yeniden doğrulamada farklı geldi.',
+    context: { parts: parts.join(',') || 'projectLabels' }
+  });
+}
+
 /**
  * Taslağı güncel yetki, rıza ve kanıtla yeniden doğrular. `ok`, `yetki` ya da `kanit` döner; geçici altyapı
  * hataları yukarı fırlatılır (taslak bozulmaz, içerik dönmez).
@@ -434,7 +453,9 @@ async function revalidateEntry(entry, deps, signal) {
     if (entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps)) return 'kaynak';
     if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar
       || (entry.yetkiDonemi != null && serverContext.authorizationEpoch !== entry.yetkiDonemi)) return 'yetki';
-    return evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti ? 'ok' : 'kanit';
+    if (evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti) return 'ok';
+    logEvidenceChange(entry.evidencePackage, evidencePackage);
+    return 'kanit';
   } catch (error) {
     if (isCancellation(error, signal)) throw error;
     if (error instanceof ServerPersistenceError && !(error instanceof AiError) && AUTH_CHANGE_CODES.has(error.code)) return 'yetki';
@@ -1163,7 +1184,9 @@ async function requireStudioAssets(deps) {
 function generationScopeChanged(neden) {
   return new StudioError('STUDIO_GENERATION_SCOPE_CHANGED', neden === 'kaynak'
     ? 'Üretim sırasında ek kaynakların kapsamı değişti, kaynaklar kaldırıldı veya süresi doldu. Yeniden oluşturmadan önce sayfa veya hücre aralığını denetleyin.'
-    : 'Üretim sırasında seçilen kapsamın yetkisi ya da kayıtları değişti. Raporu yeniden oluşturun.', { neden });
+    : neden === 'yetki'
+      ? 'Rapor yazılırken yetki kapsamınız değişti. Raporu yeniden oluşturun.'
+      : 'Rapor yazılırken seçilen kapsamdaki kayıtlar değişti. Raporu yeniden oluşturun.', { neden });
 }
 
 function generationSourceChanged(deps) {
@@ -1198,6 +1221,10 @@ function mapGenerationError(error) {
   }
   if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID && error.details?.reason === 'REPORT_WRITER_SOURCES_INVALID') {
     return new StudioError('STUDIO_SOURCES_INVALID', 'Ek kaynaklar rapora hazırlanamadı. Kaynakları kaldırıp yeniden yükleyin.');
+  }
+  // Seçeneklerin bağlam pencereleri farklıdır: sığmayan isteği sağlayıcı reddeder. Ayrıntı ağ geçidinin günlüğündedir.
+  if (error instanceof AiError && error.details?.reason === 'PROVIDER_REJECTED_FIXED_REQUEST') {
+    return new StudioError('STUDIO_MODEL_REJECTED', 'Seçilen model bu raporu kabul etmedi; içerik modele sığmamış olabilir. Ek kaynakları ya da ayrıntı düzeyini azaltın veya başka bir model seçin.');
   }
   if (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED') return generationScopeChanged('yetki');
   return error;
@@ -1234,7 +1261,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   }
   const choices = await modelChoices(config, deps);
   if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {
-    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Rapor yazarı kullanılamıyor.', { model: studio.yazim.model });
+    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', `${STUDIO_LABELS.model[studio.yazim.model]} model kullanılamıyor. Başka bir model seçin.`, { model: studio.yazim.model });
   }
   const assets = structureAssets ?? await requireStudioAssets(deps);
   if (studio.yapi) requireStructuredStudioTemplate(assets, {
@@ -1282,7 +1309,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       }
     }
     const evidenceContext = {
-      ...entryBase, kanitOzeti: evidenceDigest(evidencePackage, serverContext), yetkiDonemi: serverContext?.authorizationEpoch ?? null,
+      ...entryBase, evidencePackage, kanitOzeti: evidenceDigest(evidencePackage, serverContext), yetkiDonemi: serverContext?.authorizationEpoch ?? null,
       kaynak: sources ? Object.freeze({
         paket: sources.paket, ozet: sources.ozet, oturum: sources.oturum, belgeler: sources.belgeler, sonaErme: sources.sonaErme
       }) : null
@@ -1293,7 +1320,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       const status = await revalidateEntry(evidenceContext, deps, revalidationSignal ?? signal);
       if (status === 'kaynak') throw generationSourceChanged(deps);
       if (status === 'kanit') {
-        evidenceFailure = new ServerPersistenceError('AUTHORIZATION_CHANGED');
+        evidenceFailure = new ServerPersistenceError('AUTHORIZATION_CHANGED', 'Rapor yazılırken kanıt değişti.', { details: { reason: 'REPORT_EVIDENCE_CHANGED' } });
         throw evidenceFailure;
       }
       if (status !== 'ok') return false;
@@ -1305,6 +1332,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       evidencePackage,
       style: assets.style,
       gateway: deps.gateway(),
+      profile: WRITER_PROFILES[studio.yazim.model],
       revalidate: revalidateForWriter,
       revalidationTimeoutMs: REPORT_EVIDENCE_TIMEOUT_MS,
       kapaliBolumler: [...studio.yazim.kapali_bolumler],
@@ -1348,7 +1376,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       yerlesimOturumu: placementSession,
       hazirlayan: preparer.ad,
       birim: preparer.birim,
-      evidencePackage,
       projectLabels: serverContext?.projectLabels,
       personScopeOrdinal: serverContext?.personScopeOrdinal,
       plan: written.plan,
@@ -1677,9 +1704,8 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   const choices = await modelChoices(config, deps);
   lookup(draftId, sicil, deps);
   requireVersion(entry, body);
-  const profile = AI_REPORT_PROFILES.WRITER;
-  if (!choices.some((choice) => choice.kimlik === entry.yazim.model && choice.profil === profile)) {
-    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Rapor yazarı kullanılamıyor.');
+  if (!choices.some((choice) => choice.kimlik === entry.yazim.model)) {
+    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Raporu yazan model şu anda kullanılamıyor.');
   }
   const refinement = acquireStudioRefinement(entry.id);
   if (!refinement) throw new StudioError('STUDIO_REFINEMENT_BUSY', 'Bu taslak için süren bir düzeltme isteği var.');
@@ -1726,7 +1752,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     let postStatus;
     try {
       result = await deps.gateway().completeChat({
-        profile,
+        profile: WRITER_PROFILES[entry.yazim.model],
         messages,
         maxOutputTokens,
         sampling: REPORT_WRITER_SAMPLING,
