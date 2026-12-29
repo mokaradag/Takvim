@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { corporateSeed, createActualStack } from './helpers/actualStack.mjs';
 import { findDependencyCycle } from '../src/server/repository/dependencyGraphValidation.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,12 +31,30 @@ test("bağımlılık döngüsü tespiti yalnızca kalıcı döngüdeki görevler
   assert.equal(cycle.includes('downstream'), false);
 });
 
-test("iç SQL depo işi dış işlemi yeniden kullanır", () => {
-  const source = read('src/server/db/pool.js');
-  assert.match(source, /const transactionContext = new AsyncLocalStorage\(\);/);
-  assert.match(source, /const activeTransaction = transactionContext\.getStore\(\);/);
-  assert.match(source, /if \(activeTransaction\) return work\(activeTransaction, sql\);/);
-  assert.match(source, /return await transactionContext\.run\(transaction, async \(\) => \{/);
+test("iç SQL depo işi dış işlemi yeniden kullanır ve iptal edilirse tek işlem geri alınır", async () => {
+  const stack = await createActualStack(corporateSeed(), { corporateWbsSource: false });
+  try {
+    const { getSqlPool, withSqlTransaction } = await import('../src/server/db/pool.js');
+    const pool = await getSqlPool();
+    stack.db.transactions.length = 0;
+    const controller = new AbortController();
+    await assert.rejects(withSqlTransaction(async (outer) => {
+      assert.equal(await getSqlPool(), outer);
+      await withSqlTransaction(async (inner) => {
+        assert.equal(inner, outer);
+        assert.equal(await getSqlPool(), outer);
+      });
+      await withSqlTransaction(async (inner) => {
+        assert.equal(await getSqlPool(), inner);
+        assert.equal(inner.request().pool, outer);
+        controller.abort();
+      }, { signal: controller.signal });
+    }), (error) => error === controller.signal.reason);
+    assert.equal(stack.db.transactions.length, 1);
+    assert.equal(stack.db.transactions[0].commitStatementIndex, undefined);
+    assert.equal(stack.db.transactions[0].rollbackStatementIndex, stack.db.statements.length);
+    assert.equal(await getSqlPool(), pool);
+  } finally { await stack.dispose(); }
 });
 
 test("gerçek kayıt tek kök WBS değişmezini kilitler ve korur", () => {
