@@ -27,7 +27,7 @@ function scrollsWithin(target, node) {
  * alt kenara dönünce, en yeniye dönme düğmesiyle ya da yeni bir yanıt istenince sürer. Yukarı yönelim (tekerlek, dokunma, klavye)
  * konum değişmeden de izlemeyi durdurur: akan her satırın yenilediği kayma, okurun hareketini yutardı.
  */
-export function useConversationFollow({ conversationKey, turnCount, hasNotice, growth, waiting, reducedMotion = false }) {
+export function useConversationFollow({ conversationKey, turnCount, reading, hasNotice, growth, waiting, reducedMotion = false }) {
   const scrollRef = useRef(null);
   const placeRef = useRef({ following: true, top: 0, held: false, gliding: false });
   const touchRef = useRef(0);
@@ -78,11 +78,12 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     const observer = new ResizeObserver(() => {
       if (placeRef.current.held || atBottom(node)) setFollow(!placeRef.current.held);
       else keepUp();
+      reading?.current?.();
     });
     observer.observe(node);
     for (const turn of node.children) observer.observe(turn);
     return () => observer.disconnect();
-  }, [conversationKey, turnCount, hasNotice, keepUp, setFollow]);
+  }, [conversationKey, turnCount, hasNotice, keepUp, setFollow, reading]);
 
   const onScroll = (event) => {
     const node = event.currentTarget;
@@ -117,9 +118,17 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     setFollow(false);
   };
 
+  const resumeAtEnd = (target) => {
+    const node = scrollRef.current;
+    if (!atBottom(node) || scrollsWithin(target, node)) return;
+    placeRef.current.held = false;
+    setFollow(true);
+  };
+
   const onWheel = ({ deltaY, ctrlKey, target }) => {
     if (!ctrlKey && deltaY) placeRef.current.navigating = false;
     if (deltaY < 0 && !ctrlKey) leave(target);
+    if (deltaY > 0 && !ctrlKey) resumeAtEnd(target);
   };
 
   const onTouchStart = ({ touches }) => { touchRef.current = touches[0].clientY; };
@@ -130,11 +139,13 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     const delta = touches[0].clientY - touchRef.current;
     touchRef.current = touches[0].clientY;
     if (delta > MOVE_PX) leave(target);
+    if (delta < -MOVE_PX) resumeAtEnd(target);
   };
 
   const onKeyDown = (event) => {
     if (event.defaultPrevented || event.altKey || event.nativeEvent?.isComposing) return;
     if (isUpKey(event) || ['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) placeRef.current.navigating = false;
+    if (event.key === 'End') resumeAtEnd(event.target);
     if (isUpKey(event)) leave(event.target);
     else if (['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) placeRef.current.gliding = false;
   };
@@ -156,9 +167,9 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     placeRef.current.navigating = true;
     setFollow(false);
     // Soru zaten yerindeyse kayacak bir şey yoktur; yanıt sonradan uzasa da görünüm burada kalır.
-    if (Math.abs(top - node.scrollTop) <= MOVE_PX) return;
-    node.scrollTo({ top, behavior: reducedMotion ? 'auto' : 'smooth' });
+    const near = Math.abs(top - node.scrollTop) <= MOVE_PX;
+    node.scrollTo({ top, behavior: reducedMotion || near ? 'auto' : 'smooth' });
   };
 
-  return { scrollRef, following, jump, goTo, handlers: { onScroll, onFocus: () => { placeRef.current.gliding = false; }, onWheel, onTouchStart, onTouchMove, onKeyDown, onPointerDownCapture: (event) => { placeRef.current.navigating = false; onUse(event); }, onKeyDownCapture: onUse } };
+  return { scrollRef, following, jump, goTo, handlers: { onScroll, onFocus: () => { placeRef.current.gliding = false; }, onWheel, onTouchStart, onTouchMove, onKeyDown, onPointerDownCapture: onUse, onKeyDownCapture: onUse } };
 }

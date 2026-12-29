@@ -16,7 +16,7 @@ export function useStudioReview({ draft, doc, readOnly, invalid = null, onReview
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
   const captions = useMemo(() => reportCompositionCaptions(draft.kompozisyon), [draft.kompozisyon]);
   const partialRefs = useMemo(() => studioPartialRefs(draft.kanitlar), [draft.kanitlar]);
-  const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge), [doc, draft.belge]);
+  const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge, draft.kompozisyon), [doc, draft.belge, draft.kompozisyon]);
   const [statement, setStatement] = useState(null);
   const [busy, setBusy] = useState(false);
   const [announcement, setAnnouncement] = useState('');
@@ -114,6 +114,7 @@ export function useStudioReview({ draft, doc, readOnly, invalid = null, onReview
 /** Listede dizilen düğmeyi, dar ekranda yana kayan bölüm şeridinde görünür tutar. */
 export function revealReviewItem(button) {
   revealStudioHorizontal(button, button?.closest('.ers-review-nav'));
+  if (button && !button.closest('[data-ers-alan~="panel-cekmece"]')) revealStudioElement(button);
 }
 
 /** Bölümleri tek tek gösteren düzenlerin seçimi: işaretlenen bölümden sonra bekleyen ilk bölüm açılır. */
@@ -127,7 +128,14 @@ export function useReviewSelection(review, active) {
   const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
   const view = section ? review.describe(section) : null;
 
-  useLayoutEffect(() => { if (canvasRef.current) canvasRef.current.scrollTop = 0; }, [selected]);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.scrollTop = 0;
+    if (selection.current && headingRef.current && canvas.closest('[data-ers-alan~="tek-sutun"]')) {
+      revealStudioElement(headingRef.current, { alignStart: true });
+    }
+  }, [selected]);
   useLayoutEffect(() => {
     if (active) revealReviewItem(canvasRef.current?.closest('.ers-review')?.querySelector('.ers-review-nav [aria-current="true"]'));
     const pending = advance.current;

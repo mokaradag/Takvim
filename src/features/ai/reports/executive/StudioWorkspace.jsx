@@ -204,12 +204,6 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
 
   const sectionMeta = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const savedSections = useMemo(() => new Map(draft.belge?.bolumler.map((section) => [section.kimlik, section])), [draft.belge]);
-  const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge), [doc, draft.belge]);
-  const isReviewed = (section) => sectionMeta.get(section.kimlik)?.incelendi
-    && draft.belge?.bolumler.some(({ kimlik }) => kimlik === section.kimlik) && !pendingSections.has(section.kimlik);
-  const arranged = new Set(doc.bolumler.filter((section, index) => section.bilesenler
-    || (draft.ozgun && draft.ozgun.bolumler[index]?.kimlik !== section.kimlik)).map(({ kimlik }) => kimlik));
-  const isEdited = (id) => sectionMeta.get(id)?.duzenlendi || pendingSections.has(id) || arranged.has(id);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
   // Doğrulanamayan iddia kayıtları: bölüme bağlı olanlar bölümün üstünde, bağlanamayanlar belge başında listelenir.
   const issues = draft.sorunluIddialar ?? NO_ISSUES;
@@ -325,6 +319,17 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
     onDragEnd: () => views.current.forEach(clearComponentDrop)
   });
   const captions = editing.captions;
+  const pendingContent = useMemo(() => studioPendingSections(doc, draft.belge, draft.kompozisyon, editing.enabled ? captions : null),
+    [doc, draft.belge, draft.kompozisyon, editing.enabled, captions]);
+  const pendingSections = new Set(pendingContent);
+  doc.bolumler.forEach(({ kimlik }, index) => {
+    if (draft.belge && draft.belge.bolumler[index]?.kimlik !== kimlik) pendingSections.add(kimlik);
+  });
+  const isReviewed = (section) => sectionMeta.get(section.kimlik)?.incelendi
+    && draft.belge?.bolumler.some(({ kimlik }) => kimlik === section.kimlik) && !pendingContent.has(section.kimlik);
+  const arranged = new Set(doc.bolumler.filter((section, index) => section.bilesenler
+    || (draft.ozgun && draft.ozgun.bolumler[index]?.kimlik !== section.kimlik)).map(({ kimlik }) => kimlik));
+  const isEdited = (id) => sectionMeta.get(id)?.duzenlendi || pendingSections.has(id) || arranged.has(id);
   const activeComponents = [...editing.previews].filter(([, item]) => item.section === active);
   const panelNotice = !focusMode && (!narrow || panelOpen) && panelTab === 'bilesen';
   const panelTabs = editing.enabled ? PANEL_TABS : PANEL_TABS.filter(({ id }) => id !== 'bilesen');

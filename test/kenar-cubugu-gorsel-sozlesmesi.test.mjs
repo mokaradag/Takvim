@@ -145,7 +145,7 @@ test('kenar çubuğu ve üst çubuk kurumsal laciverttir; dönen veya parlayan �
   // (kayıt, rapor üretimi, açılış perdesi); dekoratif amblem dönmez. Pusula
   // iğnesinin açılıştaki salınımı tek seferliktir.
   const allowed = /^(?:app-spin|nav-run|saving-sweep|app-boot-[a-z]+)$/;
-  assert.match(globals, /\.brand-mark-needle \{ animation: brand-mark-find-north [^;]*both; \}/);
+  assert.match(globals, /\.brand-mark-needle:not\(\.is-opening-frame \*\) \{ animation: brand-mark-find-north [^;]*both; \}/);
   assert.doesNotMatch(globals, /brand-mark-find-north[^;]*infinite/);
   const infinite = [...(css + globals).matchAll(/animation:\s*([a-zA-Z-]+)[^;]*infinite/g)].map((match) => match[1]);
   assert.ok(infinite.length > 0);

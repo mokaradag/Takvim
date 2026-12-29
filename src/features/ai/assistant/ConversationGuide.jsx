@@ -26,7 +26,6 @@ const PEEK_OPEN_MS = 90;
 const PEEK_CLOSE_MS = 220;
 
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
-const sectionsOf = (node) => (node ? [...node.querySelectorAll('[data-turn]')] : []);
 const coarsePointer = () => Boolean(globalThis.window?.matchMedia?.('(pointer: coarse)')?.matches);
 
 /** Okunan turun sırası: okuma çizgisinin üstündeki son soru; alt kenarda her zaman son tur. */
@@ -43,28 +42,42 @@ export function readingIndex(sections, { scrollTop, clientHeight, scrollHeight }
 }
 
 /** Okunan soru, onun sabit satırın altında kalıp kalmadığı ve konuşmanın başından ayrılıp ayrılmadığı. Gidilen soru (`chosen`), okur konuşmayı kendi kaydırana kadar okunan sorudur. */
-function useReadingPlace(scrollRef, turns) {
+function useReadingPlace(scrollRef, turns, reading) {
   const [place, setPlace] = useState({ key: null, passed: false, scrolled: false });
   const chosen = useRef(null);
+  const turnNodes = useRef([]);
   const read = useCallback(() => {
     const node = scrollRef.current;
-    const sections = sectionsOf(node);
+    const sections = turnNodes.current;
     if (!sections.length) return;
-    const section = sections.find((item) => item.dataset.turn === chosen.current) ?? sections[readingIndex(sections, node)];
+    const section = chosen.current ?? sections[readingIndex(sections, node)];
     const question = section.firstElementChild;
     const key = section.dataset.turn;
     const passed = node.scrollTop > 0 && question.offsetTop + question.offsetHeight <= node.scrollTop + PINNED_ROW_PX;
     const scrolled = node.scrollTop > 4;
     setPlace((current) => (current.key === key && current.passed === passed && current.scrolled === scrolled ? current : { key, passed, scrolled }));
   }, [scrollRef]);
-  useEffect(() => { read(); }, [turns, read]);
+  useLayoutEffect(() => {
+    if (!reading) return undefined;
+    reading.current = read;
+    return () => { reading.current = null; };
+  }, [reading, read]);
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    turnNodes.current = node ? [...node.children].filter(child => child.hasAttribute('data-turn')) : [];
+    if (chosen.current && chosen.current.parentElement !== node) chosen.current = null;
+    read();
+  }, [turns, scrollRef, read]);
   useEffect(() => {
     const node = scrollRef.current;
     if (!node?.addEventListener) return undefined;
     let frame = 0;
     const schedule = () => { frame ||= requestAnimationFrame(() => { frame = 0; read(); }); };
     const release = (event) => {
-      if (event.type !== 'keydown' || (!event.altKey && SCROLL_KEYS.has(event.key))) chosen.current = null;
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.isComposing) return;
+      if (event.type === 'keydown' && (!SCROLL_KEYS.has(event.key) || event.target.closest('input, textarea, button'))) return;
+      if (event.type === 'pointerdown' && (event.target !== node || event.offsetX < node.clientWidth)) return;
+      chosen.current = null;
     };
     const intents = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
     node.addEventListener('scroll', schedule, { passive: true });
@@ -77,7 +90,7 @@ function useReadingPlace(scrollRef, turns) {
       for (const type of intents) node.removeEventListener(type, release);
     };
   }, [scrollRef, read]);
-  return { ...place, chosen, read };
+  return { ...place, chosen, turnNodes, read };
 }
 
 /** Aranabilir soru listesi. Kipsizdir: konuşma arkasında kaydırılabilir, Esc ve dışına basmak kapatır. */
@@ -85,11 +98,12 @@ function QuestionList({ id, view, turns, currentKey, focused, listRef, onPick, .
   const [search, setSearch] = useState('');
   const rows = useRef(null);
   const query = fold(search.trim());
-  const shown = turns.map((turn, index) => ({ key: turn.key, order: index + 1, text: turn.user.content })).filter(({ text }) => !query || fold(text).includes(query));
+  const shown = turns.map((turn, index) => ({ key: turn.key, order: index + 1, text: turn.user.content })).filter(({ text }) => !query || fold(text).includes(query) || text.normalize('NFC').toLowerCase().includes(search.trim().normalize('NFC').toLowerCase()));
   useLayoutEffect(() => {
+    if (query) { rows.current.scrollTop = 0; return; }
     const row = rows.current.querySelector('[aria-current]');
     if (row) rows.current.scrollTop = row.offsetTop - rows.current.clientHeight / 2;
-  }, []);
+  }, [query]);
   useEffect(() => {
     if (!focused) return;
     const row = rows.current.querySelector('[aria-current]') || rows.current.querySelector('button');
@@ -147,10 +161,10 @@ function ReadingSources({ answer }) {
  * @param {(section: HTMLElement, clearance: number) => void} props.goTo turu görünümün başına getirir, izlemeyi durdurur
  * @param {(options: {focus: boolean}) => void} props.onLatest en yeni iletiye döner
  */
-export function ConversationGuide({ turns, scrollRef, view, goTo, following, onLatest, headSlot = null, sourceSlot = null }) {
+export function ConversationGuide({ turns, scrollRef, reading, view, goTo, following, onLatest, headSlot = null, sourceSlot = null }) {
   const listId = useId();
   const suspended = useContext(PopoversSuspended);
-  const { key: currentKey, passed, scrolled, chosen, read } = useReadingPlace(scrollRef, turns);
+  const { key: currentKey, passed, scrolled, chosen, turnNodes, read } = useReadingPlace(scrollRef, turns, reading);
   const [list, setList] = useState(null); // null | 'peek' (üzerine gelince) | 'open' (istekle)
   const [rowInUse, setRowInUse] = useState(false);
   const [spoken, setSpoken] = useState('');
@@ -160,6 +174,15 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, following, onL
   const found = turns.findIndex((turn) => turn.key === currentKey);
   const current = found < 0 ? turns.length - 1 : found;
   const available = turns.length >= (view === 'sabit' ? 1 : GUIDE_FROM);
+  useLayoutEffect(() => {
+    if (!available && list && document.activeElement === document.body) scrollRef.current?.focus({ preventScroll: true });
+    const rail = openerRef.current;
+    if (!rail || view !== 'serit') return;
+    const mark = rail.children[current];
+    if (mark && (mark.offsetTop < rail.scrollTop || mark.offsetTop + mark.offsetHeight > rail.scrollTop + rail.clientHeight)) {
+      rail.scrollTop = mark.offsetTop - rail.clientHeight / 2;
+    }
+  }, [available, current, list, scrollRef, view]);
   const place = `Soru ${current + 1} / ${turns.length}`;
   // Sorunun kendisi ekrandayken satır onu yinelemez, yalnız yerini söyler: listeye her yerden ulaşılır.
   const rowShown = passed || rowInUse || Boolean(list) || (scrolled && turns.length >= GUIDE_FROM);
@@ -184,9 +207,9 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, following, onL
   useLayoutEffect(() => { if (sourceSlot) sourceSlot.scrollTop = 0; }, [answerKey, sourceSlot]);
 
   const go = (key, { focus = true } = {}) => {
-    const section = sectionsOf(scrollRef.current).find((item) => item.dataset.turn === key);
+    const section = turnNodes.current.find((item) => item.dataset.turn === key);
     if (!section) return;
-    chosen.current = key;
+    chosen.current = section;
     goTo(section, QUESTION_GAP_PX + (view === 'sabit' ? PINNED_ROW_PX : 0));
     read();
     const order = turns.findIndex((turn) => turn.key === key) + 1;
@@ -197,9 +220,9 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, following, onL
   /** Yukarı: okunan sorunun başı görünmüyorsa önce ona, görünüyorsa bir öncekine. Aşağı: sonraki soru, son soruda en yeni ileti. */
   const step = (direction, options) => {
     const node = scrollRef.current;
-    const sections = sectionsOf(node);
+    const sections = turnNodes.current;
     if (!sections.length) return;
-    const picked = sections.findIndex((item) => item.dataset.turn === chosen.current);
+    const picked = sections.indexOf(chosen.current);
     const from = picked < 0 ? readingIndex(sections, node) : picked;
     if (direction > 0 && from === sections.length - 1) { chosen.current = null; onLatest({ focus: options?.focus !== false }); return; }
     const above = picked < 0 && sections[from].offsetTop < node.scrollTop + (view === 'sabit' ? PINNED_ROW_PX : 0);
@@ -230,6 +253,10 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, following, onL
     const inside = (target) => listRef.current?.contains(target) || openerRef.current?.contains(target);
     const onKeyDown = (event) => {
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+      if (list === 'peek' && !inside(event.target)) {
+        setList(null);
+        return;
+      }
       event.preventDefault();
       closeList();
     };
@@ -249,7 +276,7 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, following, onL
   };
   const leavePeek = () => {
     clearTimeout(peekTimer.current);
-    if (list !== 'open') peekTimer.current = setTimeout(() => setList((shown) => (shown === 'peek' ? null : shown)), PEEK_CLOSE_MS);
+    if (list !== 'open' && !listRef.current?.contains(document.activeElement)) peekTimer.current = setTimeout(() => setList((shown) => (shown === 'peek' && !listRef.current?.contains(document.activeElement) ? null : shown)), PEEK_CLOSE_MS);
   };
   const toggleList = () => (list === 'open' ? closeList() : setList('open'));
   const opener = { type: 'button', ref: openerRef, 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(list), 'aria-controls': list ? listId : undefined };

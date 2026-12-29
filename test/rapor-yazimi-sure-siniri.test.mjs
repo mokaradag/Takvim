@@ -285,3 +285,18 @@ test('akış metninde çok baytlı harfler sağlayıcı sınırını aşamaz', a
   await assert.rejects(provider.chatCompletion({ model: ROUTE.model, messages: MESSAGES, onProgress() {} }),
     error => error.details?.reason === 'STREAM_TEXT_TOO_LARGE');
 });
+
+test('belge isteği iki biçimi kabul eder, tek büyük olayı ve bölünmüş karakteri sınırında okur', async () => {
+  const oku = (parts, maxTextBytes) => createOpenAiCompatibleProvider({
+    streamLimits: { maxTextBytes },
+    fetchImpl: async (_, init) => {
+      assert.equal(init.headers.accept, 'text/event-stream, application/json');
+      return new Response(parts.map(content => olay({ content })).join('') + BITIS, { headers: { 'content-type': 'text/event-stream' } });
+    }
+  }).chatCompletion({ model: ROUTE.model, messages: MESSAGES, onProgress() {} });
+  const metin = 'A'.repeat(300000);
+  assert.equal((await oku([metin])).text, metin);
+  assert.equal((await oku(['\ud83d', '\ude00'], 4)).text, '😀');
+  await assert.rejects(oku(['\ud83d', '\ude00'], 3), e => e.details?.reason === 'STREAM_TEXT_TOO_LARGE');
+  await assert.rejects(oku(['a'.repeat(1100000)]), e => e.details?.reason === 'STREAM_EVENT_TOO_LARGE');
+});

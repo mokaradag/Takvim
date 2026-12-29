@@ -732,7 +732,7 @@
 /* Konuşma bir rapor gibi okunur: soru başlıktır, yanıt altında kutusuzdur.
    Buradaki kurallar bütün görünümlerin ve yazdırılan kopyanın ortak tabanıdır;
    görünüm tercihleri aşağıda `data-*` öznitelikleriyle yalnızca farkını yazar. */
-.rota-assistant-thread-wrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.rota-assistant-thread-wrap { container: okuma / size; position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .rota-assistant-thread {
   /* Mutlak konumlu ekran okuyucu etiketleri de konuşma ile kayar. */
   position: relative;
@@ -1095,8 +1095,8 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
     align-self: start;
     gap: 8px;
   }
-  /* Yapışan soru, sabit gezinme satırının altında kalmaz. */
-  [data-messages="kenar"][data-navigation="sabit"] .rota-assistant-user { top: 54px; }
+  /* Sabit satırın boşluğunu kaydırma alanının üst dolgusu zaten ayırır. */
+  [data-messages="kenar"][data-navigation="sabit"] .rota-assistant-user { top: 0; }
   [data-messages="kenar"] .rota-assistant-user-text.is-short { -webkit-line-clamp: 8; }
   [data-messages="kenar"] .rota-assistant-answer { margin-top: 0; }
 }
@@ -1121,7 +1121,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 /* ── Konuşma içinde gezinme ────────────────────────────────────── */
 /* İleti şeridi: her soru bir çizgidir, okunan sorununki uzun ve renklidir. Kaydırma çubuğunun solunda, okuma
    sütununun dışında durur; yer yoksa metnin sağ payı onun kadar açılır. */
-[data-navigation="serit"] .rota-assistant-thread { padding-right: max(46px, var(--gutter)); }
+[data-navigation="serit"] .rota-assistant-thread-wrap:has(.rota-guide-rail) .rota-assistant-thread { padding-right: max(46px, var(--gutter)); }
 
 .rota-guide-rail {
   position: absolute;
@@ -1171,7 +1171,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .rota-guide-rail:focus-visible { outline: 2px solid var(--focus-ring); }
 
 @container rota-assistant (width < 860px) {
-  [data-navigation="serit"] .rota-assistant-thread { padding-right: 34px; }
+  [data-navigation="serit"] .rota-assistant-thread-wrap:has(.rota-guide-rail) .rota-assistant-thread { padding-right: 34px; }
   .rota-guide-rail { right: 11px; }
   .rota-guide-rail > span { width: 16px; }
   .rota-guide-rail > span::before { width: 7px; }
@@ -1200,7 +1200,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .is-dock .rota-guide-index i { display: none; }
 
 /* Sabit soru satırı: okunan sorunun başı ekrandan çıkınca üstte belirir. */
-[data-navigation="sabit"] .rota-assistant-thread { scroll-padding-top: 46px; }
+[data-navigation="sabit"] .rota-assistant-thread { scroll-padding-top: 46px; padding-top: 54px; }
 
 .rota-guide-row {
   position: absolute;
@@ -1413,6 +1413,19 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
     right: 34px;
     width: min(380px, calc(100% - 46px));
   }
+}
+
+@container okuma (height < 220px) {
+  .rota-guide-list.is-sabit, .rota-guide-list.is-dizin, .rota-guide-list.is-serit {
+    top: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    transform: none;
+    left: auto;
+    right: 4px;
+  }
+  .rota-guide-list ol { min-height: 48px; }
+  .rota-guide-list > .rota-guide-keys { display: none; }
 }
 
 /* ── Yazma alanı ───────────────────────────────────────────────── */
@@ -2544,6 +2557,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   min-height: 40px;
 }
 
+.assistant-chart.is-heatmap .assistant-chart-measures .assistant-chart-label,
 .assistant-chart .assistant-chart-date-row .assistant-chart-label { display: block; overflow: visible; }
 
 .assistant-chart-date-row:not(.is-head) + .assistant-chart-date-row { border-top: 1px solid var(--border); }
@@ -3828,7 +3842,7 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   .conversation-print .assistant-chart-head { break-after: avoid; }
   /* Bir sayfaya sığan tablo ve grafik bölünmez; uzunu satır aralarından sürer. */
   .conversation-print .answer-sheet:not(:has(tbody > tr:nth-child(16))),
-  .conversation-print .assistant-chart:not(:has(.assistant-chart-bars > li:nth-child(16), .assistant-chart-date-row:nth-child(16))) { break-inside: avoid; }
+  .conversation-print .assistant-chart:not(:has(.assistant-chart-bars > li:nth-child(16), .assistant-chart-date-row:nth-child(16), .conversation-chart-values tbody tr:nth-child(16))) { break-inside: avoid; }
   /* Kısa tablo onu tanıtan paragraftan ayrılmaz. Sayfayı dolduran tabloda bu bağ neredeyse boş sayfa bırakırdı. */
   .conversation-print p + .answer-sheet:not(:has(tbody > tr:nth-child(9))),
   .conversation-print p + .answer-sheet:not(:has(.assistant-chart, tbody > tr:nth-child(13))) { break-before: avoid; }

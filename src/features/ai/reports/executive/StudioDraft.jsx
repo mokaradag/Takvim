@@ -18,7 +18,7 @@ export function StudioDraft({ report, workshop = false, loading = false, scopeMi
   return <div className={`ers-frame${workshop ? ' is-atolye' : ''}${progress === 'ustte' ? ' has-strip' : cover ? ' is-cover' : ''}`}>
     {workshop && <DraftOutline plan={plan} sources={availability.sourceItems} sourcesOpen={sourcesOpen} onOpen={open} />}
     {progress === 'ustte' ? children : null}
-    {cover ? <div className="ers-canvas ers-cover-stage"><CoverBand {...report.cover} />{children}</div> : <StudioDocumentPreview plan={plan} cover={report.cover} sourceNames={sourceNames} loading={loading} scopeMissing={scopeMissing}
+    {cover ? <div className="ers-canvas ers-cover-stage" role="region" aria-label="Belge önizlemesi" tabIndex={0}><CoverBand {...report.cover} />{children}</div> : <StudioDocumentPreview plan={plan} cover={report.cover} sourceNames={sourceNames} loading={loading} scopeMissing={scopeMissing}
       structureError={!check.ok && check.field === 'yapi'} stages={stages} onOpen={open} />}
     {!cover && progress !== 'ustte' ? children : null}
     {workshop && <StudioFootline items={[

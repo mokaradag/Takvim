@@ -332,6 +332,9 @@ export function rankedList(block, charts = []) {
   const values = LOCALES.map((locale) => amounts.map((text) => wholeNumber(text, locale))).find((read) => !read.includes(null));
   const max = values ? Math.max(...values) : 0;
   const amountOf = new Map(values?.map((value, index) => [inlineText(block.items[index][0].children[0].children), value]));
-  if (charts.some(({ items }) => items.length === amountOf.size && items.every(({ label, value }) => amountOf.get(label) === value))) return null;
+  if (amountOf.size === amounts.length && charts.some(({ items, evidence }) =>
+    evidence?.length === 1 && evidence[0] === sources[0][0] && items.length === amounts.length
+    && new Set(items.map(item => item.label)).size === items.length
+    && items.every(({ label, value }) => amountOf.has(label) && amountOf.get(label) === value))) return null;
   return max > 0 ? values.map((value) => value / max) : null;
 }

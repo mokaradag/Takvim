@@ -346,6 +346,16 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-indicat
 }
 
 .range-input:disabled { cursor: not-allowed; }
+.range-input:disabled::-webkit-slider-thumb {
+  border: 2px solid var(--range-tone);
+  background: var(--bg-hover);
+}
+
+.range-input:disabled::-moz-range-thumb {
+  box-sizing: border-box;
+  border: 2px solid var(--range-tone);
+  background: var(--bg-hover);
+}
 
 @media (forced-colors: active) {
   .range-input { appearance: auto; }
@@ -623,6 +633,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   right: 0;
   display: grid;
   width: 200px;
+  min-width: 0;
   margin: 0;
   padding: 6px;
   border: 1px solid var(--border-strong);
@@ -633,10 +644,25 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
 
 .column-menu-pop.is-ordered { width: min(280px, var(--app-viewport-w, 100vw) - 20px); }
 
+@container gorev-alani (max-width: 760px) {
+  .tasks-quick-row { position: relative; }
+  .column-menu { position: static; }
+  .column-menu-pop { max-width: 100%; }
+}
+
+.column-menu[data-detached] .column-menu-pop {
+  position: fixed;
+  inset: auto 10px 10px auto;
+  max-width: 100cqw;
+  max-height: calc(var(--app-viewport-h, 100vh) - 20px);
+  overflow: auto;
+}
+
 @media (max-height: 540px) {
   .column-menu-pop {
     position: fixed;
-    inset: 5% 5% auto auto;
+    inset: 5% 10px auto auto;
+    max-width: 100cqw;
     max-height: 90%;
     overflow: auto;
   }
@@ -752,7 +778,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   pointer-events: none;
   translate: 12px 10px;
 }
-[data-column-drag] * { cursor: grabbing !important; }
+[data-moving] .col-th-btn, [data-moving] .col-th-filter, [data-moving] .column-menu-grip { cursor: grabbing !important; }
 
 .tasks-toolbar-search {
   flex: 1 1 220px;
@@ -851,9 +877,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   }
 
   .quick-filter { flex: 0 0 auto; }
-
-  /* Menü, düğme satır başına indiğinde de araç çubuğunun içinde açılır. */
-  .column-menu { position: static; }
 
   /* Dar ekranda kalan genişlik kenar çubuğu ve sayfa boşluğu düşülerek bulunur. */
   .task-org-overflow-panel {

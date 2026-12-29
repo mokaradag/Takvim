@@ -417,6 +417,8 @@ export function createOpenAiCompatibleProvider({
   const streamLimits = { ...AI_STREAM_LIMITS, ...overrides };
   const documentLimits = {
     ...streamLimits,
+    // Belge tek olayda gelebilir. JSON zarfı için 16 KiB pay, görünür metin için ayrı bayt sınırı vardır.
+    maxEventChars: Math.min(MAX_RESPONSE_BYTES + 16384, maxResponseBytes + 16384, overrides.maxEventChars ?? Infinity),
     maxTextChars: Math.min(maxResponseBytes, DOCUMENT_STREAM_LIMITS.maxTextChars, overrides.maxTextChars ?? Infinity),
     maxTextBytes: Math.min(maxResponseBytes, overrides.maxTextBytes ?? Infinity),
     maxStreamBytes: Math.min(maxResponseBytes * 64, DOCUMENT_STREAM_LIMITS.maxStreamBytes, overrides.maxStreamBytes ?? Infinity)
@@ -444,7 +446,7 @@ export function createOpenAiCompatibleProvider({
       const stream = typeof onProgress === 'function';
       const response = await send(`${baseUrl}/chat/completions`, {
         method: 'POST',
-        headers: requestHeaders(apiKey, { json: true, ...(stream ? { accept: 'text/event-stream' } : {}) }),
+        headers: requestHeaders(apiKey, { json: true, ...(stream ? { accept: 'text/event-stream, application/json' } : {}) }),
         body: JSON.stringify({ model, messages, stream, ...(stream ? { stream_options: { include_usage: true } } : {}), ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...samplingFields })
       }, signal);
       if (!response.ok) {

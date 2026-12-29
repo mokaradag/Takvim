@@ -4,7 +4,7 @@
  * Not düz metin olarak saklanır; burada üretilen işaretler de yalnızca
  * karakterdir. Bu yüzden liste, Excel çıktısında ve e-postada olduğu gibi okunur.
  */
-const MARKER = /^(\s*)(?:([•*-])|(\d+)([.)]))[ \t]+/;
+const MARKER = /^([\p{Zs}\t]*)(?:([•*-])|(\d+)([.)]))[\p{Zs}\t]+/u;
 const BULLET = '• ';
 
 const lineStart = (text, at) => at === 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
@@ -17,13 +17,17 @@ const readMarker = (line) => {
   return match && { length: match[0].length, indent: match[1], bullet: match[2], number: match[3] && BigInt(match[3]), mark: match[4] };
 };
 
+const nestedLine = (line, indent) => line.startsWith(indent) && /^[\p{Zs}\t]/u.test(line.slice(indent.length)) && line.trim() !== '';
+
 /** Aynı girintideki önceki madde; alt maddeler atlanır, liste kesilmişse `null`. */
 function previousMarker(text, from, { indent }) {
   for (let cursor = from; cursor > 0;) {
     const start = lineStart(text, cursor - 1);
-    const previous = readMarker(text.slice(start, cursor - 1));
+    const line = text.slice(start, cursor - 1);
+    const previous = readMarker(line);
+    if (!previous && (!line.trim() || nestedLine(line, indent))) { cursor = start; continue; }
     if (!previous?.indent.startsWith(indent)) return null;
-    if (previous.indent === indent) return previous;
+    if (previous.indent === indent) return { ...previous, start };
     cursor = start;
   }
   return null;
@@ -36,7 +40,14 @@ function previousMarker(text, from, { indent }) {
 function markerAt(text, from) {
   const marker = readMarker(text.slice(from, lineEnd(text, from)));
   if (!marker || marker.mark !== '.' || marker.number < 1000n || marker.number > 9999n) return marker;
-  return previousMarker(text, from, marker)?.number === marker.number - 1n ? marker : null;
+  let current = marker;
+  while (current.mark === '.' && current.number >= 1000n) {
+    const previous = previousMarker(text, from, current);
+    if (previous?.number !== current.number - 1n) return null;
+    current = previous;
+    from = previous.start;
+  }
+  return marker;
 }
 
 /**
@@ -74,7 +85,8 @@ export function toggleNoteList(text, start, end, kind) {
   }).join('\n');
   const finish = from + insert.length;
   // Tek satırda imleç yazının aynı yerinde kalır; birden çok satır seçili kalır.
-  const caret = Math.max(from, finish - Math.max(0, to - end));
+  const prefix = single && !remove ? readMarker(insert)?.length ?? 0 : 0;
+  const caret = Math.max(from + prefix, finish - Math.max(0, to - end));
   return { from, to, insert, start: single ? caret : from, end: single ? caret : finish };
 }
 
@@ -87,30 +99,32 @@ export function continueNoteList(text, caret) {
   const from = lineStart(text, caret);
   const marker = markerAt(text, from);
   if (!marker || caret < from + marker.length) return null;
-  if (!text.slice(from + marker.length, lineEnd(text, caret)).trim()) {
+  const empty = !text.slice(from + marker.length, lineEnd(text, caret)).trim();
+  if (empty && marker.bullet) {
     return { from, to: lineEnd(text, caret), insert: '', start: from, end: from };
   }
   if (marker.bullet) {
     const insert = `\n${marker.indent}${marker.bullet} `;
     return { from: caret, to: caret, insert, start: caret + insert.length, end: caret + insert.length };
   }
-  const opening = `\n${marker.indent}${marker.number + 1n}${marker.mark} `;
+  const opening = empty ? '' : `\n${marker.indent}${marker.number + 1n}${marker.mark} `;
   let to = lineEnd(text, caret);
-  let rest = text.slice(caret, to);
+  let rest = empty ? '' : text.slice(caret, to);
   for (let order = marker.number + 1n; to < text.length;) {
     const end = lineEnd(text, to + 1);
     const line = text.slice(to + 1, end);
     const next = readMarker(line);
-    if (next && next.indent !== marker.indent && next.indent.startsWith(marker.indent)) {
+    if (!line.trim() || nestedLine(line, marker.indent)) {
       rest += '\n' + line;
       to = end;
       continue;
     }
     if (!next || next.number !== order || next.indent !== marker.indent) break;
-    rest += `\n${next.indent}${order + 1n}${next.mark} ${line.slice(next.length)}`;
+    rest += `\n${next.indent}${empty ? order - 1n : order + 1n}${next.mark} ${line.slice(next.length)}`;
     to = end;
     order += 1n;
   }
+  if (empty) return { from, to, insert: rest, start: from, end: from };
   const at = caret + opening.length;
   return rest === text.slice(caret, to)
     ? { from: caret, to: caret, insert: opening, start: at, end: at }

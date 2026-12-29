@@ -46,7 +46,7 @@ function Elapsed({ value, children = null }) {
 /** Belgenin yanındaki zaman çizgisi: biten adım geçmiş zamanla ve gerçek süresiyle yazılır. */
 function Timeline({ steps, elapsed, status }) {
   return <aside className="ers-side ers-generating" aria-label="Oluşturma durumu">
-    <div className="ers-side-body">
+    <div className="ers-side-body" tabIndex={0}>
       <h3>Rapor hazırlanıyor</h3>
       {status}
       <Elapsed value={elapsed}><Icons.Clock size={13} aria-hidden="true" /> </Elapsed>

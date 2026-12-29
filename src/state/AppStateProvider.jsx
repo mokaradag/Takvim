@@ -44,7 +44,7 @@ import {
   dataReloadSingleFlightOptions
 } from './dataReloadLifecycle.js';
 import {
-  automaticDataRefreshInterval,
+  automaticDataRefreshInterval, refreshAccessLost,
   createAutomaticDataRefreshController,
   supportsAutomaticDataRefresh
 } from './automaticDataRefresh.js';
@@ -155,7 +155,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     return () => persistence.dispose();
   }, [persistence]);
 
+  const refreshMark = useRef(null);
   const runDataReload = useMemo(() => createDataReloadOperation({
+    refreshMark,
     repository,
     persistence,
     getState: () => stateRef.current,
@@ -230,12 +232,13 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [applyStateAction, state.dataStatus, workspaceReady]);
 
   useEffect(() => {
-    if (!workspaceReady || !workspaceWriteReady || state.dataStatus !== 'ready') return;
+    const retained = state.hasLoadedOnce && state.dataStatus === 'error' && !refreshAccessLost(state.loadError);
+    if (!workspaceReady || !workspaceWriteReady || (state.dataStatus !== 'ready' && !retained)) return;
     writeWorkspacePreference({
       workspaceMode: state.workspaceMode,
       selectedProjectId: state.selectedProjectId
     });
-  }, [workspaceReady, workspaceWriteReady, state.dataStatus, state.workspaceMode, state.selectedProjectId]);
+  }, [workspaceReady, workspaceWriteReady, state.dataStatus, state.hasLoadedOnce, state.loadError, state.workspaceMode, state.selectedProjectId]);
 
   /**
    * Açık görevin taslağı bırakılacaksa kullanıcıya sorar.
@@ -980,6 +983,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     saveError: state.saveError,
     lastSavedAt: state.lastSavedAt,
     lastRefreshedAt: state.lastRefreshedAt,
+    refreshMark,
     reloadData,
     retryFailedChanges,
     hasPendingChanges,

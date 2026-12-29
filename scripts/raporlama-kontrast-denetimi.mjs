@@ -144,6 +144,25 @@ export async function studyoDuzenleriKarsitligi(page, { url, kopru, cikti, senar
       await duzenle(baslik, secenek);
       if (baslik === 'Bölüm onayı') await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
       await beklenen(secenek);
+      if (secenek === 'Belge üzerinde' && durum === 'inceleme') {
+        const ust = () => page.locator('.topbar').evaluate((oge) => oge.getBoundingClientRect().top);
+        const ilk = await ust();
+        const bolumler = page.locator('.ers-review-nav button:enabled');
+        for (const dugme of [bolumler.last(), bolumler.first()]) {
+          await dugme.click();
+          assert.equal(await ust(), ilk, 'Bölüm seçimi uygulamanın üst çubuğunu kaydırmamalı.');
+        }
+      }
+      if (secenek === 'Sade kapak') {
+        const kapak = page.getByRole('region', { name: 'Belge önizlemesi' });
+        assert.equal(await kapak.getAttribute('tabindex'), '0', 'Kapak tuvali klavyeyle kaydırılabilmeli.');
+      }
+      if (secenek === 'Metin ve kanıt yan yana' && durum === 'inceleme') {
+        await page.locator('#ers-review-tab-kanit').focus();
+        await page.keyboard.press('Tab');
+        assert.ok(await page.locator('#ers-review-panel-kanit').evaluate((alan) => alan === document.activeElement && alan.matches(':focus-visible')),
+          'Sekmeden sonraki odak görünür kanıt paneline geçmeli.');
+      }
       await olc(`${baslik} · ${secenek} · ${durum}`, { kapsam: '.ers-root', kayan: '.ers-canvas', enAz: 10 });
       if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${durum}-${secenek}.png`.replaceAll(' ', '-') });
     }

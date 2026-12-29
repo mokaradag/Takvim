@@ -426,7 +426,10 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
     }
     if (!text) return;
     if (limits.maxTextBytes != null) {
-      state.textBytes += Buffer.byteLength(text);
+      // İki olay arasına bölünen çift UTF-8'de iki ikame karakteri değil tek karakterdir.
+      const joined = state.highSurrogate && /^[\uDC00-\uDFFF]/u.test(text);
+      state.textBytes += Buffer.byteLength(text) - (joined ? 2 : 0);
+      state.highSurrogate = /[\uD800-\uDBFF]$/u.test(text);
       if (state.textBytes > limits.maxTextBytes) throw invalid('STREAM_TEXT_TOO_LARGE');
     }
     state.textChars += text.length;

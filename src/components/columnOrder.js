@@ -72,8 +72,8 @@ export function moveColumn(order, id, before = null, visible = order) {
   const next = shown.filter(item => item !== id);
   next.splice(before === null ? next.length : next.indexOf(before), 0, id);
   if (next.every((item, index) => item === shown[index])) return order;
-  let index = 0;
-  return order.map(item => available.has(item) ? next[index++] : item);
+  const replacements = next.values();
+  return order.map(item => available.has(item) ? replacements.next().value : item);
 }
 
 /** Bir adım sola (-1) ya da sağa (1) taşımanın hedefi; kenarda `undefined`. */

@@ -120,6 +120,9 @@ test('odak görünümünde Esc yalnızca başka bir iş onu kullanmıyorsa çık
   await press(kabuk.host.querySelector('h1'));
   assert.equal(kabuk.screen.focused, true, 'başka bir yüzeyin kullandığı Esc görünümü kapatmaz');
   window.removeEventListener('keydown', claim);
+  kabuk.host.querySelector('h1').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'Escape', repeat: true }));
+  await settle();
+  assert.equal(kabuk.screen.focused, true, 'basılı tutulan Esc görünümü kapatmaz');
   await press(kabuk.host.querySelector('h1'));
   assert.equal(kabuk.screen.focused, false);
 });
@@ -132,6 +135,8 @@ test('açılışta tam ekran ilk tıklamayı bekler, sayfa yüklemesinde bir kez
   kabuk.render({ preference: 'tarayici', openAtStart: true, ready: true, onView: () => {} });
   key('Escape', kabuk.host.querySelector('h1'));
   assert.equal(tarayici.requests.length, 0, 'Esc tam ekran başlatmaz');
+  kabuk.host.querySelector('h1').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, keyCode: 229 }));
+  assert.equal(tarayici.requests.length, 0, 'IME başlangıcı tam ekran başlatmaz');
   window.addEventListener('click', event => event.stopPropagation(), { capture: true, once: true });
   click(kabuk.host.querySelector('h1'));
   assert.equal(tarayici.requests.length, 0, 'sürüklemenin bastırdığı tıklama tam ekran başlatmaz');

@@ -32,17 +32,16 @@ export function useColumnOrder(table, columns) {
   const context = useContext(ColumnOrderContext);
   const active = Boolean(context && table && columns.length > 1);
   const stored = active ? context.stored : '';
-  const { initial, ids, ordered } = useMemo(() => {
+  const { initial, ids, ordered, saved } = useMemo(() => {
     const keys = columns.map(columnKey);
-    const saved = stored && parseColumnOrders(stored).get(table);
+    const saved = parseColumnOrders(stored).get(table);
     if (!saved) return { initial: keys, ids: keys, ordered: columns };
     const byKey = new Map(columns.map((column) => [columnKey(column), column]));
     const sequence = resolveColumnOrder(keys, saved);
-    return { initial: keys, ids: sequence, ordered: sequence.map((id) => byKey.get(id)) };
+    return { initial: keys, ids: sequence, saved, ordered: sequence.map((id) => byKey.get(id)) };
   }, [table, columns, stored]);
   const save = (order) => {
-    const saved = parseColumnOrders(stored).get(table) ?? [];
-    const missing = saved.filter(key => !initial.includes(key)).slice(0, Math.max(0, MAX_COLUMNS - initial.length));
+    const missing = (saved ?? []).filter(key => !initial.includes(key)).slice(0, Math.max(0, MAX_COLUMNS - initial.length));
     const merged = [...order];
     for (const key of missing) merged.splice(saved.indexOf(key), 0, key);
     context.onChange(writeColumnOrder(stored, table, merged, initial));
@@ -59,7 +58,7 @@ export function useColumnOrder(table, columns) {
     active,
     ids,
     columns: ordered,
-    custom: active && ids.join() !== initial.join(),
+    custom: Boolean(saved),
     drag: active && context.method !== 'menu',
     menu: active && context.method !== 'baslik',
     move,
@@ -75,7 +74,7 @@ const movesOf = (order, visible, moved = () => {}) => (order.active && visible.l
   drag: order.drag,
   menu: order.menu,
   custom: order.custom,
-  reset: order.reset,
+  reset(id) { order.reset(); moved(id); },
   step(id, direction) {
     const before = stepTarget(visible, id, direction);
     if (before !== undefined && order.move(id, before, visible)) moved(id);
@@ -118,15 +117,21 @@ export function ColumnHeadRow({ order, visible = order.ids, as: Row = 'tr', chil
 }
 
 /** Süzgeç kutusu başlık satırının dışında çizilen tablolar için aynı taşıma. */
-export function ColumnMoves({ order, visible, children }) {
-  return <ColumnMovesContext.Provider value={movesOf(order, visible)}>{children}</ColumnMovesContext.Provider>;
+export function ColumnMoves({ order, visible, children, anchor }) {
+  const moved = useRef(null);
+  useLayoutEffect(() => {
+    const row = anchor?.closest('.gantt-table');
+    if (row && moved.current) revealColumn(row, moved.current);
+    moved.current = null;
+  });
+  return <ColumnMovesContext.Provider value={movesOf(order, visible, id => { moved.current = id; })}>{children}</ColumnMovesContext.Provider>;
 }
 
 /** Başlığın kısayolu ve süzgeç kutusunun yeniden yerleşmesi için sütunun yeri. */
 export function useColumnPlace(id) {
   const moves = useContext(ColumnMovesContext);
   const index = moves ? moves.visible.indexOf(id) : -1;
-  return { index, shortcuts: index >= 0 && moves.drag ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined };
+  return { index, sequence: moves?.visible.join(), shortcuts: index >= 0 && moves.drag ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined };
 }
 
 /** Sürüklemeden taşıma: süzgeç kutusunda sıralama düğmelerinin sağında durur. */
@@ -140,7 +145,7 @@ export function ColumnMoveButtons({ id }) {
   const settle = (event) => event.currentTarget.closest('.col-filter-pop')?.style.setProperty('animation', 'none');
   const step = (direction) => (event) => { settle(event); moves.step(id, direction); };
   // Düğme işi bitince kalkar; odak yanındaki taşıma düğmesinde kalır.
-  const reset = (event) => { settle(event); event.currentTarget.nextElementSibling.focus({ preventScroll: true }); moves.reset(); };
+  const reset = (event) => { settle(event); event.currentTarget.nextElementSibling.focus({ preventScroll: true }); moves.reset(id); };
   return (
     <span className="col-filter-move" role="group" aria-label="Sütunun yeri">
       {moves.custom && <button type="button" aria-label="Sütunları açılış sırasına döndür" title="Sütunları açılış sırasına döndür" onClick={reset}><Icons.Undo size={13} aria-hidden="true" /></button>}

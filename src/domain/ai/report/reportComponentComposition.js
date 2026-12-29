@@ -1669,15 +1669,16 @@ export function reportCompositionCaptions(composition) {
 }
 
 /** Metinde anılan başlık numaraları: "Tablo 2'de", "Şekil 1 ve 3". Belgenin kendi başlık etiketidir; anlam çıkarılmaz. */
-const CAPTION_MENTION = /(?<!\p{L})(tablo|şekil)\s+(\d+(?:\s*(?:,|-|–|ve|ile|veya|ya da)\s*\d+)*)/gu;
+const CAPTION_MENTION = /(?<![\p{L}\d])(?:(tablo|şekil)\s+(\d+(?:['’]\p{L}+)?(?:\s*(?:,|[-–]|ve|ile|veya|ya da)\s*\d+(?!\d|\.(?:\s|\d)|[/:]\d)(?:['’]\p{L}+)?)*)|(\d+)\s+numaralı\s+(tablo|şekil)(?!\p{L}))/gu;
 
 // Yalnızca kompozisyonda gerçekten yer alan numaralar gezilir. Metindeki üst uç sınırsız döngü kuramaz.
 function mentionsChangedCaption(text, changed) {
-  for (const [, label, numbers] of text.toLocaleLowerCase('tr').matchAll(CAPTION_MENTION)) {
-    const affected = changed.get(label);
+  for (const [, label, group, ordinal, target] of text.normalize('NFC').toLocaleLowerCase('tr').matchAll(CAPTION_MENTION)) {
+    const numbers = group ?? ordinal;
+    const affected = changed.get(label ?? target);
     if (!affected) continue;
     let previous;
-    for (const [, dash, digits] of numbers.matchAll(/([-–])?\s*(\d+)/gu)) {
+    for (const [, dash, digits] of numbers.matchAll(/(?:([-–])\s*)?(\d+)/gu)) {
       const number = Number(digits);
       if (affected.has(number)) return true;
       if (dash && [...affected].some((n) => n > Math.min(previous, number) && n < Math.max(previous, number))) return true;
@@ -1714,7 +1715,7 @@ export function staleCaptionMentions(sections, before, after, composition) {
     const visible = blocks.get(section.kimlik) ?? [];
     if (visible.some(({ kimlik }) => after.has(kimlik) && before.get(kimlik)?.numara !== after.get(kimlik).numara)) return true;
     return [
-      ...section.bloklar.map(richTextBlockText), section.one_cikan_tespit,
+      section.baslik, ...section.bloklar.map(richTextBlockText), section.one_cikan_tespit,
       ...(section.bilesenler ?? []).flatMap(({ baslik, kaynak }) => [baslik, kaynak?.metin]),
       ...visible.flatMap(componentTexts)
     ].some(text => typeof text === 'string' && mentionsChangedCaption(text, changed));

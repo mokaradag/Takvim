@@ -137,7 +137,7 @@ function list(block, context, { level, style, quotes = 0 }) {
   return block.items.map((item) => !item.length ? paragraph('Liste', '', marker) : item.map((child, index) => {
     // İm yalnızca maddenin ilk paragrafındadır; devamı aynı girintide sürer.
     if (index === 0 && ['paragraph', 'heading'].includes(child.type)) {
-      return paragraph(child.type === 'heading' ? headingStyle(child) : 'Liste', inline(child.children, context), marker);
+      return paragraph(child.type === 'heading' ? headingStyle(child) : 'Liste', inline(child.children, context), (child.keepNext ? KEEP_NEXT : '') + marker);
     }
     const lead = index === 0 ? paragraph('Liste', '', marker) : '';
     return lead + renderBlock(child, context, { level: depth + quotes + 1, style, quotes });

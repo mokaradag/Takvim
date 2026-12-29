@@ -132,6 +132,8 @@ test('yan yana düzende her bölüm kendi kanıtıyla açılır, oklar yalnızca
   const { host, unmount } = openReview('yanyana');
   const title = () => host.querySelector('#ers-review-section-title').textContent;
   const evidence = () => host.querySelector('#ers-review-panel-kanit').textContent;
+  assert.deepEqual([...host.querySelectorAll('[role="tabpanel"]')].map((panel) => [panel.tabIndex, panel.hidden]), [[0, false], [0, true]],
+    'Yalnız görünen inceleme paneline sekme tuşuyla girilir.');
   const arrow = (name) => host.querySelector(`[aria-label="${name}"]`);
   try {
     assert.equal(title(), 'Faaliyetler');
@@ -165,12 +167,17 @@ test('açık işaretli kayıt, bütün bölümler incelense de onayı durdurur v
         click(button('İşaretli kaydı göster', bar));
         assert.ok(document.activeElement.closest('.ers-claim-issue.is-acik'), 'aynı bölümde kayda dönülür');
       }
-      const opened = layout === 'belge' ? document.activeElement : host.querySelector('#ers-review-section-title');
+      assert.ok(document.activeElement.closest('.ers-claim-issue.is-acik'));
+      const opened = layout === 'belge' ? document.activeElement.closest('.ers-review-part').querySelector('[id^="ers-review-section-title"]') : host.querySelector('#ers-review-section-title');
       assert.equal(opened.textContent.replace(/^\d+/u, ''), 'Riskler', layout);
       click(button('İnceledim, kararımı verdim', host.querySelector('.ers-review-card, .ers-review-part:nth-child(2)')));
       assert.match(bar.textContent, /1 işaretli ifade için karar bekleniyor/u);
       click(button('İşaretli kaydı göster', bar));
-      assert.equal(document.activeElement.textContent, layout === 'belge' ? 'Raporun geneli' : document.getElementById('ers-review-tab-rapor').textContent);
+      if (layout === 'belge') assert.equal(document.activeElement, host.querySelector('.is-report .ers-claim-issue.is-acik button:not(:disabled)'));
+      else {
+        assert.equal(document.getElementById('ers-review-tab-rapor').getAttribute('aria-selected'), 'true');
+        assert.equal(document.activeElement, host.querySelector('#ers-review-panel-rapor .ers-claim-issue.is-acik button:not(:disabled)'));
+      }
       click(button('İnceledim, kararımı verdim', host.querySelector('.ers-approval')));
       assert.ok(statement(host), 'bütün kararlar verilince beyan açılır');
     } finally { unmount(); }
@@ -186,7 +193,12 @@ test('belge düzeninde bölümler sırayla akar, kanıt kendi bölümünün alt�
     click(button('Yetkili kanıtlar (1)', parts[1]));
     assert.match(parts[1].textContent, /Riskler dayanağı/u);
     assert.doesNotMatch(parts[0].textContent + parts[2].textContent, /dayanağı/u);
+    const tuval = host.querySelector('.ers-canvas');
+    tuval.style.overflowY = 'auto';
+    tuval.getBoundingClientRect = () => ({ top: 100, bottom: 500 });
+    parts[1].querySelector('h4').getBoundingClientRect = () => ({ top: 650, bottom: 670 });
     click(button('Sıradaki bölüme git', host));
+    assert.equal(tuval.scrollTop, 550, 'yalnızca raporun kendi kaydırma alanı taşınır');
     assert.equal(document.activeElement, parts[1].querySelector('h4'));
     await press('Bu bölümü inceledim');
     assert.equal(host.querySelector('.ers-visually-hidden[role="status"]').textContent, 'Riskler incelendi.');

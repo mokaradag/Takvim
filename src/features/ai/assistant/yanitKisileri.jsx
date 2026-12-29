@@ -3,23 +3,13 @@ import { useMemo } from 'react';
 import { Avatar } from '../../../components/ui';
 import { usePersonLookup } from '../../../components/PeopleDirectoryContext.jsx';
 
-/**
- * Yanıttaki kişilerin fotoğrafı. Yanıt kişiyi yalnızca adıyla taşır; fotoğraf, oturumun zaten yüklediği yetkili
- * rehberden bulunur, istek atılmaz. Kişi kesin değilse (adaş, rehberde olmayan, birimi uymayan) baş harfler kalır:
- * yanlış kişinin yüzü gösterilmez.
- */
-
-// Yalnızca kişi boyutu belli olan kapalı ve eksiksiz kaynaklarda ad dizini kullanılabilir.
-const TASK_SOURCES = new Set(['task-list', 'task-detail', 'task-analytics']);
-
-function findPerson(lookup, { name, detail }, sources, known) {
-  if (!sources.length) return null;
+// Sonuç kümesinin eksiksiz olması, aynı adı taşıyan rehber kaydının kimliğini doğrulamaz.
+function findPerson(lookup, { name, detail }, sources) {
   const entity = sources[0]?.entity;
-  const verified = known && entity?.type === 'person' && entity.id && entity.name === name
-    && sources.every(source => source?.entity?.type === 'person' && source.entity.id === entity.id);
-  const closed = sources.every(source => source?.complete && !source.partial && !source.truncated
-    && (source.kind === 'workload' || (known && TASK_SOURCES.has(source.kind))));
-  const person = verified ? lookup.byId(entity.id) : closed ? lookup.byName(name) : null;
+  if (entity?.type !== 'person' || !entity.id || entity.name !== name) return null;
+  if (!sources.every(source => source?.entity?.type === 'person' && source.entity.id === entity.id
+    && source.entity.name === name && !source.partial && !source.truncated)) return null;
+  const person = lookup.byId(entity.id);
   if (!person || person.name !== name) return null;
   if (!detail) return person;
   const { unit, department, directorate } = person.organization || {};
@@ -40,8 +30,14 @@ const splitLabel = (label) => {
 export function useNamedPeople(labels, sources, known = false) {
   const lookup = usePersonLookup();
   return useMemo(() => {
+    const seen = new Set();
+    const duplicates = new Set();
+    for (const label of labels) {
+      if (seen.has(label)) duplicates.add(label);
+      seen.add(label);
+    }
     const people = new Map(labels.map((label) => {
-      const person = findPerson(lookup, splitLabel(label), sources, known);
+      const person = duplicates.has(label) ? null : findPerson(lookup, splitLabel(label), sources);
       return [label, person || known ? { person } : null];
     }));
     return [...people.values()].some(Boolean) ? people : null;
@@ -54,18 +50,14 @@ export function CardPerson({ label }) {
   return <Avatar name={read.name} lookupPerson={false} size="sm" />;
 }
 
-/** Virgülle ayrılmış adlar; rehberde bulunan kişiler fotoğraflarıyla. */
+/** Adın içinde de virgül bulunabilir. Kişiler yapılandırılmış olarak gelmedikçe metni bölme. */
 export function PeopleNames({ text, sources }) {
-  const labels = useMemo(() => text.split(', '), [text]);
-  const people = useNamedPeople(labels, sources, true);
-  if (!people) return <span className="answer-people">{text}</span>;
+  const lookup = usePersonLookup();
+  const { name, detail } = splitLabel(text);
+  const person = findPerson(lookup, { name, detail }, sources);
   return (
     <span className="answer-people">
-      {labels.map((label, index) => {
-        const words = index < labels.length - 1 ? `${label}, ` : label;
-        const found = people.get(label);
-        return <span key={index} className="answer-person">{found && <PersonMark name={splitLabel(label).name} found={found} />}{words}</span>;
-      })}
+      <span className="answer-person">{(person || !text.includes(',')) && <PersonMark name={name} found={{ person }} />}{text}</span>
     </span>
   );
 }

@@ -940,7 +940,12 @@ Ayarlar · Düzen'den seçilir.
 - **Süre**: üretimi modelin sessizliği (240 saniye) ve toplam sınır (`report.writer.timeoutMs`, varsayılan 15 dakika) keser. İptal model
   isteğini de kapatır; önceki taslak yerinde kalır.
 - **Bölüm onayı**: metin ve kanıtı yan yana okunur (`studioReview`). Bir bölüm değişince yalnız onun incelemesi ve raporun onayı düşer;
-  öteki bölümlerin incelemesi kalır. Yeni üretim incelemeleri taşımaz.
+  bağımsız bir bölümün taşınması incelemesini düşürmez. Kendi tablo veya şekil numarası değişen bölüm ile
+  başlığında ya da içeriğinde değişen numaraya açıkça gönderme yapan bölüm yeniden incelenir.
+  Tablo 2, Şekil 1–3 ve 2 numaralı Tablo gibi numaralı göndermeler belge düzeninden doğrulanır.
+  Aralıklar için kısa çizgi kullanın (Tablo 1–3). Bağlaçla sıralanan numaralar ayrı hedeflerdir.
+  Serbest metindeki konum tarifleri bir bölüm kimliğine bağlı değildir. Sıra değiştiğinde son onaydan önce
+  bu tarifleri gözden geçirin ve mümkünse açık bölüm adlarını kullanın. Yeni üretim incelemeleri taşımaz.
 - **Sayfadan ayrılma**: üretim sürerken başka sayfaya geçilebilir. Stüdyo açık kalır, kenar çubuğundaki Yönetici Raporu
   öğesi üretimin sürdüğünü ya da taslağın hazır olduğunu gösterir. Sekmeyi kapatma tarayıcı onayı ister.
 - **Bilgin ile düzenle**: her eylem kendi ikonuyla ayrılır; uygun olmayan eylem kapalı görünür ve nedeni yazılır.

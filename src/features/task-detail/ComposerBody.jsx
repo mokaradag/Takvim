@@ -42,14 +42,12 @@ export function ComposerBody({ detailed, layout, title, fields, summaries, openG
     return () => observer.disconnect();
   }, [detailed, layout]);
 
-  if (!detailed) {
-    return <div className="composer-body">{title}<div className="composer-column">{place(SHORT_FIELDS, fields)}</div></div>;
-  }
+  const columns = detailed ? DETAILED_COLUMNS[layout] : [{ id: 'short', fields: SHORT_FIELDS }];
   return (
     <div className="composer-body" ref={bodyRef}>
       {title}
-      {DETAILED_COLUMNS[layout].map((column, index) => (
-        <div key={column.id} className={`composer-column is-${column.id}`} role={column.label ? 'group' : undefined} aria-label={column.label}>
+      {columns.map((column, index) => (
+        <div key={column.fields?.includes('note') ? 'note' : column.id} className={`composer-column is-${column.id}`} role={column.label ? 'group' : undefined} aria-label={column.label}>
           <div className="composer-column-body" ref={index ? undefined : firstRef}>
             {column.title && <h3 className="composer-column-title">{column.title}</h3>}
             {column.fields && place(column.fields, fields)}

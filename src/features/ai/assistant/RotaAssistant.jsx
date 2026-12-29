@@ -207,6 +207,9 @@ function useSideColumn(panelRef, enabled, pickerRef, from) {
     const apply = () => {
       const next = node.clientWidth >= from;
       const focused = document.activeElement;
+      if (!next && fits && node.contains(focused) && focused.closest?.('.is-sources')) {
+        node.querySelector('.rota-assistant-thread')?.focus({ preventScroll: true });
+      }
       if (next !== fits && pickerRef && (focused === pickerRef.current || focused?.closest?.('.rota-assistant-side, .rota-assistant-picker, .rota-assistant-head > button, [aria-label="Yeni konuşma"]'))) {
         moved.current = focused?.dataset?.conversation || true;
       }
@@ -812,7 +815,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         {landing && <AssistantQuestions {...welcomeProps} />}
         </PopoversSuspended.Provider>
       </div>
-      {sideFits && layout === 'kaynak' && reading && <aside ref={setSourceSlot} className="rota-assistant-side is-sources" aria-label="Okunan yanıtın kaynakları" />}
+      {sideFits && layout === 'kaynak' && reading && <aside ref={setSourceSlot} tabIndex={0} className="rota-assistant-side is-sources" aria-label="Okunan yanıtın kaynakları" />}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
     </div>
   );

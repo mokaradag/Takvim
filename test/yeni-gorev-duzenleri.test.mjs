@@ -180,6 +180,10 @@ test('liste düğmesi seçili satırları işaretler, ikinci basış işareti ka
 });
 
 test('tek satırda imleç yazının aynı yerinde kalır; satır sonunda biten seçim sonraki satıra taşmaz', () => {
+  for (const line of ['    ', '    İş']) assert.equal(toggleNoteList(line, 0, 0, 'number').start, 7);
+  const years = '2025. yıl\n2026. yıl';
+  assert.equal(applied(years, toggleNoteList(years, 0, years.length, 'bullet')), '• 2025. yıl\n• 2026. yıl');
+  assert.equal(continueNoteList(years, years.length), null);
   const one = toggleNoteList('Bir', 1, 1, 'bullet');
   assert.deepEqual([applied('Bir', one), one.start, one.end], ['• Bir', 3, 3]);
   const back = toggleNoteList('• Bir', 1, 1, 'bullet');
@@ -191,6 +195,8 @@ test('tek satırda imleç yazının aynı yerinde kalır; satır sonunda biten s
 
 test('Enter listeyi sürdürür, sonraki numaraları ilerletir, boş maddede bitirir', () => {
   const next = (text, caret = text.length) => { const edit = continueNoteList(text, caret); return edit && [applied(text, edit), edit.start]; };
+  assert.equal(next('1. A\n2. \n3. B', 8)[0], '1. A\n\n2. B');
+  assert.equal(next('1.\u00a0A\n  devam\n2. B', 4)[0], '1.\u00a0A\n2. \n  devam\n3. B');
   assert.deepEqual(next('• Bir'), ['• Bir\n• ', 8]);
   assert.deepEqual(next('- Bir'), ['- Bir\n- ', 8]);
   assert.deepEqual(next('  2) Bir'), ['  2) Bir\n  3) ', 14]);
@@ -227,8 +233,22 @@ test('yerel düzenleme komutu yoksa son liste değişikliği geri alınır, sonr
   assert.equal(state.selectedTask.description, 'Metin');
   assert.deepEqual([note.selectionStart, note.selectionEnd], [0, 5]);
   click(button('Numaralı liste', view.host));
+  enter(note, 'Metin');
+  assert.equal(state.selectedTask.description, note.value);
+  click(button('Numaralı liste', view.host));
   enter(note, '1. Metin değişti');
   assert.equal(key('z', note, { ctrlKey: true }).defaultPrevented, false);
+});
+
+test('sade ve ayrıntılı görünüm arasında not alanı ile son düzenleme korunur', (t) => {
+  const { view, state } = openWindow(t, { detailed: false });
+  const note = view.host.querySelector('#yeni-gorev-not');
+  enter(note, 'Metin');
+  click(button('Numaralı liste', view.host));
+  view.render({ planDetailsOpen: true });
+  assert.equal(view.host.querySelector('#yeni-gorev-not'), note);
+  assert.equal(key('z', note, { ctrlKey: true }).defaultPrevented, true);
+  assert.equal(state.selectedTask.description, 'Metin');
 });
 
 test('not alanının ortasına yazmak imleci sona atmaz', (t) => {
@@ -269,6 +289,19 @@ test('bugün ve termin aynı güne gelince ikisi de kendi yerinde okunur; bugün
   assert.doesNotMatch(view.host.querySelector('.date-strip-scale').textContent, /21 Ara/);
 });
 
+test('boyut gözlemcisi olmadan tarih yazıları pencereyle yeniden ölçülür', (t) => {
+  const view = mountDom(TaskDateStrip, { task: { ...draft, plannedStart: '2026-12-21', plannedFinish: '2027-02-20' }, referenceDay: '2026-12-21' });
+  t.after(view.unmount);
+  const strip = view.host.querySelector('.date-strip');
+  const label = strip.querySelector('.date-strip-scale > span');
+  label.getBoundingClientRect = () => ({ left: 160, right: 200 });
+  for (const width of [180, 540, 180]) {
+    strip.getBoundingClientRect = () => ({ left: 0, right: width });
+    window.dispatchEvent(new window.Event('resize'));
+    assert.equal(label.firstElementChild.style.visibility, width < 200 ? 'hidden' : '');
+  }
+});
+
 test('sürüklerken yeni tarihler çubuğun üstünde yazar, bırakınca kalkar', (t) => {
   const patches = [];
   const view = mountDom(TaskDateStrip, { task: { ...draft, plannedStart: '2026-12-21', plannedFinish: '2026-12-23' }, referenceDay: '2026-12-21', onChange: (patch) => patches.push(patch) });
@@ -303,6 +336,8 @@ test('sürüklerken Esc yalnız sürüklemeyi bırakır', (t) => {
   assert.equal(view.host.querySelector('.date-strip-live'), null);
   act(() => { bar.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, clientX: 40 })); });
   assert.deepEqual([patches, reached], [[], []]);
+  key('Escape', bar, { repeat: true });
+  assert.deepEqual(reached, [], 'Basılı tutulan Esc pencereye geçmez.');
   key('Escape', bar);
   assert.deepEqual(reached, ['Escape'], 'sürükleme yokken Esc pencereye ulaşır');
 });
@@ -333,6 +368,9 @@ test('boş ilk satır, sıfır, bininci madde ve alt listeler düz metinde korun
   assert.equal(applied('\nMetin', ilk), '1. \nMetin');
   const devam = (s, i = s.length) => applied(s, continueNoteList(s, i));
   assert.equal(devam('000. A'), '000. A\n1. ');
+  assert.equal(devam('1. A\n\n2. B', 4), '1. A\n2. \n\n3. B');
+  assert.equal(devam('999. A\n \n1000. B'), '999. A\n \n1000. B\n1001. ');
+  assert.equal(devam('1. A\n2. \n\n3. C', 8), '1. A\n\n\n2. C');
   assert.equal(devam(devam('999. A') + 'B'), '999. A\n1000. B\n1001. ');
   assert.equal(devam('1. A\n  1. B\n2. C', 4), '1. A\n2. \n  1. B\n3. C');
   for (const alt of ['  1. Alt', '  • Alt\n    2. İç']) {

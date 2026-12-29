@@ -5,6 +5,7 @@ import { ariaSort, ColumnHeading } from './ColumnHeading.jsx';
 import { DateFilterableTH } from './DateFilterableTH.jsx';
 import { FilterableTH } from './ui-extras.jsx';
 import { columnOptions, matchesColumns, sortByColumn } from './tableColumns.js';
+import { ColumnMoveButtons } from './ColumnOrder.jsx';
 import { Icons } from './icons.jsx';
 
 /**
@@ -54,7 +55,7 @@ export function ColumnHead({ column, sort = null, onSort, filter, onFilter, opti
     filter: control ? control.value : filter,
     onFilter: control ? control.onChange : onFilter
   };
-  if (!type) return <th scope="col" data-column={column.key} data-align={column.align} aria-sort={ariaSort(sort)}><ColumnHeading label={column.label} title={column.title} sort={sort} onSort={onSort} /></th>;
+  if (!type) return <th scope="col" data-column={column.key} data-align={column.align} aria-sort={ariaSort(sort)}><ColumnHeading label={column.label} title={column.title} sort={sort} onSort={onSort} /><ColumnMoveButtons id={column.key} /></th>;
   if (type === 'date') return <DateFilterableTH {...shared} presets={column.presets ?? control?.presets} />;
   return (
     <FilterableTH

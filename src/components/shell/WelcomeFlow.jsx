@@ -189,7 +189,7 @@ function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange,
  * seçimler korunur. İlk görev burada kaydedilmez: yazılan başlık olağan yeni
  * görev penceresine taşınır, yetki ve alan denetimleri orada yapılır.
  */
-export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onClose, newTask }) {
+export function WelcomeFlow({ exitFocus, t, setTweak, currentUser, demoData, returning, onClose, newTask }) {
   const { isExecutive, workspace, tasks: allTasks } = useAppState();
   const [step, setStep] = useState(0);
   const [title, setTitle] = useState('');
@@ -224,6 +224,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
 
   return (
     <Stage
+      exitFocus={exitFocus}
       labelledBy={TITLE_ID}
       // İlk adımda iki hat, sonraki her adımda bir hat daha çizilir.
       rings={step + 2}

@@ -284,7 +284,7 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
  * yanına çizilmeyen sayfada `focusOnOpen` odağı ilk denetime taşır.
  */
 export function ColumnFilter({ label, anchor: trigger, type = 'text', options = [], preserveOptionOrder = false, value, onChange, onClose, sort, onSort, numericMin, numericMax, numericUnit, focusOnOpen = false, columnId }) {
-  const { index } = useColumnPlace(columnId);
+  const { sequence } = useColumnPlace(columnId);
   const anchor = React.useContext(PopoversSuspended) ? null : trigger;
   const [q, setQ] = useSx(typeof value === 'string' ? value : '');
   const [sel, setSel] = useSx(Array.isArray(value) ? new Set(value) : new Set());
@@ -377,7 +377,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
     // kiplerden çok daha yüksektir). Yerleşim yeniden ölçülmezse görünüm
     // alanının altında kalan yüksek kip kırpılıyor ve düğmelerine
     // erişilemiyordu (bkz. DateFilterableTH · DateColumnFilter, aynı kural).
-  }, [anchor, type, dateMode, numMode, portaled, onClose, index]);
+  }, [anchor, type, dateMode, numMode, portaled, onClose, sequence]);
 
   if (!anchor && type !== 'date') return null;
 

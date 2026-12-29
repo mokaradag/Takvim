@@ -22,8 +22,8 @@ function kur(t, turns, gorunum = {}, props = {}) {
   const view = mountDom(Panel, { ...ortak, turns });
   const alan = view.host.querySelector('.rota-assistant-thread');
   const olcu = { ust: 0, ek: 0 };
-  const sira = (node) => [...alan.querySelectorAll('[data-turn]')].indexOf(node.closest('[data-turn]'));
-  const boy = () => alan.querySelectorAll('[data-turn]').length * TUR_BOYU + olcu.ek;
+  const sira = (node) => [...alan.getElementsByClassName('rota-assistant-turn')].indexOf(node.closest('.rota-assistant-turn'));
+  const boy = () => alan.getElementsByClassName('rota-assistant-turn').length * TUR_BOYU + olcu.ek;
   const proto = window.HTMLElement.prototype;
   const eski = ['offsetTop', 'offsetHeight'].map((ad) => [ad, Object.getOwnPropertyDescriptor(proto, ad)]);
   Object.defineProperty(proto, 'offsetTop', { configurable: true, get() { return Math.max(0, sira(this)) * TUR_BOYU; } });
@@ -211,6 +211,10 @@ test('sabit satır soru ekrandayken metni yinelemez, geçilince soruyu gösterir
 test('elli soruluk konuşmada her soru listelenir ve kimliğiyle açılır', async (t) => {
   const k = kur(t, turlar(50));
   assert.equal(k.hepsi('.rota-guide-rail > span').length, 50);
+  const son = k.alan.lastElementChild;
+  const okuma = t.mock.method(son, 'hasAttribute');
+  await k.kaydir(10 * TUR_BOYU);
+  assert.equal(okuma.mock.calls.some(call => call.arguments[0] === 'data-turn'), false, 'kaydırmada turlar yeniden taranmaz');
   act(() => k.bul('.rota-guide-rail').click());
   assert.equal(satirlar(k).length, 50);
   enter(document.activeElement, 'Soru 37');

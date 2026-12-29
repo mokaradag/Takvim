@@ -9,7 +9,7 @@ const TOOLS = [
 ];
 
 /** Değişikliği alanın kendi ekleme yolundan yazar: geri al (Ctrl+Z) çalışmaya devam eder. */
-function applyEdit(area, edit, onChange, undo) {
+function applyEdit(area, edit, undo) {
   const before = { text: area.value, start: area.selectionStart, end: area.selectionEnd };
   undo.current = null;
   area.focus();
@@ -18,8 +18,8 @@ function applyEdit(area, edit, onChange, undo) {
     && document.execCommand(edit.insert ? 'insertText' : 'delete', false, edit.insert);
   if (!written) {
     area.setRangeText(edit.insert, edit.from, edit.to, 'end');
+    area.dispatchEvent(new Event('input', { bubbles: true }));
     undo.current = { ...before, after: area.value };
-    onChange(area.value);
   }
   area.setSelectionRange(edit.start, edit.end);
 }
@@ -43,7 +43,7 @@ export function TaskNoteInput({ title, value, onChange, ...area }) {
       undo.current = null;
       event.currentTarget.setRangeText(prior.text, 0, prior.after.length);
       event.currentTarget.setSelectionRange(prior.start, prior.end);
-      onChange(prior.text);
+      event.currentTarget.dispatchEvent(new Event('input', { bubbles: true }));
       return;
     }
     if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -51,7 +51,7 @@ export function TaskNoteInput({ title, value, onChange, ...area }) {
     const edit = selectionStart === selectionEnd ? continueNoteList(text, selectionStart) : null;
     if (!edit) return;
     event.preventDefault();
-    applyEdit(event.currentTarget, edit, onChange, undo);
+    applyEdit(event.currentTarget, edit, undo);
   };
   return (
     <div className="note-input">
@@ -69,7 +69,7 @@ export function TaskNoteInput({ title, value, onChange, ...area }) {
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 const node = ref.current;
-                applyEdit(node, toggleNoteList(node.value, node.selectionStart, node.selectionEnd, kind), onChange, undo);
+                applyEdit(node, toggleNoteList(node.value, node.selectionStart, node.selectionEnd, kind), undo);
               }}
             >
               <ToolIcon size={15} />

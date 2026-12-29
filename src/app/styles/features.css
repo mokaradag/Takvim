@@ -391,6 +391,7 @@
   position: absolute;
   z-index: calc(var(--z-sticky) + 3);
   inset: 0 0 auto var(--task-selection-width);
+  max-height: min(100%, max(80px, var(--app-viewport-h, 100vh) * .4));
   min-height: calc(var(--bulk-height) + 1px);
   border-bottom: 1px solid var(--border);
 }
@@ -408,7 +409,8 @@
 .tasks-bulk-bar[data-placement="alt"] {
   position: absolute;
   z-index: calc(var(--z-sticky) + 3);
-  bottom: 48px;
+  bottom: 8px;
+  max-height: min(90%, var(--app-viewport-h, 100vh) * .4);
   inset-inline: 12px;
   width: max-content;
   max-width: calc(100% - 24px);
@@ -431,7 +433,7 @@
 @container toplu-islem (max-width: 480px) {
   .tasks-bulk-count { margin-right: 2px; }
   .tasks-bulk-bar .btn.ghost { width: 30px; padding: 0; }
-  .tasks-bulk-bar .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tasks-bulk-bar .btn > span:not(.app-spinner) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 /* Başlığın gerçek yüksekliği yazı ölçeği ve uyarı sayısıyla değişir. */
 .tasks-table-card[data-covered] .tasks-table thead th { height: var(--bulk-size, 41px); }
@@ -441,7 +443,7 @@
   .tasks-bulk-bar[data-placement="alt"] .tasks-bulk-count { margin-right: 4px; }
   .tasks-bulk-bar[data-placement="alt"] > .tasks-bulk-hint { flex-basis: 100%; }
   .tasks-bulk-bar[data-placement="alt"] .btn.ghost { width: 32px; padding: 0; }
-  .tasks-bulk-bar[data-placement="alt"] .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tasks-bulk-bar[data-placement="alt"] .btn > span:not(.app-spinner) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 .task-action-dialog.schedule-modal { width: min(460px, 100%); }
@@ -795,7 +797,8 @@
 }
 
 .detail-list-table th { border-bottom-color: var(--border); }
-.detail-list-table td:first-child { min-width: 200px; }
+.detail-list-table:not(.enterprise-table) td:first-child,
+.detail-list-table .request-title-cell { min-width: 200px; }
 
 .detail-list-table small {
   display: block;

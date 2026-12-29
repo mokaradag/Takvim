@@ -505,8 +505,23 @@ test('hiç bitmeyen ve iptali yok sayan üretim zorla kapanınca gözcü kaynakl
   assert.equal(getEventListeners(generationSignal, 'abort').length, 0);
 });
 
+// İlerleme adımlarını işlemci yükünden bağımsız olarak gözcüyle aynı saatte yürüt.
+function generationClock(t) {
+  let saat = 0;
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  t.mock.method(performance, 'now', () => saat);
+  return async (count, ms) => {
+    for (let index = 0; index < count; index += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+      saat += ms;
+      t.mock.timers.tick(ms);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+}
+
 test('gerçek ilerleme uzun üretimi canlı tutar ve seyreltilmiş progress olaylarıyla bildirilir', async (t) => {
-  holdLoop(t);
+  const advance = generationClock(t);
   const { turn, released } = fakeTurn();
   const response = assistantStreamResponse(turn, {
     keepaliveMs: 5, stallMs: 50, progressEventMs: 40,
@@ -519,7 +534,9 @@ test('gerçek ilerleme uzun üretimi canlı tutar ve seyreltilmiş progress olay
       return finalAnswer(turn, 'Uzun düşünmenin yanıtı');
     }
   });
-  const events = parseSseText(await response.text()).events.map((event) => event.event);
+  const reading = response.text();
+  await advance(20, 8);
+  const events = parseSseText(await reading).events.map((event) => event.event);
   assert.equal(events.at(-1), 'done', 'ilerleyen üretim kesilmedi');
   const progress = events.filter((event) => event === 'progress').length;
   assert.ok(progress >= 1 && progress <= 6, `ilerleme olayları seyreltilir (${progress})`);
@@ -867,7 +884,7 @@ test("üretim duraklaması kısa olsa da teslim geri basıncının ayrı sınır
 });
 
 test("gizli ilerleme yavaş okuyucuya çerçeve yığmadan üretimi canlı tutar", async (t) => {
-  holdLoop(t);
+  const advance = generationClock(t);
   const { turn, released } = fakeTurn();
   const { QUEUE_HIGH_WATER_MARK } = await import('../src/server/ai/assistant/assistantStreamResponse.js');
   let produced = 0;
@@ -878,7 +895,7 @@ test("gizli ilerleme yavaş okuyucuya çerçeve yığmadan üretimi canlı tutar
       await new Promise((resolve) => { complete = resolve; });
       return finalAnswer(turn);
     } });
-  while (!complete) await pause(5);
+  await advance(QUEUE_HIGH_WATER_MARK * 4, 2);
   assert.equal(produced, QUEUE_HIGH_WATER_MARK * 4);
   assert.equal(released(), 0, 'görünmeyen ilerleme canlıdır');
   complete();

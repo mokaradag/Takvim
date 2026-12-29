@@ -16,7 +16,7 @@ function GuideArticle({ topic, part, request, actions, headingRef }) {
     } else if (body.current) body.current.scrollTop = 0;
   }, [topic, part, request]);
   return (
-    <article ref={body} className="guide-article" aria-labelledby={base}>
+    <article ref={body} tabIndex={0} className="guide-article" aria-labelledby={base}>
       <h2 id={base} ref={headingRef} tabIndex={-1}>{topic.title}</h2>
       <p className="guide-intro">{topic.intro}</p>
       {topic.parts.map((item, index) => (
@@ -25,11 +25,19 @@ function GuideArticle({ topic, part, request, actions, headingRef }) {
           <GuideSteps part={item} actions={actions} />
         </section>
       ))}
+      <GuideNotes topic={topic} />
+    </article>
+  );
+}
+
+function GuideNotes({ topic }) {
+  return (
+    <>
       {topic.keys && <section><h3>Kısayollar</h3><dl>{topic.keys.map(([keys, text]) => (
         <div key={text}><dt>{keys.map((name) => <kbd key={name}>{name}</kbd>)}</dt><dd>{text}</dd></div>
       ))}</dl></section>}
       {topic.notes && <section><h3>Bilmeniz iyi olur</h3><ul>{topic.notes.map((note) => <li key={note}><GuideText>{note}</GuideText></li>)}</ul></section>}
-    </article>
+    </>
   );
 }
 
@@ -57,7 +65,7 @@ function GuideIndex({ topics, query, active, onPick }) {
 function GuideQuestions({ topics, actions, part: opened, selected }) {
   const [query, setQuery] = useState('');
   const root = useRef(null);
-  const found = searchGuide(topics, query).filter(({ parts }) => parts.length);
+  const found = searchGuide(topics, query);
   useEffect(() => {
     const target = root.current?.querySelector('details[data-opened] summary, [data-selected] > h3');
     target?.scrollIntoView({ block: 'center' });
@@ -77,6 +85,7 @@ function GuideQuestions({ topics, actions, part: opened, selected }) {
               <GuideSteps part={part} actions={actions} />
             </details>
           ))}
+          {query.trim() && <GuideNotes topic={topic} />}
         </section>
       ))}
     </div>
@@ -89,7 +98,7 @@ export function HelpView({ topics, layout, target, onTarget, actions }) {
   const [listOpen, setListOpen] = useState(false);
   const heading = useRef(null);
   const topic = topics.find(({ id }) => id === target?.topic) || topics[0];
-  if (layout === 'sorular') return <GuideQuestions topics={topics} actions={actions} selected={target?.topic} part={target?.part} />;
+  if (layout === 'sorular') return <GuideQuestions key={target?.revision} topics={topics} actions={actions} selected={target?.topic} part={target?.part} />;
   const pick = (next, part) => {
     onTarget({ topic: next.id, part });
     // Dar ekranda liste kapanır; odak, açılan konunun başlığına geçer.
@@ -112,23 +121,24 @@ export function HelpView({ topics, layout, target, onTarget, actions }) {
 export function GuidePanel({ topics, topic, part, requested, actions, onTarget, onAll, onClose }) {
   const [query, setQuery] = useState('');
   const heading = useRef(null);
+  const showPart = useRef(requested);
   useEffect(() => {
     setQuery('');
     if (requested && !part) heading.current?.focus({ preventScroll: true });
   }, [topic, part, requested]);
   return (
     <aside className="guide-panel" aria-label="Kullanım Rehberi" onKeyDown={(event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       onClose();
     }}>
       <header>
-        <GuideSearch value={query} onChange={setQuery} />
+        <GuideSearch value={query} onChange={value => { showPart.current = false; setQuery(value); }} />
         <button type="button" className="icon-btn" aria-label="Rehberi kapat" title="Kapat (Esc)" onClick={onClose}><Icons.Close size={16} aria-hidden="true" /></button>
       </header>
       {query.trim()
         ? <nav className="guide-topics" aria-label="Rehber konuları"><GuideIndex topics={topics} query={query} active={topic.id} onPick={(next, nextPart) => { setQuery(''); onTarget({ topic: next.id, part: nextPart }); }} /></nav>
-        : <GuideArticle key={topic.id} topic={topic} part={part} actions={actions} headingRef={heading} />}
+        : <GuideArticle key={topic.id} topic={topic} part={showPart.current ? part : null} actions={actions} headingRef={heading} />}
       <footer><button type="button" className="btn ghost sm" onClick={onAll}>Bütün konular <Icons.ArrowRight size={14} aria-hidden="true" /></button></footer>
     </aside>
   );

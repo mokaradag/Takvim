@@ -641,7 +641,11 @@ button.date-strip-bar.is-plan {
 .date-strip-live {
   position: absolute;
   bottom: calc(100% - 2px);
-  left: clamp(64px, var(--at), calc(100% - 64px));
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
   z-index: 3;
   padding: 3px 8px;
   border-radius: 6px;
@@ -649,9 +653,9 @@ button.date-strip-bar.is-plan {
   color: var(--bg-elev);
   font-size: 12px;
   font-weight: 600;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: center;
   pointer-events: none;
-  transform: translateX(-50%);
 }
 
 /* İlişkiler: her satır bir görev; adı o görevi açar. */

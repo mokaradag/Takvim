@@ -2,7 +2,7 @@ import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, 
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
-import { reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { reportCompositionCaptions, staleCaptionMentions, reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { elapsedLabel } from '../../../../lib/elapsed.js';
 import { appZoom } from '../../../../lib/zoom.js';
 
@@ -268,7 +268,7 @@ export function findStudioScrollContainer(element) {
   return parent;
 }
 
-export function revealStudioElement(element) {
+export function revealStudioElement(element, { alignStart = false, behavior = 'instant' } = {}) {
   const scroller = findStudioScrollContainer(element);
   if (!scroller) return;
   const viewport = scroller.getBoundingClientRect();
@@ -277,7 +277,17 @@ export function revealStudioElement(element) {
   const scrollPadding = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
   const visibleTop = viewport.top + scrollPadding * zoom;
   const topOffset = target.top - visibleTop;
-  const bottomOffset = target.bottom - viewport.bottom;
+  if (alignStart) {
+    const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+    const top = scroller.scrollTop + topOffset / zoom - margin;
+    if (scroller.scrollTo) scroller.scrollTo({ top, behavior });
+    else scroller.scrollTop = top;
+    return;
+  }
+  const bar = element.closest?.('.ers-review')?.querySelector('.ers-review-bar');
+  const bottom = bar && !bar.contains(element) && getComputedStyle(bar).position === 'sticky'
+    ? Math.min(viewport.bottom, bar.getBoundingClientRect().top) : viewport.bottom;
+  const bottomOffset = target.bottom - bottom;
   // Görünüm ölçüleri yakınlaştırılmış, scrollTop ise yerleşim pikselidir.
   if (topOffset < 0 || bottomOffset > 0) {
     const offset = topOffset < 0 ? topOffset : Math.min(topOffset, bottomOffset);
@@ -305,15 +315,30 @@ export function limitStudioText(text, max, fallback) {
   return characters.length <= max ? normalized : fallback === undefined ? characters.slice(0, max).join('') : fallback;
 }
 
-/** İçeriği kayıtlı belgeden farklı bölümler. Yalnızca yeri değişen bölüm bunlardan değildir: incelemesi geçerli kalır. */
-export function studioPendingSections(doc, savedDoc) {
+/** İçeriği, numarası veya gönderme hedefi değişen bölümler. Salt taşıma incelemeyi düşürmez. */
+export function studioPendingSections(doc, savedDoc, composition = null, preview = null) {
   if (doc === savedDoc) return new Set();
   const savedSections = new Map((savedDoc?.bolumler ?? []).map((section) => [section.kimlik, section]));
-  return new Set(doc.bolumler.filter((section) => {
+  const pending = new Set(doc.bolumler.filter((section) => {
     const saved = savedSections.get(section.kimlik);
     const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
     return saved && richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight });
   }).map(({ kimlik }) => kimlik));
+  if (!composition?.bolumler?.length || !savedDoc) return pending;
+  const moved = doc.bolumler.some(({ kimlik }, index) => savedDoc.bolumler[index]?.kimlik !== kimlik);
+  if (!moved && !preview) return pending;
+  const before = reportCompositionCaptions(composition);
+  if (!preview) {
+    const sections = new Map(composition.bolumler.map(section => [section.kimlik, section]));
+    const ordered = [];
+    for (const { kimlik } of doc.bolumler) {
+      if (sections.has(kimlik)) ordered.push(sections.get(kimlik));
+      sections.delete(kimlik);
+    }
+    preview = reportCompositionCaptions({ bolumler: [...ordered, ...sections.values()] });
+  }
+  for (const id of staleCaptionMentions(doc.bolumler, before, preview, composition)) pending.add(id);
+  return pending;
 }
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];

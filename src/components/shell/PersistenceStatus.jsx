@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { DATA_STALE_AFTER_MS } from '../../state/automaticDataRefresh.js';
+import { DATA_STALE_AFTER_MS, refreshAge } from '../../state/automaticDataRefresh.js';
 import { Icons } from '../icons';
 import { Spinner } from '../Loader';
 import { useDataLifecycle } from '../../state/hooks';
@@ -13,6 +13,7 @@ export function PersistenceStatus({ actual = false }) {
     saveError,
     lastSavedAt,
     lastRefreshedAt,
+    refreshMark,
     dataStatus,
     loadError,
     hasLoadedOnce,
@@ -35,11 +36,11 @@ export function PersistenceStatus({ actual = false }) {
   const [expired, setExpired] = useState(null);
   useEffect(() => {
     if (!actual || !lastRefreshedAt || !hasLoadedOnce) return undefined;
-    const remaining = new Date(lastRefreshedAt).getTime() + DATA_STALE_AFTER_MS - Date.now();
+    const remaining = DATA_STALE_AFTER_MS - refreshAge(lastRefreshedAt, refreshMark?.current);
     if (!Number.isFinite(remaining)) return undefined;
     const timer = setTimeout(() => setExpired(lastRefreshedAt), Math.max(0, remaining));
     return () => clearTimeout(timer);
-  }, [actual, lastRefreshedAt, hasLoadedOnce]);
+  }, [actual, lastRefreshedAt, hasLoadedOnce, refreshMark]);
   const stale = actual && hasLoadedOnce && lastRefreshedAt && expired === lastRefreshedAt;
   const details = describeSaveError(saveError);
   // Veri zaten yüklüyse başarısız bir tazeleme uygulamayı kapatmaz; kullanıcı
@@ -140,7 +141,7 @@ export function PersistenceStatus({ actual = false }) {
       {!isSaving && !details && !refreshFailed && stale && (
         <p className="persistence-status-message">Veriler güncel olmayabilir. Son güncelleme {refreshedAt}.</p>
       )}
-      {!isSaving && !details && !refreshFailed && !stale && showSaved && (
+      {!isSaving && !details && showSaved && (
         <span className="persistence-status-line"><Icons.Check size={13} /> Kaydedildi</span>
       )}
     </div>

@@ -18,6 +18,11 @@ async function esitHiza(tablo, baglam) {
 
 /** Başlığı fareyle tutup hedef sütunun sol ya da sağ yarısına götürür. */
 async function tut(page, tablo, id, hedef, { yarim = 'sol', birak = true } = {}) {
+  // Hedefi önce görünür alana al. Kenar kaydırması ayrı senaryoda sınanır.
+  await tablo.locator('thead [data-column="' + hedef + '"]').evaluate(node => {
+    const limit = node.parentElement.querySelector('[data-pinned="end"]')?.getBoundingClientRect().left;
+    if (limit && node.getBoundingClientRect().right > limit - 56) node.scrollIntoView({ inline: 'center', block: 'nearest' });
+  });
   const kaynak = await tablo.locator(`thead [data-column="${id}"]`).boundingBox();
   const varis = await tablo.locator(`thead [data-column="${hedef}"]`).boundingBox();
   await page.mouse.move(kaynak.x + 14, kaynak.y + kaynak.height / 2);
@@ -111,6 +116,23 @@ export async function sutunDokunmatik(page) {
   const kap = page.locator('.tasks-table-scroll');
   await tablo.locator('tbody tr').first().waitFor();
   assert.equal(page.context().browser().browserType().name(), 'chromium', 'Dokunmatik kabulü Chromium CDP kullanır.');
+  const menu = page.locator('.column-menu > summary');
+  await menu.tap();
+  const panel = page.locator('.column-menu-pop');
+  await panel.waitFor();
+  await page.waitForFunction(() => {
+    const box = document.querySelector('.column-menu-pop').getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight;
+  });
+  for (const selector of ['.column-menu-grip', 'input[type="checkbox"]']) {
+    const reachable = await panel.locator(selector).first().evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    });
+    assert.ok(reachable, 'Sütun menüsündeki seçim ve taşıma alanları erişilebilir olmalı.');
+  }
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
   const cdp = await page.context().newCDPSession(page);
   const dokun = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const proje = await tablo.locator('thead [data-column="proje"]').boundingBox();

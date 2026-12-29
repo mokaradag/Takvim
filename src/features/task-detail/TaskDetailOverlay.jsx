@@ -12,6 +12,7 @@ import {
 } from '../../state/hooks';
 import { projectWriteFailure, resolveTaskMutationAccess, taskCreationScopeInProject } from '../../state/projectWritePolicy.js';
 import { resolveTaskEditorAccess, taskEditorPatch } from '../../state/taskEditorCommit.js';
+import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { ReadOnlyTaskDrawer } from './ReadOnlyTaskDrawer';
 import { TaskComposer } from './TaskComposer';
 import { TaskDrawer } from './TaskDrawer';
@@ -27,7 +28,13 @@ function TaskEditor({
   const [restoreFocusRef] = useState(() => {
     const active = typeof document === 'undefined' ? null : document.activeElement;
     if (!active?.closest?.('.task-window')) openerRef.current = commandOpener?.current || active;
-    return openerRef;
+    return {
+      get current() {
+        const opener = openerRef.current;
+        if (opener?.isConnected && !opener.closest?.('[hidden], [inert]') && opener !== document.body) return opener;
+        return document.querySelector('.app.is-focus-view .hero-title') ?? opener;
+      }
+    };
   });
   const [displayTask, setDisplayTask] = useState(task);
   const [saving, setSaving] = useState(false);
@@ -329,7 +336,7 @@ function TaskEditor({
       if (!result?.ok) stepFocusRef.current = null;
     }
   };
-  if (!resolveTaskMutationAccess(writeState, task.id, {}).ok) return <ReadOnlyTaskDrawer task={task} onClose={closeTask} restoreFocusRef={restoreFocusRef} {...windowProps} />;
+  if (!resolveTaskMutationAccess(writeState, task.id, {}).ok) return <ReadOnlyTaskDrawer task={task} calendar={resolveTaskCalendar(task, projects, calendars)} onClose={closeTask} restoreFocusRef={restoreFocusRef} {...windowProps} />;
   const draftAccess = resolveTaskEditorAccess(writeState, task.id, pendingRef.current.get(task.id)?.patch);
   return (
     <TaskDrawer

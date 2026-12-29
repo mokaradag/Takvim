@@ -1133,6 +1133,8 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 /* Kalıcılaştırma bildirimi: sağ alt köşenin tek sahibi. */
 .persistence-status {
+  overflow-y: auto;
+  max-height: calc(var(--app-viewport-h, 100vh) - 36px);
   position: fixed;
   right: 18px;
   bottom: 18px;
@@ -1143,6 +1145,16 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   border-radius: var(--r-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
+}
+
+.app[data-assistant] ~ .persistence-status:not(.is-error) {
+  pointer-events: none;
+}
+
+.app[data-assistant] ~ .persistence-status {
+  bottom: auto;
+  top: 10px;
+  max-height: min(40%, 240px);
 }
 
 .persistence-status.is-error {
@@ -1285,8 +1297,8 @@ body:has(.sidebar-is-mobile .sidebar[data-keyboard-open="true"]) .persistence-st
 
 .is-focus-view > .main > .topbar .brand-mark-needle { animation: none; }
 
+.is-focus-view > .main > .topbar .topbar-title { flex: none; }
 .is-focus-view > .main > .topbar h1 {
-  flex: none;
   font-size: 14px;
 }
 

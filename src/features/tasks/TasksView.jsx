@@ -1,6 +1,6 @@
 'use client';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
@@ -24,6 +24,7 @@ import { taskColumnOptions } from './taskColumnOptions.jsx';
 import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from './taskTableFacets.js';
 import { TASK_TABLE_PAGE_SIZE, TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
+import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
 import { TaskColumnMenu } from './TaskColumnMenu.jsx';
 import { COMPACT_COLUMNS, TASK_COLUMNS, isFilterActive, parseHiddenColumns, visibleTaskColumns } from './taskColumns.js';
 import { EMPTY_TASK_FILTERS, isQuickFilterActive, quickFilterCount, taskQuickFilters, toggleQuickFilter } from './taskQuickFilters.js';
@@ -189,6 +190,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   };
   const hasAnyFilter = hasOrgSelection(organization.selection) || search || Object.values(colFilter).some(isFilterActive);
 
+  const suspended = useContext(PopoversSuspended);
   const placement = resolveBulkPlacement(bulkPlacement);
   const selecting = taskSelection.selectedTasks.length > 0;
   if (deleted && (selecting || deleted.scope !== taskSelection.scope)) setDeleted(null);
@@ -240,7 +242,6 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
             })}
           </div>
           <span className="muted tabular tasks-count" role="status">
-            {deleted && <span className="tasks-bulk-result"><Icons.Check size={14} aria-hidden="true" />{deleted.message}</span>}
             {filtered.length} / {tasks.length} görev
           </span>
           {hiddenSort && (
@@ -258,6 +259,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
           {newTask && <NewTaskButton newTask={newTask} labelled />}
           {placement === 'suzgec' && bulkActions}
         </div>
+        {deleted && <span role="status" className="tasks-bulk-result"><Icons.Check size={14} aria-hidden="true" />{deleted.message}</span>}
       </div>
 
       <div className="tasks-table-card" data-covered={placement === 'baslik' && selecting ? '' : undefined}>
@@ -265,6 +267,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
         <div className="tasks-table-scroll">
           <table className="tbl tasks-table" aria-label="Görevler">
             <thead>
+              <PopoversSuspended.Provider value={suspended || (placement === 'baslik' && selecting)}>
               <ColumnHeadRow order={order} visible={[...columns]}>
                 <th className="tasks-select-col" data-pinned="start">
                   <PageSelectionCheckbox selection={taskSelection} rowCount={paged.rows.length} />
@@ -273,6 +276,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                 {order.columns.filter((column) => columns.has(column.id)).map(heading)}
                 {!compact && <th className="tasks-actions-col" data-pinned="end" aria-label="İşlemler" />}
               </ColumnHeadRow>
+              </PopoversSuspended.Provider>
             </thead>
             <tbody>
               {filtered.length === 0 && (
@@ -314,9 +318,9 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
             </tbody>
           </table>
         </div>
+        {placement === 'alt' && bulkActions}
       </div>
       <TaskTablePagination showDateLegend page={paged.page} pageCount={paged.pageCount} setPage={paged.setPage} />
-      {placement === 'alt' && bulkActions}
     </div>
   );
 }

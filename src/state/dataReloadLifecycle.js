@@ -33,6 +33,7 @@ export function createDataReloadOperation({
   applyStateAction,
   requestGuard,
   beginInboxRead = null,
+  refreshMark = { current: null },
   now = () => new Date().toISOString()
 }) {
   return async function runDataReload({
@@ -77,11 +78,13 @@ export function createDataReloadOperation({
         const rebased = preserveFailedTaskUpdates
           ? persistence.rebaseFailedTaskUpdates(result.snapshot)
           : { snapshot: result.snapshot, missingTaskIds: [] };
+        const refreshedAt = now();
+        refreshMark.current = { iso: refreshedAt, tick: performance.now() };
         applyStateAction({
           type: 'data/load-success',
           snapshot: rebased.snapshot,
           preserveSaveError: preserveFailedTaskUpdates && persistence.hasFailedTaskUpdates(),
-          refreshedAt: now(),
+          refreshedAt,
           inboxSequence
         });
         if (rebased.missingTaskIds.length) {
@@ -95,7 +98,7 @@ export function createDataReloadOperation({
           applyStateAction({ type: 'persistence/failure', error });
           return { ok: false, error };
         }
-      } else if (!backgroundRefresh || shouldSurfaceAutomaticRefreshFailure(result.error, getState().lastRefreshedAt)) {
+      } else if (!backgroundRefresh || shouldSurfaceAutomaticRefreshFailure(result.error, getState().lastRefreshedAt, Date.now(), refreshMark.current)) {
         applyStateAction({ type: 'data/load-error', error: result.error });
       }
       return result;

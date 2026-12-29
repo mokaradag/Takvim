@@ -284,3 +284,11 @@ test('Sayı görünümündeki talep ve karar iletileri ölçü değildir', () =>
     assert.deepEqual(turler(satirlar), []);
   }
 });
+
+test('ilgisiz grafik ve adaş satırları sıralama çubuklarını kaldırmaz', () => {
+  const blok = parse('- **Ali** — **5** görev 【R1】\n- **Ali** — **3** görev 【R1】\n- **Ayşe** — **2** görev 【R1】')[0];
+  const items = [{ label: 'Ali', value: 3 }, { label: 'Ayşe', value: 2 }];
+  assert.deepEqual(rankedList(blok, [{ evidence: ['R2'], items }]), [1, 0.6, 0.4]);
+  const tekil = parse('- **A** — **5** görev 【R1】\n- **B** — **3** görev 【R1】\n- **C** — **2** görev 【R1】')[0];
+  assert.deepEqual(rankedList(tekil, [{ evidence: ['R1'], items: ['X', 'Y', 'Z'].map(label => ({ label })) }]), [1, 0.6, 0.4]);
+});

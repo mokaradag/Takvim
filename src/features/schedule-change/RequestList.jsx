@@ -50,7 +50,7 @@ export function RequestList({ rows, openKey, onOpen, label, grouped = false }) {
 
 function TitleCell({ row, open, expandable, onOpen }) {
   return (
-    <td>
+    <td className="request-title-cell">
       <button type="button" className="detail-task-link" aria-expanded={expandable ? open : undefined} onClick={(event) => onOpen(row, event.currentTarget)}>
         {row.taskTitle} {expandable && open ? <Icons.ChevronDown size={12} /> : <Icons.ChevronRight size={12} />}
       </button>

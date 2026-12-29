@@ -11,7 +11,7 @@ setAppDateDisplayFormat('dd/mm/yyyy');
 // dönüşte de aynı çerçeve kalır; ekran boşalıp yeniden kurulmaz.
 function OpeningFrame() {
   return (
-    <div className="stage theme-dark">
+    <div className="stage theme-dark is-opening-frame">
       <header className="stage-head"><span className="stage-brand"><AppLogo size={26} /> MERGEN Rota</span></header>
     </div>
   );

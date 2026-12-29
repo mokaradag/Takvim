@@ -1,6 +1,6 @@
 'use client';
 import { assistantMarkdownText } from './assistantMarkdown.js';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { ASSISTANT_MODES, assistantModeLabel } from '../../../domain/ai/assistantContract.js';
 import { Avatar } from '../../../components/ui';
@@ -185,10 +185,18 @@ function LongQuestion({ content }) {
   useEffect(() => {
     const node = text.current;
     if (open || !node || typeof ResizeObserver !== 'function') return undefined;
-    const observer = new ResizeObserver(() => setClamped(node.scrollHeight > node.clientHeight + 1));
+    const observer = new ResizeObserver(() => {
+      const clipped = node.scrollHeight > node.clientHeight + 1;
+      if (!clipped && node.nextElementSibling === document.activeElement) node.closest('.rota-assistant-user')?.focus();
+      setClamped(clipped);
+    });
     observer.observe(node);
     return () => observer.disconnect();
   }, [content, open]);
+  useLayoutEffect(() => {
+    const more = text.current?.nextElementSibling;
+    if (!open && more && more === document.activeElement) more.scrollIntoView?.({ block: 'nearest' });
+  }, [open]);
   return (
     <>
       <p ref={text} className={`rota-assistant-user-text${open || typeof ResizeObserver !== 'function' ? '' : ' is-short'}`}><span className="sr-only">Siz: </span>{content}</p>
@@ -243,10 +251,22 @@ export function AssistantTurn({ turn, asker = null, reducedMotion = false, progr
   const { user, answer } = turn;
   const { status, active, complete, hasText, partial, failure, notice, unfinished } = answerState(answer, reconciling);
   // Yanıt bu görünüm açıkken hazırlandı mı? Metin ve tamamlanma aynı anda gelse de bilinir.
+  const section = useRef(null);
+  const noticeFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (!notice && noticeFocused.current) {
+      noticeFocused.current = false;
+      if (complete && document.activeElement === document.body) {
+        section.current?.querySelector('.rota-assistant-user')?.focus({ preventScroll: true });
+      }
+    }
+  }, [notice, complete]);
   const [prepared, setPrepared] = useState(active);
   if (active && !prepared) setPrepared(true);
   return (
-    <section className="rota-assistant-turn" data-turn={turn.key}>
+    <section className="rota-assistant-turn" data-turn={turn.key} ref={section}
+      onFocusCapture={event => { noticeFocused.current = Boolean(event.target.closest('.rota-assistant-notice-actions')); }}
+      onBlurCapture={event => { if (event.relatedTarget) noticeFocused.current = false; }}>
       <UserMessage content={user.content} contextTrimmed={turn.contextTrimmed} asker={asker} />
       <div className={`rota-assistant-answer is-${status}`} aria-busy={active || undefined}>
         <span className="sr-only">Bilgin: </span>
@@ -277,9 +297,10 @@ export function AssistantTurn({ turn, asker = null, reducedMotion = false, progr
 export function AssistantThread({ conversationKey, turns, asker = null, progress = null, retryKey = null, reconciling = false, onRetry, onAction, reducedMotion = false, appearance = DEFAULT_APPEARANCE, headSlot = null, sourceSlot = null, children = null }) {
   const last = turns[turns.length - 1];
   const status = last?.answer?.status || '';
+  const reading = useRef(null);
   const { scrollRef, following, jump, goTo, handlers } = useConversationFollow({
     conversationKey,
-    turnCount: turns.length,
+    reading, turnCount: turns.length,
     hasNotice: Boolean(children),
     growth: `${status}:${last?.answer?.content?.length || 0}:${progress?.steps?.length || 0}`,
     waiting: status === 'waiting' || status === 'streaming',
@@ -312,7 +333,7 @@ export function AssistantThread({ conversationKey, turns, asker = null, progress
           <Icons.ArrowDown size={17} aria-hidden="true" />
         </button>
       )}
-      <ConversationGuide key={conversationKey} turns={turns} scrollRef={scrollRef} view={appearance.navigation} goTo={goTo} following={following} onLatest={jump} headSlot={headSlot} sourceSlot={sourceSlot} />
+      <ConversationGuide key={conversationKey} turns={turns} reading={reading} scrollRef={scrollRef} view={appearance.navigation} goTo={goTo} following={following} onLatest={jump} headSlot={headSlot} sourceSlot={sourceSlot} />
     </div>
   );
 }

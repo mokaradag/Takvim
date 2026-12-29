@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ActionMenu } from '../AnchoredPopover.jsx';
 import { Icons } from '../icons';
 import { Avatar } from '../ui';
@@ -38,6 +38,7 @@ export function SidebarUserPanel({
   screen
 }) {
   const currentUser = useCurrentUser();
+  const timeId = useId();
   const refreshedAt = dataRefreshTime(useDataLifecycle().lastRefreshedAt);
   const [anchor, setAnchor] = useState(null);
   const { canSignOut, signOut, signingOut, signOutError } = signOutState;
@@ -70,6 +71,7 @@ export function SidebarUserPanel({
           type="button"
           className={`user-chip${pages.some((page) => page.id === activePage) ? ' is-current' : ''}`}
           aria-label={`${name} ${department}, hesap menüsü`}
+          aria-describedby={refreshedAt ? timeId : undefined}
           aria-haspopup="menu"
           aria-expanded={Boolean(anchor)}
           onClick={(event) => showMenu(anchor ? null : event.currentTarget)}
@@ -81,6 +83,7 @@ export function SidebarUserPanel({
           </span>
           <Icons.ChevronDown size={14} className="user-chip-caret" />
         </button>
+        {refreshedAt && <span className="sr-only" id={timeId}>Son güncelleme {refreshedAt}</span>}
         {showSidebarPin && <SidebarPinButton pinned={sidebarPinned} onToggle={onToggleSidebarPin} />}
       </div>
       {signOutError && (

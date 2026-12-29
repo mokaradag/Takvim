@@ -56,10 +56,13 @@ function SelectedTaskActions({ selectedTasks, placement, actualDataMode, clear, 
     if (!page || placement === 'suzgec') return undefined;
     const measure = () => page.style.setProperty('--bulk-size', bar.offsetHeight + 'px');
     measure();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    observer?.observe(bar);
+    const fallback = typeof ResizeObserver !== 'function';
+    const observer = fallback ? new MutationObserver(measure) : new ResizeObserver(measure);
+    if (fallback) window.addEventListener('resize', measure);
+    observer.observe(bar, fallback ? { subtree: true, childList: true, characterData: true } : undefined);
     return () => {
-      observer?.disconnect();
+      observer.disconnect();
+      if (fallback) window.removeEventListener('resize', measure);
       page.style.removeProperty('--bulk-size');
     };
   }, [placement]);

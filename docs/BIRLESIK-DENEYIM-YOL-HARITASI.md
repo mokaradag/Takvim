@@ -548,7 +548,7 @@ nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlıl
 | SADELEŞTİR | Bildirim paneli | Saniye kalktı; saat, Talepler gibi kurumun saat dilimiyle yazılır |
 | SADELEŞTİR | Yeni proje penceresi, toplu hatırlatma notu | Alan adı, `source` değeri ve geçiş numarası gibi teknik metin kalktı |
 | SADELEŞTİR | Ekip · kişi ayrıntısı | Çizelgenin son tarih yazısı sağa taşmaz |
-| BİRLEŞTİR | Üst çubuk | Yenile düğmesi kalktı: veri dakikada bir kendiliğinden yenilenir, beş dakika yenilenemezse nedeni ve yeniden deneme düğmesi kaydetme bildirimlerinin yerinde çıkar; her sayfaya amaç açıklaması geldi |
+| BİRLEŞTİR | Üst çubuk | Yenile düğmesi kalktı: veri dakikada bir kendiliğinden yenilenir, son başarılı yüklemeden on beş dakika sonra yenileme başarısız olursa nedeni ve yeniden deneme düğmesi kaydetme bildirimlerinin yerinde çıkar; her sayfaya amaç açıklaması geldi |
 | KALDIR | Yeni görev'de **+ Yeni proje** | Proje yalnız Projeler sayfasında açılır (ürün sahibi kararı) |
 | KORU | Ana sayfa ve geniş görünümler, KPI görev penceresi, Gantt, Kanban, Takvim, Yapı, Projeler (liste, Özet, Ekip, Tanım), Talepler (iki görünüm, karar), Raporlar, Görev Hareketleri, komut araması, proje seçici, sütun süzgeci, dışa aktarma ve hesap menüleri, görev penceresi, Ayarlar, Sistem Yönetimi'nin yedi sekmesi | İki temada tutarlı, taşma ve karşıtlık kusuru yok; ortak sütun sırası ve yazım dışında dokunulmadı |
 

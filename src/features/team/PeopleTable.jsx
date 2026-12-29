@@ -60,7 +60,7 @@ export function PeopleTable({ table, columns: definitions, frame, limit, openId,
   const order = useColumnOrder('ekip', definitions);
   const { columns } = order;
   return (
-    <table className="widget-table team-table">
+    <table className="widget-table team-table" data-pin-first={columns[0]?.key === 'name' || undefined}>
       <caption className="sr-only">Personel ve iş yükü</caption>
       <thead><ColumnHeadRow order={order}>{columns.map((column) => table.heading(column.key))}</ColumnHeadRow></thead>
       <tbody>

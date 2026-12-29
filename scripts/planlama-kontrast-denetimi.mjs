@@ -213,8 +213,12 @@ export async function planlamaKarsitligi(page, { senaryo }) {
   if (senaryo.sayfalar.at(-1) !== 'gantt') return;
   await duzen(page, 'Çizelge').click();
   // Düzen değişimi bitmeden ölçülürse denetlenecek çubuk henüz çizilmemiş olur.
-  await page.locator('.gantt-scroll .gantt-bar > i').first().waitFor();
+  const dolgu = page.locator('.gantt-scroll .gantt-bar > i').first();
+  await dolgu.waitFor();
   await hareketBitsin(page);
+  // Tarih aralığına göre bütün dolgular yatay görünümün dışında kalabilir.
+  await dolgu.evaluate((oge) => oge.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+  assert.deepEqual((await kontrastEksikleri(page, '.gantt-scroll')).eksikler.filter((e) => e.tur === 'ilerleme'), []);
   // Dolgu çubuğun rengine boyanınca ilerleme okunmaz; ölçüm bunu da yakalamalıdır.
   const gorunmez = await page.addStyleTag({ content: '.gantt-bar { background: #444 !important; } .gantt-bar > i { background: #444 !important; }' });
   try {

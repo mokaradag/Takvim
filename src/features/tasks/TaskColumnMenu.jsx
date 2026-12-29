@@ -10,10 +10,14 @@ import { COMPACT_COLUMNS, TASK_COLUMNS, isFilterActive, serializeHiddenColumns }
 function useRowDrag(order) {
   const list = useRef(null);
   const [drag, setDrag] = useState(null);
-  const at = (y) => [...list.current.children].filter((row) => {
-    const { top, height } = row.getBoundingClientRect();
-    return top + height / 2 < y;
-  }).length;
+  const at = ({ clientX, clientY }) => {
+    const { left, right, top, bottom } = list.current.getBoundingClientRect();
+    if (clientX < left || clientX >= right || clientY < top || clientY >= bottom) return -1;
+    return [...list.current.children].filter((row) => {
+      const rect = row.getBoundingClientRect();
+      return rect.top + rect.height / 2 < clientY;
+    }).length;
+  };
   const suspended = useContext(PopoversSuspended);
   useLayoutEffect(() => { if (suspended || !order.menu) setDrag(null); }, [suspended, order.menu]);
   const end = (event) => { if (!event || event.pointerId === drag?.pointerId) setDrag(null); };
@@ -24,10 +28,11 @@ function useRowDrag(order) {
       event.currentTarget.setPointerCapture?.(event.pointerId);
       setDrag({ id, pointerId: event.pointerId, index: order.ids.indexOf(id) });
     },
-    onPointerMove(event) { if (drag?.pointerId === event.pointerId) setDrag({ ...drag, index: at(event.clientY) }); },
+    onPointerMove(event) { if (drag?.pointerId === event.pointerId) setDrag({ ...drag, index: at(event) }); },
     onPointerUp(event) {
       if (!drag || drag.pointerId !== event.pointerId) return;
-      if (list.current.closest('details').open) order.move(drag.id, order.ids[at(event.clientY)] ?? null);
+      const index = at(event);
+      if (index >= 0 && list.current.closest('details').open) order.move(drag.id, order.ids[index] ?? null);
       end();
     },
     onPointerCancel: end,
@@ -57,6 +62,7 @@ export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {
   const moved = useRef(null);
   useLayoutEffect(() => {
     moved.current?.focus({ preventScroll: true });
+    moved.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     moved.current = null;
   }, [order.ids]);
   const step = (id, direction) => (event) => {
@@ -75,7 +81,14 @@ export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {
   return (
     <details className="column-menu" ref={menuRef}
       onKeyDownCapture={event => { if (event.key === 'Escape') end(); }}
-      onToggle={event => { if (!event.currentTarget.open) end(); }}>
+      onToggle={event => {
+        const menu = event.currentTarget;
+        menu.removeAttribute('data-detached');
+        if (!menu.open) end();
+        else if (list.current?.parentElement.getBoundingClientRect().bottom > window.innerHeight - 8) {
+          menu.setAttribute('data-detached', '');
+        }
+      }}>
       <summary ref={triggerRef} className="btn ghost sm">
         <Icons.Columns size={13} aria-hidden="true" /> Sütunlar
         {hiddenCount > 0 && <span className="muted">{hiddenCount} gizli</span>}

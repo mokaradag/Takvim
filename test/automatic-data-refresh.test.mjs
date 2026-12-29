@@ -352,7 +352,16 @@ test('oturum ve yetki hataları ile eskimiş veri mevcut hata akışına aktarı
   const now = Date.parse('2026-12-28T09:00:00.000Z');
   const surfaced = (code, ageMs) => shouldSurfaceAutomaticRefreshFailure({ code }, new Date(now - ageMs).toISOString(), now);
   for (const code of ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN']) assert.equal(surfaced(code, 0), true, code);
+  for (const status of [401, 403]) {
+    assert.equal(shouldSurfaceAutomaticRefreshFailure({ status }, new Date(now).toISOString(), now), true);
+  }
   assert.equal(DATA_STALE_AFTER_MS, 900000);
+  const iso = new Date(now).toISOString();
+  for (const saat of [now - 3600000, now + 3600000]) {
+    const hata = { code: 'NETWORK' };
+    assert.equal(shouldSurfaceAutomaticRefreshFailure(hata, iso, saat, { iso, tick: performance.now() }), false);
+    assert.equal(shouldSurfaceAutomaticRefreshFailure(hata, iso, saat, { iso, tick: performance.now() - DATA_STALE_AFTER_MS }), true);
+  }
   assert.equal(surfaced('DATABASE_UNAVAILABLE', 899999), false);
   assert.equal(surfaced('DATABASE_UNAVAILABLE', DATA_STALE_AFTER_MS), true, 'on beş dakikadır yenilenemeyen veri bildirilir');
 });

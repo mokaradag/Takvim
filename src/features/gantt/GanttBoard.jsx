@@ -529,7 +529,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       </div>
 
       {openFilter && (
-        <ColumnMoves order={columnOrder} visible={columns.map(({ key }) => key)}>
+        <ColumnMoves anchor={openFilter.anchor} order={columnOrder} visible={columns.map(({ key }) => key)}>
         <ColumnFilter
           key={openFilter.column.key}
           columnId={openFilter.column.key}

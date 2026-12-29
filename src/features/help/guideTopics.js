@@ -171,7 +171,7 @@ export const GUIDE_TOPICS = Object.freeze([
       ] },
       { title: 'Birden çok görev için gönderme', question: 'Birden çok göreve nasıl hatırlatma gönderirim?', steps: [
         'Listede görevleri işaretleyin.',
-        'Tablonun başlık satırında beliren çubuktan **Hatırlat**’a ya da Outlook işlemine basın.'
+        'İşlem çubuğu tercihinize göre başlık satırında, süzgeç satırında veya altta açılır. **Hatırlat**’ı ya da Outlook işlemini seçin.'
       ], go: { label: 'Liste’yi aç', view: 'veri' } }
     ],
     notes: [
@@ -195,7 +195,7 @@ export const GUIDE_TOPICS = Object.freeze([
       ] },
       { title: 'Birden çok görevle çalışma', question: 'Birden çok görevi birlikte nasıl işlerim?', steps: [
         'Satır başındaki kutuları işaretleyin.',
-        'Başlık satırında beliren çubuktan hatırlatma, Outlook ya da silme işlemini seçin.'
+        'Ayarlar’da seçtiğiniz konumda (başlık satırında, süzgeç satırında veya altta) açılan çubuktan hatırlatma, Outlook ya da silme işlemini seçin.'
       ] }
     ],
     notes: [
@@ -429,7 +429,7 @@ export const GUIDE_TOPICS = Object.freeze([
   }
 ].map(Object.freeze));
 
-const lower = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
+const lower = (text) => [text.toLocaleLowerCase('tr-TR'), text.toLowerCase()];
 export const plainText = (text) => String(text ?? '').replace(/\*\*|`/g, '');
 
 /** Bu oturumun görebileceği konular; yetki isteyen ya da kapalı sayfanın konusu yer almaz. */
@@ -443,13 +443,16 @@ export const topicOfView = (view) => GUIDE_TOPICS.find((topic) => topic.view ===
  * yalnızca eşleşen bölümleriyle döner.
  */
 export function searchGuide(topics, query) {
-  const words = lower(query).split(/\s+/).filter(Boolean);
+  const words = String(query ?? '').normalize('NFC').split(/\s+/).filter(Boolean).map(lower);
   if (!words.length) return topics.map((topic) => ({ topic, parts: topic.parts }));
-  const matches = (...texts) => { const text = lower(plainText(texts.flat().join(' '))); return words.every((word) => text.includes(word)); };
+  const matches = (...texts) => {
+    const [turkish, plain] = lower(plainText(texts.flat().join(' ')).normalize('NFC'));
+    return words.every(([word, ascii]) => turkish.includes(word) || plain.includes(ascii));
+  };
   return topics.flatMap((topic) => {
     if (matches(topic.title, topic.intro, topic.page ?? '')) return [{ topic, parts: topic.parts }];
     const parts = topic.parts.filter((part) => matches(topic.title, part.title, part.question, part.steps));
     if (parts.length) return [{ topic, parts }];
-    return matches(topic.title, topic.intro, topic.notes ?? [], (topic.keys ?? []).map(([, text]) => text)) ? [{ topic, parts: [] }] : [];
+    return matches(topic.title, topic.intro, topic.notes ?? [], (topic.keys ?? []).flatMap(([keys, text]) => [...keys, text])) ? [{ topic, parts: [] }] : [];
   });
 }

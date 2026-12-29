@@ -124,7 +124,7 @@
 
 /* Yatay kaydırmada kişi adı görünür kalır. */
 .team-surface > .widget-table:not(.team-table) :is(thead th, tr > td, .team-unit > th):first-child,
-.team-surface > .team-table [data-column="name"] {
+.team-surface > .team-table [data-column="name"]:first-child {
   position: sticky;
   left: 0;
   z-index: 2;
@@ -133,7 +133,7 @@
 }
 
 .team-surface > .widget-table:not(.team-table) > thead th:first-child,
-.team-surface > .team-table > thead [data-column="name"] { z-index: 4; }
+.team-surface > .team-table > thead [data-column="name"]:first-child { z-index: 4; }
 .team-surface > .widget-table :is(th, td):last-child { padding-right: 18px; }
 .team-surface > .widget-table tbody tr:hover > td:not(.team-load) { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-elev); }
 .team-surface > .widget-table tr[aria-current] > td:not(.team-load) { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-elev); }

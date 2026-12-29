@@ -63,7 +63,7 @@
 
 .project-table :is(th, td):first-child { padding-left: 14px; }
 .project-table :is(th, td):last-child { padding-right: 14px; }
-.project-table tr > td:first-child { max-width: none; }
+.project-table tr > td:first-child:not(.is-lead) { max-width: none; }
 
 .project-table :is(td, tbody th) {
   height: 40px;

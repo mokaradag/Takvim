@@ -43,7 +43,7 @@ export function StageHeptagon({ rings = RINGS.length }) {
  * Açılış ekranı köşe yedigeni yerine kendi sahnesini `backdrop` ile verir.
  */
 export function Stage({
-  labelledBy, rings, backdrop = <StageHeptagon rings={rings} />, footer = null, onKeyDown, children, className = '', ...rest
+  labelledBy, exitFocus, rings, backdrop = <StageHeptagon rings={rings} />, footer = null, onKeyDown, children, className = '', ...rest
 }) {
   const companyLogo = useCompanyLogo();
   const fullscreen = useBrowserFullscreen();
@@ -52,7 +52,7 @@ export function Stage({
       {backdrop}
       <header className="stage-head">
         <span className="stage-brand"><AppLogo size={26} /> MERGEN Rota</span>
-        {fullscreen && !rest['aria-hidden'] && <ScreenExitButton onExit={leaveBrowserFullscreen} />}
+        {(fullscreen || exitFocus) && !rest['aria-hidden'] && <ScreenExitButton label={exitFocus ? 'Görünümden çık' : undefined} onExit={exitFocus || leaveBrowserFullscreen} />}
         <CompanyLogo className="stage-company-logo" {...companyLogo} />
       </header>
       <main className="stage-main" aria-labelledby={labelledBy}>{children}</main>

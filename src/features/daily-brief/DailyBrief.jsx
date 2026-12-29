@@ -55,7 +55,7 @@ function TeamAttention({ rows, onOpenPerson }) {
 }
 
 /** Dönen kullanıcının günlük açılış sayfası: önce bakılacaklar ve haftanın yükü. */
-export function DailyBrief({ brief, currentUser, onClose, onOpenTask, onOpenRequests, onOpenPerson, onTurnOff }) {
+export function DailyBrief({ exitFocus, brief, currentUser, onClose, onOpenTask, onOpenRequests, onOpenPerson, onTurnOff }) {
   const firstName = welcomeFirstName(resolveUserDisplayName(currentUser, { fallback: '' }));
   const [greeting] = useState(() => `${greetingForHour(new Date().getHours())}${firstName ? ` ${firstName}` : ''}`);
   const [error, setError] = useState('');
@@ -70,6 +70,7 @@ export function DailyBrief({ brief, currentUser, onClose, onOpenTask, onOpenRequ
 
   return (
     <Stage
+      exitFocus={exitFocus}
       labelledBy={TITLE_ID}
       className="is-brief"
       onKeyDown={(event) => {

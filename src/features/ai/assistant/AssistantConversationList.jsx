@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { Icons } from '../../../components/icons';
 import { Spinner } from '../../../components/Loader';
@@ -131,8 +131,10 @@ function stampsFor(items, now) {
     const seen = new Map();
     for (const item of group) {
       const stamp = conversationStamp(item.updatedAt, now);
-      const order = (seen.get(stamp) || 0) + 1;
-      seen.set(stamp, order);
+      if (!stamp) continue;
+      const key = conversationAge(item.updatedAt, now) + ':' + stamp;
+      const order = (seen.get(key) || 0) + 1;
+      seen.set(key, order);
       stamps.set(item.id, order > 1 ? `${stamp} · ${order}` : stamp);
     }
   }
@@ -184,7 +186,9 @@ export function AssistantConversationList({
   const setQuery = onSearch ?? setLocalQuery;
   const [confirmingId, setConfirmingId] = useState(null);
   const filterable = searchFocused || Boolean(query) || list.items.length >= FILTER_FROM || Boolean(list.nextCursor);
-  const items = matchingItems(list.items, query);
+  const items = useMemo(() => matchingItems(list.items, query), [list.items, query]);
+  const stamps = useMemo(() => stampsFor(items, now), [items, now]);
+  const groups = useMemo(() => groupedByAge(items, now), [items, now]);
   const openButtons = useRef(new Map());
   const emptyRef = useRef(null);
   const moreRef = useRef(null);
@@ -209,8 +213,6 @@ export function AssistantConversationList({
   });
 
   if (!list.items.length && !list.nextCursor) return emptyListState(list, onReload, emptyRef);
-  const groups = groupedByAge(items, now);
-  const stamps = stampsFor(items, now);
 
   return (
     <>

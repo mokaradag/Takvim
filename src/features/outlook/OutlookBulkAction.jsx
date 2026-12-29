@@ -36,7 +36,14 @@ export function OutlookBulkAction({ tasks = [], onCompleted = null, action = add
   }, []);
   useEffect(() => {
     if (!result) return undefined;
-    const timer = setTimeout(() => { if (mountedRef.current) setResult(null); }, 8000);
+    const timer = setTimeout(() => {
+      if (!mountedRef.current) return;
+      const trigger = button.current;
+      if (trigger?.parentElement?.querySelector('.tasks-bulk-notice')?.contains(document.activeElement)) {
+        (trigger.disabled ? trigger.closest('.tasks-bulk-bar')?.querySelector('button:not(:disabled)') : trigger)?.focus();
+      }
+      setResult(null);
+    }, 8000);
     return () => clearTimeout(timer);
   }, [result]);
 

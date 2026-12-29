@@ -552,6 +552,7 @@ body.high-contrast.theme-dark .ai-access-card {
 .guide-questions details[open] summary svg { transform: rotate(180deg); }
 
 .guide-panel {
+  overflow-y: auto;
   display: flex;
   flex: 0 0 348px;
   flex-direction: column;
@@ -571,6 +572,7 @@ body.high-contrast.theme-dark .ai-access-card {
 
 .guide-panel .guide-article {
   flex: 1;
+  min-height: 64px;
   padding: 10px 20px 24px 18px;
 }
 
@@ -627,6 +629,7 @@ body.high-contrast.theme-dark .ai-access-card {
 
 @container guide (width <= 700px) {
   .guide-index {
+    overflow-y: auto;
     grid-area: 1 / 1 / auto / -1;
     flex-flow: row wrap;
     align-content: start;
@@ -650,7 +653,9 @@ body.high-contrast.theme-dark .ai-access-card {
     padding: 2px;
   }
 
-  .guide-index[data-open] .guide-topics { display: block; }
+  .guide-index[data-open] .guide-topics { display: block; min-height: 72px; }
+  .guide-index[data-open] { grid-row: 1 / -1; }
+  .guide-index[data-open] + .guide-article { visibility: hidden; }
 
   .guide-article {
     grid-area: 2 / 1 / auto / -1;

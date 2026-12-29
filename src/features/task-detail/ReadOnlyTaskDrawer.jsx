@@ -14,7 +14,7 @@ import { TaskStepper, TaskWindow, TaskWindowColumns } from './TaskWindow.jsx';
 import { Field, Section } from './taskFields.jsx';
 
 /** Yazma yetkisi olmayan kullanıcının görev penceresi: aynı yerleşim, denetim yerine metin. */
-export function ReadOnlyTaskDrawer({ task, onClose, layout = 'yan', sequence = null, stepFocusRef = null, onStep = null, restoreFocusRef = null }) {
+export function ReadOnlyTaskDrawer({ task, calendar, onClose, layout = 'yan', sequence = null, stepFocusRef = null, onStep = null, restoreFocusRef = null }) {
   const people = useAllPeople();
   const { snapshot } = useTaskPrimaryBaseline(task.id);
   const assigneeNames = taskAssigneeDisplayNames(task);
@@ -49,7 +49,7 @@ export function ReadOnlyTaskDrawer({ task, onClose, layout = 'yan', sequence = n
           <div className="task-window-main">
             <Section title="Notlar"><p className="task-text">{task.description || 'Not yok.'}</p></Section>
             <Section title="Tarihler">
-              <TaskDateStrip task={task} baseline={snapshot} />
+              <TaskDateStrip task={task} calendar={calendar} baseline={snapshot} />
               <dl className="task-date-grid">
                 {dates.map(([label, value]) => <div key={label} className="task-field"><dt className="task-field-label">{label}</dt><dd>{fmt(value)}</dd></div>)}
               </dl>

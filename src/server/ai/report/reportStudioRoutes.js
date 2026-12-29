@@ -130,14 +130,14 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
       const send = (event, data) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       keepalive = setInterval(() => write(': canli\n\n'), STUDIO_KEEPALIVE_MS);
       keepalive.unref?.();
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       const draftId = createStudioDraftId();
-      send('kabul', { an: new Date(startedAt).toISOString(), taslakKimligi: draftId });
+      send('kabul', { an: new Date().toISOString(), taslakKimligi: draftId });
       generateStudioDraft({
         body,
         draftId,
         signal: controller.signal,
-        emit: ({ asama, durum }) => send('asama', { asama, durum, gecenMs: Date.now() - startedAt }),
+        emit: ({ asama, durum }) => send('asama', { asama, durum, gecenMs: Math.round(performance.now() - startedAt) }),
         ...(deps ? { deps } : {})
       }).then((draft) => {
         send('taslak', { taslak: draft });

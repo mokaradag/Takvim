@@ -58,6 +58,17 @@ function turCiz(t, answer, props = {}) {
   return view.host;
 }
 
+test('durdurulan yanıt sonradan bulununca odak kaybolan düğmeden soruya döner', (t) => {
+  const turn = { key: 'a', user: { content: 'Soru' }, answer: { status: 'stopped', error: { title: 'Durduruldu' } } };
+  const view = mountDom(AssistantTurn, { turn, canRetry: true, reconciling: true });
+  t.after(view.unmount);
+  const retry = view.host.querySelector('.rota-assistant-notice-actions button');
+  retry.focus();
+  assert.equal(document.activeElement, retry);
+  view.render({ turn: { ...turn, answer: { status: 'complete', content: 'Yanıt', evidence: [] } } });
+  assert.equal(document.activeElement, view.host.querySelector('.rota-assistant-user'));
+});
+
 test('Adım izi yalnızca geride kalan evreleri yazar; süren evre onların üstündedir', (t) => {
   const host = turCiz(t, { status: 'waiting' }, { progress: { phase: 'verifying', topic: null, steps: ADIMLAR.slice(0, 2), startedAt: Date.now(), grounded: true } });
   assert.equal(host.querySelector('.rota-assistant-phase').textContent, 'Yanıt kaynaklarla doğrulanıyor…');

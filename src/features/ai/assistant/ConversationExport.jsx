@@ -104,7 +104,7 @@ export function ConversationExport({ title, turns, reconciling = false }) {
   useLayoutEffect(() => {
     const current = owner.current;
     if (current?.title === title && continues(current.turns, settled)) {
-      current.turns = settled;
+      if (!current.working && !printing) current.turns = settled;
       return;
     }
     owner.current = { turns: settled, title };
@@ -112,7 +112,7 @@ export function ConversationExport({ title, turns, reconciling = false }) {
     setPrinting(null);
     setAnchor(null);
     setFailure('');
-  }, [settled, title]);
+  }, [settled, title, printing]);
   if (!hasExportableAnswer(settled)) return null;
   const close = () => {
     setAnchor(null);
@@ -121,6 +121,7 @@ export function ConversationExport({ title, turns, reconciling = false }) {
   const run = async (format) => {
     const current = owner.current;
     if (!current || current.working) return;
+    current.turns = settled;
     current.working = true;
     const snapshot = { title, turns: settled, pending, exportedAt: new Date() };
     try {

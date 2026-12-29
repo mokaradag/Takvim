@@ -39,9 +39,15 @@ function SectionTabs({ active, onSelect }) {
   const [horizontal, setHorizontal] = useState(false);
   useEffect(() => {
     const tabs = listRef.current;
-    const measure = () => setHorizontal(getComputedStyle(tabs).flexDirection === 'row');
+    const measure = () => {
+      setHorizontal(getComputedStyle(tabs).flexDirection === 'row');
+      tabs.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    };
     measure();
-    if (typeof ResizeObserver !== 'function') return undefined;
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(tabs);
     return () => observer.disconnect();
@@ -117,6 +123,7 @@ export function SettingsView({
   const [section, setSection] = useState(initialSection);
   const bodyRef = useRef(null);
   const openSection = (id) => {
+    if (id === section) return;
     setSection(id);
     // Yeni bölüm başından açılır; öncekinin kaydırdığı yerde kalmaz.
     if (bodyRef.current) bodyRef.current.scrollTop = 0;

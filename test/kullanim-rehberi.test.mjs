@@ -43,6 +43,9 @@ test('açılamayan sayfanın konusu rehberde görünmez', () => {
 
 test('arama Türkçe harfleri ve birden çok sözcüğü eşler, yalnızca eşleşen bölümü getirir', () => {
   const found = searchGuide(topicsFor(user), 'SÜTUN taşı');
+  assert.deepEqual(searchGuide(topicsFor(user), 'SÜTUN taşı'.normalize('NFD')), found);
+  assert.ok(searchGuide(topicsFor(user), 'insert alt').some(({ parts }) => parts.some(part => part.title === 'Ağacı düzenleme')));
+  assert.ok(searchGuide(topicsFor(user), 'RISK').some(({ topic }) => topic.title === 'Raporlar'));
   assert.deepEqual(found.map(({ topic, parts }) => [topic.id, parts.map(({ title }) => title)]).filter(([id]) => id === 'veri'),
     [['veri', ['Sütunları gizleme ve taşıma']]]);
   assert.deepEqual(searchGuide(topicsFor(user), 'olmayanbirsözcük'), []);
@@ -58,6 +61,7 @@ test('konu seçilince yazı değişir, bölüm sonucu odağı o bölüme taşır
   const view = mountDom(Sayfa, {});
   try {
     assert.equal(view.host.querySelector('article h2').textContent, 'İlk adımlar');
+    assert.equal(view.host.querySelector('article').tabIndex, 0, 'Kayan yazıya klavyeyle girilebilmelidir.');
     click(button('Gantt', view.host));
     assert.equal(view.host.querySelector('article h2').textContent, 'Gantt');
     assert.equal(view.host.querySelector('[aria-current]').textContent, 'Gantt');
@@ -89,6 +93,17 @@ test('açık konu ya da bölüm yeniden seçilince yazı yine oraya gelir', () =
   } finally { globalThis.window.HTMLElement.prototype.scrollIntoView = own; view.unmount(); }
 });
 
+test('soru listesinde notun metni ve klavye kısayolu aranabilir', () => {
+  const view = mountDom(Sayfa, { layout: 'sorular' });
+  try {
+    const search = view.host.querySelector('[type="search"]');
+    enter(search, 'çevrim süresi');
+    assert.match(view.host.textContent, /gerçekleşen başlangıçtan/);
+    enter(search, 'Alt ↑');
+    assert.match(view.host.textContent, /önceki ve sonraki soruya/);
+  } finally { view.unmount(); }
+});
+
 test('soru listesi bütün soruları taşır ve istenen soruyu açık getirir', () => {
   const topics = topicsFor(user);
   const part = topics.find(({ id }) => id === 'veri').parts[1];
@@ -110,6 +125,33 @@ test('sayfanın yanındaki rehber Esc ile kapanır ve bütün konulara geçer', 
     click(button('Kanban', view.host));
     key('Escape', view.host.querySelector('h2'));
     assert.deepEqual(calls, ['bütün', 'kanban', 'kapat']);
+  } finally { view.unmount(); }
+});
+
+test('yan rehberde arama temizlenince odak arama alanında kalır', () => {
+  const topic = topicOfView('veri');
+  const view = mountDom(GuidePanel, { topics: topicsFor(user), topic, part: topic.parts[1], requested: true, actions });
+  try {
+    const field = view.host.querySelector('[type="search"]');
+    assert.ok(document.activeElement.matches('h3'));
+    field.focus();
+    enter(field, 'kanban');
+    enter(field, '');
+    assert.ok(view.host.querySelector('article'));
+    assert.equal(document.activeElement, field);
+  } finally { view.unmount(); }
+});
+
+test('aynı soruya yeni bir istek gelince önceki arama soruyu gizlemez', () => {
+  const topics = topicsFor(user);
+  const part = topics.find(topic => topic.id === 'veri').parts[1];
+  const props = revision => ({ layout: 'sorular', topics, actions, target: { topic: 'veri', part, revision } });
+  const view = mountDom(HelpView, props(1));
+  try {
+    enter(view.host.querySelector('[type="search"]'), 'eşleşmesizsorgu');
+    assert.equal(view.host.querySelector('summary'), null);
+    view.render(props(2));
+    assert.equal(document.activeElement.textContent, part.question);
   } finally { view.unmount(); }
 });
 

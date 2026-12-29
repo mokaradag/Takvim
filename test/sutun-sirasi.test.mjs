@@ -118,7 +118,9 @@ test('Alt ve ok tuşları başlığı, hücreleri ve odağı birlikte taşır; k
   // Kenarda bir daha basmak kayıt yazmaz.
   const first = head(host, 'proje').querySelector('.col-th-btn');
   const writes = kayit.yazma;
-  key('ArrowLeft', first, { altKey: true });
+  assert.equal(key('ArrowLeft', first, { altKey: true }).defaultPrevented, false);
+  const last = head(host, heads(host).at(-1)).querySelector('.col-th-btn');
+  assert.equal(key('ArrowRight', last, { altKey: true }).defaultPrevented, false);
   assert.equal(kayit.yazma, writes);
 });
 
@@ -245,6 +247,7 @@ test('Escape, işaretçi iptali ve sökülen tablo sürüklemeyi iz bırakmadan 
   basla();
   assert.equal(key('Escape', document.body).defaultPrevented, true);
   temiz();
+  assert.equal(key('Escape', document.body).defaultPrevented, false);
   isaretci('pointerup', window, 20);
   const clickAfterEscape = new MouseEvent('click', { bubbles: true, cancelable: true });
   act(() => label.dispatchEvent(clickAfterEscape));
@@ -275,6 +278,11 @@ test('dokunuşta kısa hareket kaydırma kalır, basılı tutunca sütun taşın
   isaretci('pointerdown', label, 450, touch);
   await act(() => new Promise((resolve) => { setTimeout(resolve, 420); }));
   assert.ok(document.querySelector('.column-ghost'));
+  const initial = heads(host);
+  isaretci('pointerup', window, 10, touch);
+  assert.deepEqual(heads(host), initial, 'Hareketsiz uzun basış sütunu taşımaz.');
+  isaretci('pointerdown', label, 450, touch);
+  await act(() => new Promise((resolve) => { setTimeout(resolve, 420); }));
   isaretci('pointermove', window, 10, touch);
   isaretci('pointerup', window, 10, touch);
   assert.equal(heads(host)[0], 'status');
@@ -293,6 +301,8 @@ test('ortak tablo kendi adıyla sıralanır; ada sahip olmayan tablo olduğu gib
   const adsiz = mount(t, createElement(DataTable, props), { stored: 'deneme=yuk,ad' });
   assert.deepEqual(cells(adsiz.host), ['Ayşe|4', 'Mert|7']);
   assert.equal(adsiz.host.querySelector('[data-movable]'), null);
+  assert.ok(adli.host.querySelector('.col-filter-move'));
+  assert.equal(adsiz.host.querySelector('.col-filter-move'), null);
 });
 
 test('dışa aktarılan dosyalar kişisel sütun sırasını okumaz', () => {

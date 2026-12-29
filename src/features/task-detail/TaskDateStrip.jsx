@@ -1,6 +1,6 @@
 'use client';
 import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates/index.js';
@@ -55,7 +55,7 @@ function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: fini
         {...handle('whole')}
       />
       <button type="button" className="date-strip-end" style={{ left: at(start) }} aria-label={`Planlanan başlangıcı kaydır, ${fmt(start)}`} title={fmt(start)} {...handle('start')} />
-      <button type="button" className="date-strip-end is-finish" style={{ left: at(finish, 1) }} aria-label={`Planlanan bitişi kaydır, ${fmt(finish)}`} title={fmt(finish)} {...handle('finish')} />
+      <button type="button" className="date-strip-end is-finish" style={{ left: `max(${at(finish, 1)}, calc(${at(start)} + 10px))` }} aria-label={`Planlanan bitişi kaydır, ${fmt(finish)}`} title={fmt(finish)} {...handle('finish')} />
     </>
   );
 }
@@ -88,6 +88,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
     ], frameRef.current);
   }
   const frame = frameRef.current;
+  const freeDays = useMemo(() => stripFreeDays(frame, calendar), [frame, calendar]);
   useLayoutEffect(() => {
     const strip = area.current;
     const today = strip.querySelector('.is-today > span');
@@ -104,7 +105,10 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       }
     };
     measure();
-    if (typeof ResizeObserver !== 'function') return undefined;
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(strip);
     observer.observe(today);
@@ -151,7 +155,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       };
       // Sürerken Esc yalnız sürüklemeyi bırakır; pencere açık, taslak olduğu gibi kalır.
       const onEscape = (key) => {
-        if (key.key !== 'Escape') return;
+        if (key.key !== 'Escape' || key.isComposing || key.keyCode === 229) return;
         key.preventDefault();
         key.stopPropagation();
         end();
@@ -163,6 +167,11 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       window.addEventListener('keydown', onEscape, true);
     },
     onKeyDown: (event) => {
+      if (event.key === 'Escape' && event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const days = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!days) return;
       event.preventDefault();
@@ -177,7 +186,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
   return (
     <div className="date-strip" ref={area}>
       <div className="date-strip-scale" aria-hidden="true">
-        {stripFreeDays(frame, calendar).map(({ offset, days }) => <u key={offset} style={{ left: pct((offset / frame.days) * 100), width: pct((days / frame.days) * 100) }} />)}
+        {freeDays.map(({ offset, days }) => <u key={offset} style={{ left: pct((offset / frame.days) * 100), width: pct((days / frame.days) * 100) }} />)}
         {stripTicks(frame, ticks).map((tick) => (
           <span key={tick.offset} style={{ left: pct((tick.offset / frame.days) * 100) }}><span>{!tickHidden(frame, tick, todayIso) && fmtAxisDate(tick.date)}</span></span>
         ))}
@@ -194,7 +203,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       <Row label="Plan">
         <PlanMarks plan={plan} at={at} bar={bar} handle={handle} />
         {preview && plan.plannedStart && plan.plannedFinish && (
-          <b className="date-strip-live tabular" style={{ '--at': pct((stripPlace(frame, plan.plannedStart) + stripPlace(frame, plan.plannedFinish, 1)) / 2) }} aria-hidden="true">
+          <b className="date-strip-live tabular" aria-hidden="true">
             {milestone ? fmt(plan.plannedStart) : dateRange(plan.plannedStart, plan.plannedFinish)}
           </b>
         )}

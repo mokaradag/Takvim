@@ -530,7 +530,7 @@ export function createAssistantController({
           user: { ...turn.user, pending: false },
           answer: {
             ...completedAnswer(assistantMessage, run.mode),
-            ...(entry?.token === run.token && { steps: advanceSteps(entry).steps, durationMs: Math.max(0, receivedAt - entry.startedAt) }),
+            ...(entry?.token === run.token && { steps: advanceSteps(entry).steps, durationMs: Math.max(0, elapsed - entry.startedTick) }),
             // Sunucunun kayıtlı metni (uzlaştırma ya da kanıta dayalı yanıt) esastır.
             content: typeof assistantMessage.content === 'string' ? assistantMessage.content : text.trim(),
             ...(cards ? { evidenceCards: { value: cards, receivedAt, expiresAt: elapsed + EVIDENCE_CARD_LIMITS.ttlMs } } : {})
@@ -728,7 +728,7 @@ export function createAssistantController({
         ...current,
         // Serbest metin onayı yalnızca bu turundur: gönderimle tüketilir, sonraki tur güvenli varsayılana döner.
         includeText: false,
-        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending', startedAt: Date.now(), grounded: run.source === 'rota' }),
+        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending', startedAt: Date.now(), startedTick: monotonicNow(), grounded: run.source === 'rota' }),
         reconciling: { ...current.reconciling, [run.key]: undefined },
         active: { ...current.active, turns, recoveredDraft: null, notice: null },
         announcement: announce('İleti gönderildi, yanıt hazırlanıyor.')

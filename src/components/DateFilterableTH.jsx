@@ -40,7 +40,7 @@ export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSo
 }
 
 function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSort, presets, columnId }) {
-  const { index } = useColumnPlace(columnId);
+  const { sequence } = useColumnPlace(columnId);
   const initial = value && typeof value === 'object' ? value : {};
   const [mode, setMode] = useState(initial.mode || 'preset');
   const [preset, setPreset] = useState(initial.preset || '');
@@ -80,7 +80,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [anchor, mode, index]);
+  }, [anchor, mode, sequence]);
 
   useEffect(() => {
     if (!anchor) return undefined;

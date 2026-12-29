@@ -66,7 +66,9 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
     }
     const frame = requestAnimationFrame(() => {
       const current = document.activeElement;
-      if (!current || current === document.body || current.closest('[hidden]')) headingRef.current?.focus({ preventScroll: true });
+      if (!current || current === document.body || current.closest('[hidden], [inert]')) {
+        (document.querySelector?.('.stage:not([aria-hidden="true"]) .stage-main h1[tabindex]') ?? headingRef.current)?.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [active, focused, headingRef]);
@@ -76,7 +78,7 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
   useEffect(() => {
     if (!focused || fullscreen || !ready) return undefined;
     const onKey = (event) => {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || modalTrapDepth() || event.target.closest?.(TYPING)) return;
+      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.keyCode === 229 || modalTrapDepth() || event.target.closest?.(TYPING)) return;
       setTimeout(() => { if (!event.defaultPrevented) setFocused(false); });
     };
     window.addEventListener('keydown', onKey);
@@ -87,7 +89,7 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
   useEffect(() => {
     if (!starting || !ready) return undefined;
     const start = (event) => {
-      if (event?.type === 'keydown' && (event.isComposing || event.repeat || event.key === 'Escape' || /^F\d/.test(event.key) || event.ctrlKey || event.metaKey || event.altKey)) return;
+      if (event?.type === 'keydown' && (event.isComposing || event.keyCode === 229 || event.repeat || event.key === 'Escape' || /^F\d/.test(event.key) || event.ctrlKey || event.metaKey || event.altKey)) return;
       // Sayfanın kendi ürettiği tıklama (dosya indirme gibi) kullanıcı eylemi sayılmaz; tarayıcı onu reddeder.
       if (event && navigator.userActivation?.isActive === false) return;
       openedAtStart = true;

@@ -65,6 +65,14 @@ test('belgede soru yanıtından, tablo başlığından ayrı sayfada kalmaz', ()
   ]);
 });
 
+test('Word listesinde ilk paragraf izleyen tabloyla aynı sayfada tutulur', () => {
+  const xml = belge([tur('a', 'Durum', yanit('- Durum özeti\n\n  | Görev | Gün |\n  | --- | ---: |\n  | Deneme | 21 |'))])['word/document.xml'];
+  const caption = xml.match(/<w:p>.*?<\/w:p>/g).find(row => row.includes('Durum özeti'));
+  assert.match(caption, /<w:numPr>/);
+  assert.match(caption, /<w:keepNext\/>/);
+  assert.match(xml, /<w:tbl>/);
+});
+
 test('kanıtı yanıta bağlı olmayan grafik ve atıf belgede de kaynak gibi görünmez', () => {
   const xml = belge([tur('a', 'Durum', yanit(`Bir görev var. 【R4】\n\n${cit({ ...GRAFIK, evidence: ['R4'] })}`))])['word/document.xml'];
   assert.doesNotMatch(xml, /Projelere göre durum|<w:tbl>|\[4\]/);

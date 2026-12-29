@@ -121,6 +121,11 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   assert.deepEqual(etkilenen(bolum('a', 'Metin', { one_cikan_tespit: 'Ayrıntı tablo 3 içindedir.' })), ['a']);
   assert.deepEqual(etkilenen(bolum('a', 'Metin', { bilesenler: [{ baslik: 'Tablo 2 özeti', kaynak: { tur: 'taslak' } }] })), ['a']);
   assert.deepEqual(etkilenen(bolum('a', '2 tablo, 3 şekil ve Tablo 2026 yılı.'), bolum('b', 'Altyapıtablo 2 anılmaz.')), [], 'sayı ve ek sözcük gönderge değildir');
+  assert.deepEqual(etkilenen(bolum('a', '', { baslik: 'Tablo 2' }), bolum('b', 'Tablo 1’de ve 2’de'), bolum('c', '2 numaralı Tablo’daki değer')), ['a', 'b', 'c']);
+  assert.deepEqual(etkilenen(bolum('a', 'Tablo 1, 2. çeyrek'), bolum('b', 'Tablo 1, 2.12.2026')), []);
+  const parcali = bolum('a', '');
+  parcali.bloklar[0].parcalar = [{ metin: 'S' }, { metin: '\u0327ekil 2' }];
+  assert.deepEqual(staleCaptionMentions([parcali], once, numaralar(['t1', 't2', 't3'], ['s2', 's1'])), ['a']);
   const eski = numaralar(['a', 'b', 'c', 'd'], []);
   const yeni = numaralar(['a', 'c', 'b', 'd'], []);
   const kutu = { veri: { metin: 'Tablo 1–4' } };
@@ -129,9 +134,9 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   const ayri = bolum('ayri', 'Tablo');
   ayri.bloklar.push(...bolum('x', '2').bloklar);
   const bolumler = [ayri, bolum('k', ''), bolum('l', ''), bolum('m', 'Tablo 1-4'), bolum('n', 'Tablo 1 ve 4')];
-  bolumler.push(bolum('sabit', 'Tablo 1'));
+  bolumler.push(bolum('sabit', 'Tablo 1'), bolum('uzun', 'Tablo 1,' + ' '.repeat(3988) + '2'), bolum('ikil', 'Tablo 1 ile 4'));
   belge.bolumler.push({ kimlik: 'sabit', bloklar: [{ veri: { metin: 'Tablo 1' } }, { veri: { ogeler: [{ metin: 'Tablo 4' }] } }] });
-  assert.deepEqual(staleCaptionMentions(bolumler, eski, yeni, belge), ['k', 'l', 'm']);
+  assert.deepEqual(staleCaptionMentions(bolumler, eski, yeni, belge), ['k', 'l', 'm', 'uzun']);
   assert.deepEqual(staleCaptionMentions(bolumler, eski, eski, belge), []);
 });
 
@@ -140,6 +145,11 @@ test('istemci: yalnızca yeri değişen bölüm incelenmiş kalır; sıra deği�
   const kayitli = { bolumler: [bolum('a'), bolum('b'), bolum('c')] };
   assert.deepEqual([...studioPendingSections({ bolumler: [bolum('b'), bolum('a'), bolum('c')] }, kayitli)], []);
   assert.deepEqual([...studioPendingSections({ bolumler: [bolum('b'), bolum('a', 'yeni'), bolum('c')] }, kayitli)], ['a']);
+  const belge = { bolumler: [bolum('a'), bolum('b'), bolum('c', 'Tablo 1'), bolum('d')] };
+  const kompozisyon = { bolumler: ['a', 'b'].map(kimlik => ({ kimlik, bloklar: [{ kimlik, tur: 'tablo' }] })) };
+  const tasinan = { bolumler: [belge.bolumler[1], belge.bolumler[0], ...belge.bolumler.slice(2)] };
+  assert.deepEqual([...studioPendingSections(tasinan, belge, kompozisyon)], ['b', 'a', 'c'], 'numaralar ve açık gönderme kayıt öncesinde bekler');
+  assert.deepEqual([...studioPendingSections({ ...belge }, belge, kompozisyon)], [], 'eski sıraya dönünce bekleyen inceleme kalmaz');
   const taslak = { durum: 'taslak', ozgun: kayitli, belge: { bolumler: [bolum('b'), bolum('a'), bolum('c')] }, bolumler: [] };
   assert.equal(draftStatus({ draft: taslak }).etiket, 'Düzenlendi');
 });

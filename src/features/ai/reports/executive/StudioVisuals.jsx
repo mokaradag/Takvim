@@ -5,6 +5,7 @@ import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
+import { PopoversSuspended } from '../../../../hooks/useModalFocusTrap.js';
 import { appZoom } from '../../../../lib/zoom.js';
 import { claimFlagLayout, claimFlagsByBlock, claimPhraseRange } from './studioTextSearch.js';
 import { formatApprovalTime } from './studioModel.js';
@@ -296,6 +297,7 @@ export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.len
   const [state, setState] = useState(null);
   const [placement, setPlacement] = useState(null);
   const cardRef = useRef(null);
+  const suspended = React.useContext(PopoversSuspended);
   const pendingShow = useRef(null);
   const hideTimer = useRef(0);
   const dismissed = useRef(null);
@@ -318,6 +320,7 @@ export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.len
     cancelShow();
     const open = () => {
       pendingShow.current = null;
+      if (via !== 'liste' && document.activeElement?.closest('.ers-issue-card')) return;
       if (ownerRef) {
         if (ownerRef.current !== setState) ownerRef.current?.(null);
         ownerRef.current = setState;
@@ -364,6 +367,7 @@ export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.len
 
   useEffect(() => {
     const scope = scopeRef.current;
+    if (suspended) { hide(); return undefined; }
     if (!scope) return undefined;
     const targetOf = (node) => {
       const element = node?.nodeType === 3 ? node.parentElement : node;
@@ -402,7 +406,7 @@ export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.len
       if (stateRef.current?.via === 'secim' && !cardRef.current?.contains(document.activeElement)) setState(null);
     };
     const key = (event) => {
-      if (event.key !== 'Escape' || (!stateRef.current && !pendingShow.current)) return;
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented || (!stateRef.current && !pendingShow.current)) return;
       event.preventDefault();
       dismiss();
     };
@@ -424,7 +428,7 @@ export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.len
       document.removeEventListener('keydown', key);
       document.removeEventListener('pointerdown', touch);
     };
-  }, [scopeRef, show, hide, cancelShow, dismiss]);
+  }, [scopeRef, show, hide, cancelShow, dismiss, suspended]);
 
   useEffect(() => () => { cancelShow(); clearTimeout(hideTimer.current); }, [cancelShow]);
 

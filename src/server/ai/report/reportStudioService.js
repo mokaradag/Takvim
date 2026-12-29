@@ -1519,7 +1519,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     }
     try {
       composition = studioComposition(preview, assets.style, presentation);
-      if (current.inceleme.size && current.plan.bilesenler) {
+      if (current.plan.bilesenler) {
         const previous = studioComposition(current, assets.style, entryPresentation(current, assets.style));
         // Metninde "Tablo 2" diyen bölüm, numara başka tabloya geçtiğinde kendi metni değişmeden de etkilenir.
         for (const id of staleCaptionMentions(nextDocument.bolumler, reportCompositionCaptions(previous), reportCompositionCaptions(composition), composition)) {
@@ -1547,7 +1547,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     for (const id of unreviewed) entry.inceleme.delete(id);
     entry.onay = null;
     reviewChanged = true;
-    addRevision(entry, reason, changed, committedAt);
+    addRevision(entry, reason, [...new Set([...changed, ...unreviewed])], committedAt);
   }
   for (const { section, reviewed } of reviews) {
     if (reviewed) {

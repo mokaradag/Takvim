@@ -36,6 +36,17 @@ function kur(t, ilk = [tur('a', 'waiting')], props = {}) {
   };
 }
 
+test('alt kenarda End tuşu kaydırma olayı olmadan izlemeyi yeniden başlatır', (t) => {
+  const k = kur(t, [tur('a', 'streaming', 'Bir')]);
+  k.olcu.boy = 800;
+  k.kaydir(400);
+  assert.equal(k.uzaklik(), 0);
+  act(() => k.alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })));
+  act(() => k.alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true })));
+  k.buyu(900);
+  assert.equal(k.uzaklik(), 0);
+});
+
 test('akan metin satır satır, tek parça gelen yanıt kayarak izlenir', (t) => {
   const k = kur(t);
   k.gidisler.length = 0;

@@ -225,6 +225,9 @@ test('sayfa beklerken biriken yanıt durgunluk sayılmaz; veri yine gelmezse ba�
 });
 
 test('canlı tutma bağlantıyı canlı tutar ama ilerleme değildir: olay gelmeyen tur NO_PROGRESS ile biter, ilerleme olayı süreyi yeniler', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let saat = 0;
+  t.mock.method(performance, 'now', () => saat);
   const streams = [];
   const calls = stubFetch(t, (call) => {
     const stream = streams.shift();
@@ -238,18 +241,25 @@ test('canlı tutma bağlantıyı canlı tutar ama ilerleme değildir: olay gelme
     const pending = streamAssistantTurnRequest({ turnId: TURN_ID, message: 'Soru', mode: 'standard', inactivityMs: 40, progressMs: 60 });
     await new Promise((resolve) => setImmediate(resolve));
     stream.push(ACCEPTED);
-    // Bağlantı canlı: her 10 ms'de bir bayt gelir; arada (varsa) ilerleme olayı.
-    const ticker = setInterval(() => stream.push(between()), 10);
-    const result = await Promise.race([pending, new Promise((resolve) => setTimeout(() => resolve(null), 200))]);
-    clearInterval(ticker);
-    if (!result) stream.push(frame('done', { conversation, assistantMessage: { ...assistantMessage, length: 0 } }));
-    return { result: result ?? await pending, aborted: calls.at(-1).init.signal.aborted };
+    const signal = calls.at(-1).init.signal;
+    // Kuyruktaki veriyi tüketmeden saati ilerletme. Yüklü makinede ilk olay zaman aşımına yenilmesin.
+    for (let ms = 10; ms <= 200; ms += 10) {
+      await new Promise((resolve) => setImmediate(resolve));
+      saat += 10;
+      t.mock.timers.tick(10);
+      if (signal.aborted) break;
+      stream.push(between());
+    }
+    if (!signal.aborted) stream.push(frame('done', { conversation, assistantMessage: { ...assistantMessage, length: 0 } }));
+    return { result: await pending, aborted: signal.aborted };
   };
   const frozen = await run(() => ': keepalive\n\n');
   assert.deepEqual([frozen.result.ok, frozen.result.code, frozen.result.reason, frozen.result.retryable], [false, 'STREAM_STALLED', 'NO_PROGRESS', true]);
   assert.equal(frozen.aborted, true, 'takılan istek sunucuya kadar kesilir');
+  assert.equal(saat, 60, 'yaşam işareti ilerleme süresini uzatmaz');
   const progressing = await run(() => frame('progress', {}));
   assert.equal(progressing.result.ok, true, 'ilerleme olayı alan tur kesilmez');
+  assert.equal(saat, 260, 'ilerleme boyunca 200 ms daha geçer');
 });
 
 test("tamamlanan çok koşulu akış sınaması özgün fetch işlevini geri yükler", () => {

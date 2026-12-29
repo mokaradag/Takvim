@@ -1,12 +1,12 @@
 'use client';
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icons } from '../../../../components/icons';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
 import { resolveStudioReviewLayout } from '../../../reports/studioViews.js';
 import { StudioMeasureProvider } from './StudioComponents.jsx';
 import { CoverBand, PanelTabs, StageActions } from './StudioFrame.jsx';
-import { formatApprovalTime } from './studioModel.js';
+import { formatApprovalTime, revealStudioElement } from './studioModel.js';
 import { ReviewEvidence, ReviewNarrative, ReviewNotes, ReviewSection, ReviewToggle, revealControl } from './StudioReviewSection.jsx';
 import { ClaimIssueList, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 import { revealReviewItem, useReviewSelection, useStudioReview } from './useStudioReview.js';
@@ -49,7 +49,7 @@ function SideBySideReview({ review, active }) {
   ].map((item) => ({ ...item, countLabel: `${item.count} ${item.countLabel}` }));
   return <div className="ers-frame ers-review is-yanyana">
     <ReviewOutline review={review} current={view?.section.kimlik} onSelect={select} />
-    <div className="ers-canvas" ref={canvasRef}>
+    <div className="ers-canvas" ref={canvasRef} role="region" aria-label="İnceleme metni" tabIndex={0}>
       <ReviewAnnouncement review={review} />
       {view && <article className="ers-review-card" key={view.section.kimlik} aria-labelledby={TITLE_ID}>
         <ReviewNarrative review={review} view={view} active={active} headingId={TITLE_ID} headingRef={headingRef} onEvidence={() => {
@@ -60,13 +60,13 @@ function SideBySideReview({ review, active }) {
     </div>
     <aside className="ers-side" aria-label="Kanıt ve rapor bilgileri">
       <PanelTabs label="Kanıt ve rapor bilgileri" prefix="ers-review-" tabs={tabs} active={tab} onSelect={setTab} activeRef={tabsRef} />
-      <div className="ers-side-body" key={view?.section.kimlik} role="tabpanel" id="ers-review-panel-kanit" aria-labelledby="ers-review-tab-kanit" hidden={tab !== 'kanit'}>
+      <div className="ers-side-body" key={view?.section.kimlik} role="tabpanel" tabIndex={0} id="ers-review-panel-kanit" aria-labelledby="ers-review-tab-kanit" hidden={tab !== 'kanit'}>
         {view && <>
           <ReviewNotes view={view} />
           <ReviewEvidence review={review} view={view} controlRef={evidenceRef} />
         </>}
       </div>
-      <div className="ers-side-body ers-approval" role="tabpanel" id="ers-review-panel-rapor" aria-labelledby="ers-review-tab-rapor" hidden={tab !== 'rapor'}>
+      <div className="ers-side-body ers-approval" role="tabpanel" tabIndex={0} id="ers-review-panel-rapor" aria-labelledby="ers-review-tab-rapor" hidden={tab !== 'rapor'}>
         <ReviewScope review={review} />
         <ReportNotes review={review} />
         <ApprovalState review={review} />
@@ -79,7 +79,8 @@ function SideBySideReview({ review, active }) {
         return;
       }
       flushSync(() => setTab('rapor'));
-      revealControl(tabsRef.current);
+      const issue = canvasRef.current?.parentElement?.querySelector('#ers-review-panel-rapor .ers-claim-issue.is-acik');
+      revealControl(issue?.querySelector('button:not(:disabled)') ?? issue ?? tabsRef.current);
     }}>
       <button type="button" className="icon-btn" onClick={step(previous)} aria-disabled={!previous} aria-label="Önceki bölüm" title="Önceki bölüm"><Icons.ChevronLeft size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-btn" onClick={step(next)} aria-disabled={!next} aria-label="Sonraki bölüm" title="Sonraki bölüm"><Icons.ChevronRight size={16} aria-hidden="true" /></button>
@@ -95,16 +96,21 @@ function DocumentReview({ review, active }) {
   const reducedMotion = useReducedMotion();
   const [current, setCurrent] = useState(null);
   const cardOwner = useRef(null);
-  const go = (id) => {
+  const go = (id, showIssue = false) => {
+    cardOwner.current?.(null);
     setCurrent(id);
     const heading = canvasRef.current?.querySelector(`[id="${TITLE_ID}-${id}"]`);
+    if (showIssue) {
+      const decision = heading?.closest('.ers-review-part')?.querySelector('.ers-claim-issue.is-acik button:not(:disabled)');
+      if (decision) return revealControl(decision);
+    }
     heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView?.({ block: 'start', behavior: reducedMotion ? 'instant' : 'smooth' });
+    if (heading) revealStudioElement(heading, { alignStart: true, behavior: reducedMotion ? 'instant' : 'smooth' });
   };
   const waiting = review.reviewable.find((section) => !review.isReviewed(section.kimlik));
   return <div className="ers-frame ers-review is-belge">
     <ReviewOutline review={review} current={current} onSelect={go} />
-    <div className="ers-canvas" ref={canvasRef}>
+    <div className="ers-canvas" ref={canvasRef} role="region" aria-label="İnceleme metni" tabIndex={0}>
       <ReviewAnnouncement review={review} />
       <article className="ers-document" aria-label="İncelenen rapor">
         <CoverBand variant={draft.yapilandirma?.sunum.kapak} reportType={draft.yapilandirma?.istek?.rapor_turu ?? draft.rapor?.raporTuru}
@@ -129,7 +135,7 @@ function DocumentReview({ review, active }) {
         </div>
       </article>
     </div>
-    <ReviewBar review={review} onIssue={(id) => go(id ?? 'rapor')}>
+    <ReviewBar review={review} onIssue={(id) => go(id ?? 'rapor', true)}>
       {waiting && <button type="button" className="btn" onClick={() => go(waiting.kimlik)}>Sıradaki bölüme git <Icons.ChevronDown size={14} aria-hidden="true" /></button>}
     </ReviewBar>
   </div>;
@@ -140,7 +146,7 @@ function CardReview({ review, active }) {
   const { view, canvasRef, headingRef, select, toggle } = useReviewSelection(review, active);
   return <div className="ers-frame ers-review">
     <ReviewOutline review={review} current={view?.section.kimlik} onSelect={select} />
-    <div className="ers-canvas" ref={canvasRef}>
+    <div className="ers-canvas" ref={canvasRef} role="region" aria-label="İnceleme metni" tabIndex={0}>
       <ReviewAnnouncement review={review} />
       {view && <article className="ers-review-card" key={view.section.kimlik} aria-labelledby={TITLE_ID}>
         <ReviewSection review={review} view={view} active={active} headingId={TITLE_ID} headingRef={headingRef}
@@ -148,7 +154,7 @@ function CardReview({ review, active }) {
       </article>}
     </div>
     <aside className="ers-side ers-approval" aria-label="İnceleme ve onay">
-      <div className="ers-side-body">
+      <div className="ers-side-body" tabIndex={0}>
         <section className="ers-review-status">
           <h3>İnsan incelemesi</h3>
           <ReviewProgress review={review} />
@@ -260,7 +266,17 @@ function ReviewBar({ review, onIssue, children }) {
   const ready = allReviewed && issuesResolved && !approved;
   const blocking = !invalid && !approved && allReviewed && review.openIssues[0];
   const issueSection = blocking && review.issueSection(blocking);
-  return <div className={`ers-review-bar${ready ? ' is-ready' : ''}`} role="group" aria-label="İnceleme ve onay">
+  const bar = useRef(null);
+  const focused = useRef(false);
+  useLayoutEffect(() => {
+    if (focused.current && document.activeElement === document.body) {
+      const control = bar.current?.querySelector('input:not(:disabled), button:not(:disabled)');
+      revealControl(control ?? bar.current);
+    }
+  }, [ready, approved, blocking]);
+  return <div ref={bar} tabIndex={-1} onFocus={() => { focused.current = true; }}
+    onBlur={event => { if (event.relatedTarget) focused.current = false; }}
+    className={`ers-review-bar${ready ? ' is-ready' : ''}`} role="group" aria-label="İnceleme ve onay">
     {ready ? <ApprovalStatement review={review} />
       : approved ? <p className="ers-approved-line"><Icons.Check size={14} aria-hidden="true" /> Rapor onaylandı · Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>
         : <ReviewProgress review={review} />}

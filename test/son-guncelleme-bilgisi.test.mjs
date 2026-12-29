@@ -16,10 +16,13 @@ test('hesap menüsü son başarılı güncellemeyi yazar; zaman bilinmiyorsa sat
   const view = mountDom(SidebarUserPanel, { theme: 'light', onToggleTheme() {}, signOutState: {} }, state);
   const note = () => document.querySelector('.action-menu-note').textContent;
   try {
-    click(document.querySelector('.user-chip'));
+    const hesap = document.querySelector('.user-chip');
+    assert.equal(document.getElementById(hesap.getAttribute('aria-describedby')).textContent, 'Son güncelleme ' + dataRefreshTime(lastRefreshedAt));
+    click(hesap);
     assert.equal(note(), `Son güncelleme ${dataRefreshTime(lastRefreshedAt)}MERGEN Rota · Sürüm 1.0`);
     state.dataLifecycle = { lastRefreshedAt: null };
     view.render();
+    assert.equal(hesap.hasAttribute('aria-describedby'), false);
     assert.equal(note(), 'MERGEN Rota · Sürüm 1.0');
   } finally { view.unmount(); }
 });

@@ -16,6 +16,7 @@ const dizi = (uzunluk, uret) => Array.from({ length: uzunluk }, (_, i) => uret(i
 export const YANIT = [
   'Açık iş yükü iki bölümde toplanıyor: **Yazılım 33**, **Teknoloji Altyapısı 28**. 【R1】\n\nAsıl fark oranda: açık işlerin %43’ü gecikmiş. 【R1】【R2】',
   grafik({ type: 'stacked', title: 'Bölümlere göre açık görev', series: ['Gecikmiş', 'Gecikmemiş'], items: seriler(['Yazılım', 12, 21], ['Teknoloji Altyapısı', 12, 16], ['Proje Yönetimi', 0, 2]) }),
+  'Bölümlere göre görevler aşağıda yer alıyor.',
   `| Bölüm | Açık | Gecikmiş | Tamamlanan |\n|:--|--:|--:|--:|\n| Yazılım | 33 | 12 | 14 |\n| ${UZUN} | 28 | 12 | 4 |`,
   '#### Değerlendirme\n\n> [!WARNING]\n> **Dikkat:** gecikme aynı sayıda ama daha küçük yükte.\n\n- Birinci madde **12** görev\n- İkinci madde `kod`\n\n> **Öneri:** haftalık izleme.\n\n*Sorumluları farklı bölümlerde olan görev her bölümde sayılır.*'
 ].join('\n\n');
@@ -47,6 +48,7 @@ const GRAFIKLER = [
 const TABLOLAR = [
   `Ekibinizde **5** kişi var. 【R1】\n\n- **Selin Çelik** — **5** görev 【R1】\n- **Mehmet Kaya** — **3** görev 【R1】\n- **${UZUN}** — **1** görev 【R1】`,
   `_Ölçüt: Ekip düzeyi: Müdürlük_\n\n| Grup | Açık görev | Gecikmiş görev | Tamamlanan görev |\n| --- | ---: | ---: | ---: |\n| ${UZUN} | 33 | 12 | 14 |\n| Altyapı | 28 | 12 | 4 |\n| Proje Yönetimi | 2 | 0 | 1 |\n| Kalite | 9 | 3 | 11 |\n\n_Kaynak:_ 【R1】`,
+  'Aylara göre tamamlanan görevler aşağıda yer alıyor.',
   '| Ay | Tamamlanan görev |\n| --- | ---: |\n| Ağustos 2026 | 4 |\n| Eylül 2026 | 9 |\n| Ekim 2026 | 7 |\n\n_Kaynak:_ 【R1】',
   `| Görev | Gecikme (gün) | Termin | Sorumlular |\n| --- | ---: | --- | --- |\n| Yük testi · ALT · Altyapı Yenileme | 21 | 15 Ekim 2026 | Mehmet Kaya |\n| Gereksinim belgesi · KAP · ${UZUN} | 3 | 2 Kasım 2026 | Deniz Ufuk KARAAĞAÇLI, Nehir SÜRMELİOĞLU |\n\n_Kaynak:_ 【R1】`,
   '| Proje | Planlanan başlangıç | Planlanan bitiş | Tamamlanma oranı (%) | Durum |\n| --- | --- | --- | ---: | --- |\n| ALT · Altyapı Yenileme | 1 Ekim 2026 | 31 Ocak 2027 | %34,5 | Devam ediyor |\n| KAP · KAP TOOL | 1 Mayıs 2026 | 20 Aralık 2026 | %100 | Tamamlandı |\n\n_Kaynak:_ 【R1】【R2】'
@@ -559,8 +561,9 @@ async function disaAktarim(page, sutun = 0) {
   assert.equal(await grafik.evaluate(node => getComputedStyle(node).breakInside), 'avoid', 'Bir sayfaya sığan grafik bölünmez.');
   assert.ok(await kopya.locator('.rota-assistant-user').evaluateAll(sorular => sorular.every(soru => getComputedStyle(soru).breakAfter === 'avoid')),
     'Soru yanıtından ayrı sayfada kalmaz.');
-  assert.ok(await kopya.locator('p + .answer-sheet').evaluateAll(kutular => kutular.every(kutu => (
-    kutu.querySelectorAll('tbody > tr').length > 8 || getComputedStyle(kutu).breakBefore === 'avoid'))),
+  const kisaTablolar = kopya.locator('p + .answer-sheet:not(:has(tbody > tr:nth-child(9)))');
+  assert.ok(await kisaTablolar.count() > 0, 'Paragrafın hemen ardından kısa tablo gelmeli.');
+  assert.ok(await kisaTablolar.evaluateAll(kutular => kutular.every(kutu => getComputedStyle(kutu).breakBefore === 'avoid')),
   'Kısa tablo onu tanıtan paragraftan ayrı sayfada kalmaz.');
   if (sutun) {
     const satirlar = grafik.locator('.assistant-chart-bars > li');
@@ -723,7 +726,12 @@ export async function bilginGorunumleri(page, { senaryo: { tweaks = {} } }) {
     [el.dataset.layout, el.dataset.messages, el.dataset.navigation]);
   assert.deepEqual(gorunum, [duzen, tweaks.assistantMessages ?? 'zemin', gezinme]);
   const genis = await panel(page).evaluate((el) => el.clientWidth);
-  if (duzen === 'kaynak' && genis >= 1000) await olc('Kaynak sütunu', { kapsam: '.rota-assistant-side.is-sources', enAz: 6 });
+  if (duzen === 'kaynak' && genis >= 1000) {
+    const kaynak = page.locator('.rota-assistant-side.is-sources');
+    await kaynak.waitFor();
+    assert.equal(await kaynak.getAttribute('tabindex'), '0', 'Kaynak sütununa klavyeyle girilebilmelidir.');
+    await olc('Kaynak sütunu', { kapsam: '.rota-assistant-side.is-sources', enAz: 6 });
+  }
   const uzun = `4. sorudan sonra ${'bağlamı ayrıntılı anlatılan bir soru '.repeat(24)}`;
   await sor(page, uzun, [kabul, { durum: { phase: 'thinking' } }, { bekle: 40, durum: { phase: 'tools', topic: 'tasks' } }, { bekle: 40, durum: { phase: 'verifying' } }, { kapi: 'yanit' }, { metin: YANIT }, { kapi: 'bitis' }, bitti]);
   await sonYanit(page).getByText('Yanıt kaynaklarla doğrulanıyor…').waitFor();
