@@ -54,42 +54,43 @@ function searchText(task) {
   return text;
 }
 
-export function taskTableMatches(task, { search = '', filters = {}, dateMode = 'planned' } = {}, ignoredKey = null, referenceDay = today()) {
+export function taskTableMatches(task, state, ignoredKey = null, referenceDay = today()) {
+  return createTaskTableMatcher(state, ignoredKey, referenceDay)(task);
+}
+
+// Arama ve başlık aynı taramada değişmez. Türkçe dönüşümü her satır için yineleme.
+export function createTaskTableMatcher({ search = '', filters = {}, dateMode = 'planned' } = {}, ignoredKey = null, referenceDay = today()) {
   const query = search ? String(search).trim().toLocaleLowerCase('tr-TR') : '';
-  if (query && !searchText(task).includes(query)) return false;
+  const active = ignoredKey == null ? filters : { ...filters, [ignoredKey]: undefined };
+  const title = active.task ? String(active.task).toLocaleLowerCase('tr-TR') : '';
+  const dates = DATE_KEYS.filter((key) => active[key]);
+  return (task) => {
+    if (query && !searchText(task).includes(query)) return false;
+    if (title && !String(task.task || '').toLocaleLowerCase('tr-TR').includes(title)) return false;
+    if (!matchesFacets(task, active, referenceDay)) return false;
+    for (const key of dates) {
+      const value = dateMode === 'effective' ? effectiveTaskDate(task, key) : task?.[key];
+      if (!dateMatchesFilter(value, active[key], referenceDay)) return false;
+    }
+    return !active.progress || numericMatchesFilter(taskProgressValue(task), active.progress);
+  };
+}
 
-  if (ignoredKey !== 'proje' && filters.proje?.length && !filters.proje.includes(String(task.projectId))) return false;
-  if (ignoredKey !== 'task' && filters.task) {
-    const title = String(filters.task).toLocaleLowerCase('tr-TR');
-    if (!String(task.task || '').toLocaleLowerCase('tr-TR').includes(title)) return false;
-  }
-  // Seçenek listesi kırpılmış etiket değerleri saklar; ham `keyword` ile
-  // karşılaştırma, baştaki/sondaki boşluk taşıyan etiketlerde eşleşmiyordu.
-  if (ignoredKey !== 'keyword' && filters.keyword?.length
-    && !filters.keyword.includes(String(task.keyword || '').trim())) return false;
-  if (ignoredKey !== 'sorumlu' && filters.sorumlu?.length
-    && !(task.assigneeIds || []).some((id) => filters.sorumlu.includes(String(id)))) return false;
-  if (ignoredKey !== 'priority' && filters.priority?.length
-    && !filters.priority.includes(normalizePriorityId(task.priority))) return false;
-  if (ignoredKey !== 'status' && filters.status?.length
-    && !taskStatusFilterValues(task, referenceDay).some((value) => filters.status.includes(value))) return false;
-
-  for (const key of DATE_KEYS) {
-    if (ignoredKey === key || !filters[key]) continue;
-    const value = dateMode === 'effective' ? effectiveTaskDate(task, key) : task?.[key];
-    if (!dateMatchesFilter(value, filters[key], referenceDay)) return false;
-  }
-  if (ignoredKey !== 'progress' && filters.progress
-    && !numericMatchesFilter(taskProgressValue(task), filters.progress)) return false;
-
-  return true;
+function matchesFacets(task, filters, referenceDay) {
+  if (filters.proje?.length && !filters.proje.includes(String(task.projectId))) return false;
+  // Seçenek listesi kırpılmış etiket değerleri saklar.
+  if (filters.keyword?.length && !filters.keyword.includes(String(task.keyword || '').trim())) return false;
+  if (filters.sorumlu?.length && !(task.assigneeIds || []).some((id) => filters.sorumlu.includes(String(id)))) return false;
+  if (filters.priority?.length && !filters.priority.includes(normalizePriorityId(task.priority))) return false;
+  return !filters.status?.length || taskStatusFilterValues(task, referenceDay).some((value) => filters.status.includes(value));
 }
 
 /** Bir sütunun seçenek kümesi: öteki süzgeçlerden GEÇEN satırların değerleri. */
 export function taskTableFacetValues(tasks, state, key, referenceDay = today()) {
   const values = new Set();
+  const matches = createTaskTableMatcher(state, key, referenceDay);
   for (const task of tasks || []) {
-    if (!taskTableMatches(task, state, key, referenceDay)) continue;
+    if (!matches(task)) continue;
     if (key === 'proje' && task.projectId != null) values.add(String(task.projectId));
     if (key === 'keyword' && String(task.keyword || '').trim()) values.add(String(task.keyword).trim());
     if (key === 'sorumlu') for (const id of task.assigneeIds || []) values.add(String(id));

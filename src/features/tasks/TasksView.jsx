@@ -24,7 +24,7 @@ import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from './tas
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
 import { ganttAssigneeGroup } from '../gantt/ganttAssignees.js';
 import { taskColumnOptions } from './taskColumnOptions.jsx';
-import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from './taskTableFacets.js';
+import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, createTaskTableMatcher } from './taskTableFacets.js';
 import { TASK_TABLE_PAGE_SIZE, TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { TaskColumnMenu } from './TaskColumnMenu.jsx';
@@ -105,7 +105,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
     // süzmesi ile faset hesabı AYNI yüklemi kullanır: iki ayrı kopya, birinde
     // düzeltilen bir kural ötekinde kalıyordu.
     const out = organization.filteredTasks
-      .filter((task) => taskTableMatches(task, { search, filters: colFilter, dateMode: 'effective' }, null, today_));
+      .filter(createTaskTableMatcher({ search, filters: colFilter, dateMode: 'effective' }, null, today_));
 
     // Sorumlu kimliği görev başına bir kez çözülür; sıralama Sicil ile yapılır.
     const byAssignee = sort.key === 'sorumlu'

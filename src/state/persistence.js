@@ -7,6 +7,11 @@ import {
 import { appStateReducer } from './appState.js';
 
 function changedEntities(before = [], after = []) {
+  if (before === after) return { upserts: [], deletes: [] };
+  // Kimlikler ve sıralama korunuyorsa ekleme veya silme yoktur.
+  if (before.length === after.length && before.every((item, index) => item.id === after[index].id)) {
+    return { upserts: after.filter((item, index) => item !== before[index]), deletes: [] };
+  }
   const beforeById = new Map(before.map((item) => [item.id, item]));
   const afterById = new Map(after.map((item) => [item.id, item]));
   return {
@@ -32,16 +37,24 @@ export function createPersistenceChangeSet(before, after) {
   return changes;
 }
 
-function versionMap(items = []) {
-  return new Map(items
-    .filter((item) => item?.id && item?.version)
-    .map((item) => [String(item.id), item.version]));
+function versionLookup(items = []) {
+  // Sürümü zaten taşınan kayıtlarda tüm koleksiyonu dolaşmaya gerek yok.
+  let versions;
+  return (id) => {
+    if (!versions) {
+      versions = new Map();
+      for (const item of items) {
+        if (item?.id && item.version) versions.set(String(item.id), item.version);
+      }
+    }
+    return versions.get(String(id));
+  };
 }
 
 function hydrateUpserts(entries = [], knownVersions) {
   return entries.map((entry) => {
     if (!entry?.id || entry.version) return entry;
-    const version = knownVersions.get(String(entry.id));
+    const version = knownVersions(entry.id);
     return version ? { ...entry, version } : entry;
   });
 }
@@ -51,7 +64,7 @@ function hydrateDeletes(entries = [], knownVersions) {
     const id = typeof entry === 'string' ? entry : entry?.id;
     if (!id) return entry;
     if (typeof entry !== 'string' && entry.version) return entry;
-    const version = knownVersions.get(String(id));
+    const version = knownVersions(id);
     return version ? { ...(typeof entry === 'string' ? { id } : entry), version } : entry;
   });
 }
@@ -62,9 +75,9 @@ export function hydrateKnownVersions(changes, state = {}) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
     throw new TypeError('Kalıcılaştırma değişiklik kümesi geçerli bir nesne olmalıdır.');
   }
-  const projectVersions = versionMap(state.projects);
-  const taskVersions = versionMap(state.tasks);
-  const wbsVersions = versionMap(state.wbs);
+  const projectVersions = versionLookup(state.projects);
+  const taskVersions = versionLookup(state.tasks);
+  const wbsVersions = versionLookup(state.wbs);
   return {
     ...changes,
     projectUpserts: hydrateUpserts(changes.projectUpserts || [], projectVersions),

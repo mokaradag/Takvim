@@ -8,6 +8,7 @@ import {
   isMissingNotificationInboxSchema,
   readNotificationInbox
 } from '../notifications/notificationInboxQueries.js';
+import { raceWithSignal } from '../observability/boundedExecution.js';
 import { observePhase } from '../observability/observeOperation.js';
 
 function missingScheduleRequestSchema(error) {
@@ -68,15 +69,19 @@ async function loadDefaultCalendarId(executor) {
 export function createProjectedSqlAppRepository() {
   const baseRepository = createBaseSqlAppRepository();
 
-  async function readProjectedSnapshot({ catalogSync = 'blocking-before', recentTasksOnly = false } = {}) {
+  async function readProjectedSnapshot({ catalogSync = 'blocking-before', recentTasksOnly = false, signal } = {}) {
+    signal?.throwIfAborted();
     // Kurumsal katalog tazelemesi bilinçli olarak işlemin DIŞINDA çalışır.
     // Aynı işlemin içinde çalıştığında CN43N birleştirmesi SERIALIZABLE
     // yalıtımını devralıyor, 38 bin satırlık MR_WBS üzerinde aralık kilitleri
     // biriktiriyor ve tek bir anlık görüntü isteğini otuz saniyenin üzerine
     // çıkarıyordu. İşlemin içinde yalnızca okumalar kalır.
     if (catalogSync === 'blocking-before') {
-      await observePhase('phase.snapshot.catalog', () => baseRepository.refreshCorporateCatalog({ waitForColdStart: true }));
+      // Ortak eşitleme diğer istekler için sürer. Yalnız bu isteğin bekleyişini kes.
+      const refresh = () => baseRepository.refreshCorporateCatalog({ waitForColdStart: true });
+      await observePhase('phase.snapshot.catalog', () => signal ? raceWithSignal(refresh, signal) : refresh());
     }
+    // Oluşturmayla kilitlenen okuma yalnız SQL 1205 durumunda, yetkiler dahil baştan alınır.
     const projected = await observePhase('phase.snapshot.transaction', () => withSqlTransaction(async (transaction) => {
       const { snapshot, auth } = await baseRepository.readSnapshotWithAuthorization(transaction, { recentTasksOnly });
       const defaultCalendarId = await loadDefaultCalendarId(transaction);
@@ -106,10 +111,11 @@ export function createProjectedSqlAppRepository() {
         },
         auth
       };
-    }, { isolationLevel: sql.ISOLATION_LEVEL.SERIALIZABLE }));
+    }, { isolationLevel: sql.ISOLATION_LEVEL.SERIALIZABLE, deadlockRetries: 1, signal }));
     // Manuel Refresh önce depodaki yetkili snapshot'ı okur; ancak bundan sonra
     // tazelik zamanlayıcısını dürter. Böylece bu isteğin SERIALIZABLE okuması,
     // kendi başlattığı 38 bin satırlık eşitlemeyle kilit yarışına girmez.
+    signal?.throwIfAborted();
     if (catalogSync === 'background-after') {
       await observePhase('phase.snapshot.catalog', () => baseRepository.refreshCorporateCatalog({ waitForColdStart: false }));
     }

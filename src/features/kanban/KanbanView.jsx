@@ -16,7 +16,7 @@ import { useAllProjects, useCalendars, useAllPeople, useAllTasks, useCurrentUser
 import { PlanViewSwitch } from '../gantt/PlanControls.jsx';
 import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterControls.jsx';
 import { useSharedTaskOrganizationFilter } from '../tasks/TaskOrganizationFilterContext.jsx';
-import { taskTableMatches } from '../tasks/taskTableFacets.js';
+import { createTaskTableMatcher } from '../tasks/taskTableFacets.js';
 import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js';
 import { KanbanCard, countLate } from './KanbanCard.jsx';
 import { KanbanColumns, KanbanLanes } from './KanbanColumns.jsx';
@@ -76,7 +76,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
 
   const { selection, setSelection } = useSharedTaskOrganizationFilter();
   const organization = useTaskOrganizationFilter(tasks, people, selection, setSelection);
-  const searchedTasks = useMemo(() => organization.filteredTasks.filter((task) => taskTableMatches(task, { search })), [organization.filteredTasks, search]);
+  const searchedTasks = useMemo(() => organization.filteredTasks.filter(createTaskTableMatcher({ search })), [organization.filteredTasks, search]);
   // Seçenekler süzülmüş kümeden türetilir; seçili Sicil başka bir süzgeç
   // nedeniyle geçici olarak sonuçsuz kalsa da kullanıcının seçimi korunur.
   const assigneeOptions = useMemo(() => {

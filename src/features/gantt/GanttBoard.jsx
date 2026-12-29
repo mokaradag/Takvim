@@ -15,7 +15,7 @@ import { useAllProjects, useAllTasks, useAllWbs, useCalendars, usePlanningBaseli
 import { ScheduleChangeDialog } from '../schedule-change/ScheduleChangeDialog.jsx';
 import { taskColumnOptions } from '../tasks/taskColumnOptions.jsx';
 import { isFilterActive } from '../tasks/taskColumns.js';
-import { taskTableFacetValues, taskTableMatches } from '../tasks/taskTableFacets.js';
+import { taskTableFacetValues, createTaskTableMatcher } from '../tasks/taskTableFacets.js';
 import { wbsNodeOptions } from '../wbs/wbsNodeOptions.js';
 import { GanttAxisGrid } from './GanttAxis.jsx';
 import { GanttDivider } from './GanttDivider.jsx';
@@ -166,7 +166,8 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
     && ganttMatchesDerivedFilters(task, filters, schedules[task.id], parseDate(todayKey)), [scope, filters, schedules, todayKey]);
   const matches = useMemo(() => {
     if (!filtering) return null;
-    const passed = new Set(tasks.filter((task) => inScope(task) && taskTableMatches(task, { search: query, filters }, null, parseDate(todayKey))));
+    const matchesRow = createTaskTableMatcher({ search: query, filters }, null, parseDate(todayKey));
+    const passed = new Set(tasks.filter((task) => inScope(task) && matchesRow(task)));
     return (task) => passed.has(task);
   }, [filtering, tasks, inScope, query, filters, todayKey]);
   const order = useMemo(() => ganttTaskOrder({ sort, schedules, assigneeOf }), [sort, schedules, assigneeOf]);

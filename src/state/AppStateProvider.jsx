@@ -48,7 +48,7 @@ import {
   createAutomaticDataRefreshController,
   supportsAutomaticDataRefresh
 } from './automaticDataRefresh.js';
-import { buildPortfolioSchedule } from './selectors/scheduleSelectors';
+import { createPortfolioScheduleSelector } from './selectors/scheduleSelectors';
 import { selectWorkspaceContext, WORKSPACE_MODE_PROJECT } from './selectors/workspaceSelectors';
 import { readWorkspacePreference, writeWorkspacePreference } from './workspacePreference';
 import { createNotificationActions } from './notificationActions.js';
@@ -809,9 +809,10 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   // Karşılama ekranı portföyün TAMAMINI özetlediğini söyler; çalışma alanı
   // ölçümleri son seçilen projeye daralmış olabilir, ikisi ayrı tutulur.
   const portfolioTaskStats = useMemo(() => selectTaskStats(state.tasks), [state.tasks]);
+  const buildPortfolioSchedule = useMemo(createPortfolioScheduleSelector, []);
   const schedule = useMemo(
     () => buildPortfolioSchedule({ tasks: state.tasks, projects: state.projects, calendars: state.calendars, unloadedTasks: state.unloadedTasks }),
-    [state.tasks, state.projects, state.calendars, state.unloadedTasks]
+    [buildPortfolioSchedule, state.tasks, state.projects, state.calendars, state.unloadedTasks]
   );
   const actions = useMemo(() => ({
     openTask,

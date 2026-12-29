@@ -386,26 +386,24 @@ function throwIfScheduleChangeSchemaMissing(db) {
   throw error;
 }
 
+function calendarDates(calendar) {
+  const days = [...calendar.WorkingDays].sort((a, b) => a - b);
+  const holidays = [...calendar.Holidays].sort((a, b) => a.date.localeCompare(b.date));
+  const rows = [
+    ...days.map((Weekday) => ({ Weekday, HolidayDate: null, HolidayName: null, ShortName: null })),
+    ...holidays.map(({ date, name, short }) => ({ Weekday: null, HolidayDate: date, HolidayName: name, ShortName: short ?? null }))
+  ];
+  if (!rows.length) rows.push({ Weekday: null, HolidayDate: null, HolidayName: null, ShortName: null });
+  return rows.map((row) => ({ Name: calendar.Name, TimeZone: calendar.TimeZone, ...row }));
+}
+
 function calendarRows(db) {
-  const rows = [];
-  for (const calendar of db.calendars.filter((entry) => entry.IsActive)) {
-    const weekdays = calendar.WorkingDays.length ? calendar.WorkingDays : [null];
-    const holidays = calendar.Holidays.length ? calendar.Holidays : [null];
-    for (const weekday of weekdays) {
-      for (const holiday of holidays) {
-        rows.push({
-          CalendarId: calendar.CalendarId,
-          Name: calendar.Name,
-          TimeZone: calendar.TimeZone,
-          Weekday: weekday,
-          HolidayDate: holiday?.date ?? null,
-          HolidayName: holiday?.name ?? null,
-          ShortName: holiday?.short ?? null
-        });
-      }
-    }
-  }
-  return rows;
+  const firstDay = (calendar) => calendar.WorkingDays.length ? Math.min(...calendar.WorkingDays) : -1;
+  const firstHoliday = (calendar) => calendar.Holidays.map((holiday) => holiday.date).sort()[0] || '';
+  return db.calendars.filter((entry) => entry.IsActive)
+    .sort((a, b) => a.Name.localeCompare(b.Name) || firstDay(a) - firstDay(b)
+      || firstHoliday(a).localeCompare(firstHoliday(b)) || a.CalendarId.localeCompare(b.CalendarId))
+    .flatMap((calendar) => calendarDates(calendar).map((row) => ({ CalendarId: calendar.CalendarId, ...row })));
 }
 
 /** Görev, kullanıcıya ya da astlarından birine atanmış mı? */
@@ -528,7 +526,7 @@ function snapshotRecordsets(db, sicil, isAdmin, canAssignAllCorporate = false) {
         && (visibleAssignee(db, task.TaskId, sicil) || Number(task.CreatedBySicil) === Number(sicil)));
       const manualLead = project.SourceType === 'MANUAL' && project.LeadSicil === sicil;
       if (corporateAccess || manualLead || grant?.AccessLevel === 'FULL') visible.set(project.ProjectId, 'FULL');
-      else if (grant || scopedTask) visible.set(project.ProjectId, 'PARTIAL');
+      else if (grant?.AccessLevel === 'READ' || scopedTask) visible.set(project.ProjectId, 'PARTIAL');
     }
   }
 
@@ -715,7 +713,7 @@ function authorizationRecordsets(db, sicil) {
     [{ IsSystemAdmin: isAdmin }],
     [{ IsExecutive: isExecutive }],
     grants,
-    partialTasks
+    partialTasks.filter((row) => projectById(db, row.ProjectId)?.IsActive)
   ];
 }
 
@@ -1425,6 +1423,14 @@ function runQuery(db, statement, params, { database }) {
   if (sqlText.includes('FROM dbo.MR_V_PeopleDirectory WHERE Sicil = @sicil')) {
     const sets = authorizationRecordsets(db, sicil);
     if (params.adminPredicateOnly && db.systemAdminSicils.includes(sicil)) { sets[3] = []; sets[4] = []; }
+    if (sqlText.includes('DECLARE @ProjectGrants')) {
+      const [assigned, created] = sqlText.split("SELECT DISTINCT t.ProjectId, t.TaskId,")[1].split('UNION');
+      const full = new Set(sets[3].filter((row) => row.AccessLevel === 'FULL').map((row) => row.ProjectId));
+      sets[4] = sets[4].filter((row) => {
+        const branch = row.Reason === 'TASK_CREATOR' ? created : assigned;
+        return !branch.includes('FROM @ProjectGrants g') || !full.has(row.ProjectId);
+      });
+    }
     if (sqlText.includes('ORDER BY EmployeeSicil;')) {
       const memberships = sqlText.includes('EmployeeSicil, ScopeType');
       const rows = db.executiveScope.filter((entry) => entry.ManagerSicil === sicil && !(params.adminPredicateOnly && db.systemAdminSicils.includes(sicil)))
@@ -1462,6 +1468,7 @@ function runQuery(db, statement, params, { database }) {
     for (const index of [3, 4, 7]) rows[index] = rows[index].filter((row) => !oldIds.has(guid(row.TaskId)));
     const oldCounts = new Map();
     for (const task of old.filter((row) => oldIds.has(guid(row.TaskId)))) oldCounts.set(task.ProjectId, (oldCounts.get(task.ProjectId) || 0) + 1);
+    db.onSnapshotCalendars?.(rows[8]);
     // On üçüncü küme SQL içi aşama süreleridir; yalnızca milisaniye taşır.
     return result([...rows, [{ ScopeMs: 0, TaskScopeMs: 0, DirectoryMs: 0, ResultSetsMs: 0 }],
       [...oldCounts].map(([ProjectId, TaskCount]) => ({ ProjectId, TaskCount }))]);
@@ -1702,22 +1709,7 @@ function runQuery(db, statement, params, { database }) {
       .map((calendarId) => db.calendars.find((entry) => entry.IsActive && sameGuid(entry.CalendarId, calendarId)))
       .find(Boolean) || null;
     if (!project || !calendar) return result([[]]);
-    const rows = [];
-    const weekdays = calendar.WorkingDays.length ? calendar.WorkingDays : [null];
-    const holidays = calendar.Holidays.length ? calendar.Holidays : [null];
-    for (const Weekday of weekdays) {
-      for (const holiday of holidays) {
-        rows.push({
-          PlanCalendarId: calendar.CalendarId,
-          Name: calendar.Name,
-          TimeZone: calendar.TimeZone,
-          Weekday,
-          HolidayDate: holiday?.date ?? null,
-          HolidayName: holiday?.name ?? null,
-          ShortName: holiday?.short ?? null
-        });
-      }
-    }
+    const rows = calendarDates(calendar).map((row) => ({ PlanCalendarId: calendar.CalendarId, ...row }));
     return result([rows]);
   }
   if (sqlText.includes('FROM dbo.MR_CalendarWorkingDays') && sqlText.includes('@calendarId')) {

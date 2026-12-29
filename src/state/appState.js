@@ -406,9 +406,8 @@ function removePredecessorReferences(tasks, predecessorIds) {
   });
 }
 
-function invalidatedPredecessorIds(beforeTasks, upserts, deletes) {
+function invalidatedPredecessorIds(beforeById, upserts, deletes) {
   const invalidated = new Set((deletes || []).map(deleteId).filter(Boolean));
-  const beforeById = new Map((beforeTasks || []).map((task) => [task.id, task]));
   for (const task of upserts || []) {
     const before = beforeById.get(task.id);
     if (before && before.projectId !== task.projectId) invalidated.add(task.id);
@@ -417,15 +416,22 @@ function invalidatedPredecessorIds(beforeTasks, upserts, deletes) {
 }
 
 function applyUpserts(items, upserts, deletes, normalize, { prependNew = false } = {}) {
+  const incoming = upserts ?? [];
   const deleted = new Set((deletes || []).map(deleteId).filter(Boolean));
-  const currentIds = new Set(items.map((item) => item.id));
-  const byId = new Map((upserts || []).map((item) => [item.id, item]));
-  const updated = items
-    .filter((item) => !deleted.has(item.id))
-    .map((item) => (byId.has(item.id) ? normalize(byId.get(item.id)) : item));
-  const additions = (upserts || [])
-    .filter((item) => !currentIds.has(item.id) && !deleted.has(item.id))
+  if (!deleted.size && !incoming.length) return items;
+  const matched = new Set();
+  const byId = new Map(incoming.map((item) => [item.id, item]));
+  const updated = [];
+  for (const item of items) {
+    if (deleted.has(item.id)) continue;
+    const replacement = byId.get(item.id);
+    if (replacement) matched.add(item.id);
+    updated.push(replacement ? normalize(replacement) : item);
+  }
+  const additions = incoming
+    .filter((item) => !matched.has(item.id) && !deleted.has(item.id))
     .map(normalize);
+  if (!additions.length) return updated;
   return prependNew ? [...additions, ...updated] : [...updated, ...additions];
 }
 
@@ -498,32 +504,33 @@ function applyCommittedChanges(state, changes = {}) {
   // "Kayıt kimliği zaten kullanılıyor" çakışmasıyla reddedilir.
   const projects = applyUpserts(
     state.projects,
-    changes.projectUpserts || [],
+    changes.projectUpserts,
     changes.projectDeletes || [],
     (project) => ({ ...project })
   );
   const wbs = applyUpserts(
-    state.wbs.filter((node) => !scrubbedProjectIds.has(node.projectId)),
+    scrubbedProjectIds.size ? state.wbs.filter((node) => !scrubbedProjectIds.has(node.projectId)) : state.wbs,
     (changes.wbsUpserts || []).filter((node) => !scrubbedProjectIds.has(node.projectId)),
     changes.wbsDeletes || [],
     (node) => ({ ...node })
   );
   const taskState = { ...state, projects, wbs };
-  const previousTasksById = new Map(state.tasks.map((task) => [String(task.id), task]));
+  // Demo kaydında sayısal 7 ile metin «7» ayrı görevlerdir. Bağ ve fotoğraf bilgileri aralarında taşınmaz.
+  const previousTasksById = new Map();
+  for (const task of state.tasks) previousTasksById.set(task.id, task);
   const taskUpserts = (changes.taskUpserts || []).map((task) => (
-    preserveTaskScopedAvatarIdentities(previousTasksById.get(String(task.id)) || null, task)
+    preserveTaskScopedAvatarIdentities(previousTasksById.get(task.id) || null, task)
   ));
-  const invalidated = invalidatedPredecessorIds(
-    state.tasks,
-    taskUpserts.filter((task) => !scrubbedProjectIds.has(task.projectId)),
-    [
-      ...(changes.taskDeletes || []),
-      ...state.tasks.filter((task) => scrubbedProjectIds.has(task.projectId)).map((task) => task.id)
-    ]
-  );
+  const visibleUpserts = taskUpserts.filter((task) => !scrubbedProjectIds.has(task.projectId));
+  const invalidated = invalidatedPredecessorIds(previousTasksById, visibleUpserts, changes.taskDeletes);
+  const retained = !scrubbedProjectIds.size ? state.tasks : state.tasks.filter((task) => {
+    if (!scrubbedProjectIds.has(task.projectId)) return true;
+    invalidated.add(task.id);
+    return false;
+  });
   const appliedTasks = applyUpserts(
-    state.tasks.filter((task) => !scrubbedProjectIds.has(task.projectId)),
-    taskUpserts.filter((task) => !scrubbedProjectIds.has(task.projectId)),
+    retained,
+    visibleUpserts,
     changes.taskDeletes || [],
     (task) => normalizeStateTask(task, taskState, task.assigneeIds),
     { prependNew: true }
@@ -531,10 +538,10 @@ function applyCommittedChanges(state, changes = {}) {
   const tasks = removePredecessorReferences(appliedTasks, invalidated);
   const baselines = (state.baselines || []).filter((baseline) => !scrubbedProjectIds.has(baseline.projectId));
   const baselineIds = new Set(baselines.map((baseline) => baseline.id));
-  const taskIds = new Set(tasks.map((task) => task.id));
+  const taskIds = state.taskBaselineSnapshots?.length ? new Set(tasks.map((task) => task.id)) : null;
   const taskBaselineSnapshots = (state.taskBaselineSnapshots || [])
     .filter((snapshot) => baselineIds.has(snapshot.baselineId) && taskIds.has(snapshot.taskId));
-  const selectedTaskId = tasks.some((task) => task.id === state.selectedTaskId)
+  const selectedTaskId = state.selectedTaskId != null && tasks.some((task) => task.id === state.selectedTaskId)
     ? state.selectedTaskId
     : null;
   const next = { ...state, projects, wbs, tasks, baselines, taskBaselineSnapshots, selectedTaskId };

@@ -1,5 +1,5 @@
 import { loadOutlookTask } from '../outlook/outlookStore.js';
-import { taskIdentityVisibleSql } from '../authorization/taskIdentityVisibility.js';
+import { exactProjectGrantSql, taskIdentityVisibleSql } from '../authorization/taskIdentityVisibility.js';
 import 'server-only';
 import { normalizeTaskLifecycle } from '../../domain/taskLifecycle.js';
 import { businessDate, recentTaskCutoff } from '../../domain/calendar/businessDate.js';
@@ -132,7 +132,7 @@ async function loadTaskPlanContext(executor, projectId, calendarId) {
   req.input('calendarId', sql.UniqueIdentifier, calendarId || null);
   const result = await req.query(`
     SELECT c.CalendarId AS PlanCalendarId, c.Name, c.TimeZone,
-      wd.Weekday, h.HolidayDate, h.Name AS HolidayName, h.ShortName
+      dates.Weekday, dates.HolidayDate, dates.HolidayName, dates.ShortName
     FROM dbo.MR_Projects p
     OUTER APPLY (
       SELECT TOP (1) taskCalendar.CalendarId
@@ -152,8 +152,13 @@ async function loadTaskPlanContext(executor, projectId, calendarId) {
     ) defaultCalendar
     JOIN dbo.MR_Calendars c
       ON c.CalendarId = COALESCE(taskCalendar.CalendarId, projectCalendar.CalendarId, defaultCalendar.CalendarId)
-    LEFT JOIN dbo.MR_CalendarWorkingDays wd ON wd.CalendarId = c.CalendarId
-    LEFT JOIN dbo.MR_CalendarHolidays h ON h.CalendarId = c.CalendarId
+    OUTER APPLY (
+      SELECT wd.Weekday, NULL AS HolidayDate, NULL AS HolidayName, NULL AS ShortName
+      FROM dbo.MR_CalendarWorkingDays wd WHERE wd.CalendarId = c.CalendarId
+      UNION ALL
+      SELECT NULL, h.HolidayDate, h.Name, h.ShortName
+      FROM dbo.MR_CalendarHolidays h WHERE h.CalendarId = c.CalendarId
+    ) dates
     WHERE p.ProjectId = @projectId;
   `);
   const rows = result.recordset || [];
@@ -434,7 +439,7 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
       FROM dbo.MR_ProjectAccess pa
       JOIN dbo.MR_Projects p ON p.ProjectId = pa.ProjectId
       WHERE pa.Sicil = @sicil AND pa.IsActive = 1
-        AND pa.AccessLevel = 'READ' AND p.IsActive = 1;
+        AND DATALENGTH(pa.AccessLevel) = 4 AND pa.AccessLevel COLLATE Latin1_General_100_BIN2 = 'READ' AND p.IsActive = 1;
 
       INSERT #VisibleProjects(ProjectId, AccessLevel)
       SELECT p.ProjectId, 'FULL'
@@ -447,6 +452,7 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
       FROM dbo.MR_ProjectAccess pa
       JOIN dbo.MR_Projects p ON p.ProjectId = pa.ProjectId
       WHERE pa.Sicil = @sicil AND pa.IsActive = 1 AND p.IsActive = 1
+        AND ${exactProjectGrantSql}
         AND NOT EXISTS (SELECT 1 FROM #VisibleProjects v WHERE v.ProjectId = pa.ProjectId);
 
       INSERT #VisibleProjects(ProjectId, AccessLevel)
@@ -597,15 +603,21 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
     -- ayrılmaz: çizelge ve seri hesabı eksik görevle yanlış sonuç verirdi.
     IF @finishedBefore IS NOT NULL
     BEGIN
+      -- Kısmi projede oluşturma yetkisini kanıtlayan görev, tarih süzgecinden
+      -- ÖNCE belirlenir. İç sorgu biçiminde iyileştirici her eski görev için
+      -- görünür görevleri baştan tarayabiliyordu.
+      DECLARE @AssignmentWitness TABLE (TaskId uniqueidentifier PRIMARY KEY);
+      IF @HasPartialScope = 1
+        INSERT @AssignmentWitness(TaskId)
+        SELECT MIN(TaskId) FROM #VisibleTasks
+        WHERE AccessLevel = 'PARTIAL' AND IsOwnAssignee = 1
+        GROUP BY ProjectId;
+
       INSERT #OldTasks(TaskId, ProjectId)
       SELECT t.TaskId, t.ProjectId
       FROM dbo.MR_Tasks t
       JOIN #VisibleTasks visible ON visible.TaskId = t.TaskId
-      -- Dar oluşturma yetkisini kanıtlayan bir sorumluluk görünür kalır.
-      LEFT JOIN (
-        SELECT ProjectId, MIN(TaskId) AS TaskId FROM #VisibleTasks
-        WHERE AccessLevel = 'PARTIAL' AND IsOwnAssignee = 1 GROUP BY ProjectId
-      ) witness ON witness.ProjectId = visible.ProjectId AND witness.TaskId = visible.TaskId
+      LEFT JOIN @AssignmentWitness witness ON witness.TaskId = visible.TaskId
       WHERE t.Status = 'done' AND t.ActualFinish < @finishedBefore
         AND witness.TaskId IS NULL
         AND t.RecurrenceRule IS NULL AND t.RecurrenceParentTaskId IS NULL
@@ -699,12 +711,20 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
     WHERE v.AccessLevel = 'FULL'
       AND NOT EXISTS (SELECT 1 FROM #OldTasks old WHERE old.TaskId = s.TaskId);
 
-    SELECT c.*, wd.Weekday, h.HolidayDate, h.Name AS HolidayName, h.ShortName
+    SELECT c.CalendarId, c.Name, c.TimeZone, dates.Weekday, dates.HolidayDate, dates.HolidayName, dates.ShortName
     FROM dbo.MR_Calendars c
-    LEFT JOIN dbo.MR_CalendarWorkingDays wd ON wd.CalendarId = c.CalendarId
-    LEFT JOIN dbo.MR_CalendarHolidays h ON h.CalendarId = c.CalendarId
+    OUTER APPLY (
+      SELECT wd.Weekday, NULL AS HolidayDate, NULL AS HolidayName, NULL AS ShortName
+      FROM dbo.MR_CalendarWorkingDays wd WHERE wd.CalendarId = c.CalendarId
+      UNION ALL
+      SELECT NULL, h.HolidayDate, h.Name, h.ShortName
+      FROM dbo.MR_CalendarHolidays h WHERE h.CalendarId = c.CalendarId
+    ) dates
     WHERE c.IsActive = 1
-    ORDER BY c.Name, wd.Weekday, h.HolidayDate;
+    -- Eski birleşimin ilk satırını takvim başına en küçük gün ve tatil belirliyordu.
+    ORDER BY c.Name, MIN(dates.Weekday) OVER (PARTITION BY c.CalendarId),
+      MIN(dates.HolidayDate) OVER (PARTITION BY c.CalendarId), c.CalendarId,
+      dates.Weekday, dates.HolidayDate;
 
     SELECT pd.Sicil, pd.DisplayName, pd.Username, pd.JobTitle, pd.Team, pd.Sector, pd.Directorate, pd.Department, pd.Unit
     FROM #Directory pd
@@ -1097,6 +1117,7 @@ async function loadAuthoritativeMutationRows(executor, auth, { projectIds = [], 
       SELECT TOP (1) pa.AccessLevel
       FROM dbo.MR_ProjectAccess pa
       WHERE pa.ProjectId = p.ProjectId AND pa.Sicil = @sicil AND pa.IsActive = 1
+        AND ${exactProjectGrantSql}
     ) accessGrant
     WHERE p.IsActive = 1;
 
@@ -1169,7 +1190,7 @@ async function loadAuthoritativeMutationRows(executor, auth, { projectIds = [], 
       JOIN dbo.MR_ProjectAccess creatorReadGrant ON creatorReadGrant.ProjectId = creatorTask.ProjectId
         AND creatorReadGrant.Sicil = @sicil
         AND creatorReadGrant.IsActive = 1
-        AND creatorReadGrant.AccessLevel = 'READ'
+        AND DATALENGTH(creatorReadGrant.AccessLevel) = 4 AND creatorReadGrant.AccessLevel COLLATE Latin1_General_100_BIN2 = 'READ'
       WHERE creatorAssignment.Sicil = candidate.Sicil
     );
 
@@ -3051,7 +3072,7 @@ async function refreshCorporateCatalog({ waitForColdStart = true } = {}) {
  */
 async function readSnapshotWithAuthorization(executor = null, options = {}) {
   const connection = executor || await getSqlPool();
-  const auth = await observePhase('phase.snapshot.authorization', () => loadAuthorizationContext(connection));
+  const auth = await observePhase('phase.snapshot.authorization', () => loadAuthorizationContext(connection, { omitFullProjectTasks: true }));
   const snapshot = await observePhase('phase.snapshot.main-query', () => loadSnapshotFrom(connection, auth, options));
   return { snapshot, auth };
 }

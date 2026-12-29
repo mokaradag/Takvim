@@ -64,6 +64,7 @@ async function rowForUpdate(executor, table, idColumn, value, label) {
 }
 
 async function assertActiveProjectMutationTargets(executor, changes) {
+  const lockedTaskProjects = new Map();
   const projectRows = new Map();
   const newProjectIds = new Set();
 
@@ -124,8 +125,12 @@ async function assertActiveProjectMutationTargets(executor, changes) {
   for (const task of changes.taskUpserts) {
     await requireActiveProject(task.projectId);
     const before = hasVersion(task.version) ? await rowForUpdate(executor, 'MR_Tasks', 'TaskId', task.id, 'Görev kimliği') : null;
-    if (before) await requireActiveProject(rowId(before.ProjectId));
+    if (before) {
+      const projectId = await requireActiveProject(rowId(before.ProjectId));
+      lockedTaskProjects.set(rowId(before.TaskId), projectId);
+    }
   }
+  return lockedTaskProjects;
 }
 
 async function assertActiveCalendarReferences(executor, changes) {
@@ -303,7 +308,15 @@ function taskReferenceMessage(issue) {
   return messages[issue.code] || 'Görev bağımlılıkları geçerli değildir.';
 }
 
-async function planTaskCommits(executor, changes) {
+async function lockReferencedTasks(executor, referencedTaskIds, creatingTaskIds, existingTaskProjects) {
+  for (const taskId of [...referencedTaskIds].sort()) {
+    if (creatingTaskIds.has(taskId) || existingTaskProjects.has(taskId)) continue;
+    const row = await rowForUpdate(executor, 'MR_Tasks', 'TaskId', taskId, 'Görev kimliği');
+    if (row) existingTaskProjects.set(taskId, rowId(row.ProjectId));
+  }
+}
+
+async function planTaskCommits(executor, changes, existingTaskProjects) {
   if (!changes.taskUpserts.length) return changes;
   const actor = await loadTransactionAuthorizationContext(executor);
   const normalizedUpserts = changes.taskUpserts.map((task) => ({
@@ -329,14 +342,10 @@ async function planTaskCommits(executor, changes) {
       .filter((task) => task.recurrenceParentId)
       .map((task) => task.recurrenceParentId)
   ]);
-  const existingTaskProjects = new Map();
+
   const creatingTaskIds = new Set(normalizedUpserts.filter((task) => !hasVersion(task.version)).map((task) => task.id));
 
-  for (const taskId of [...referencedTaskIds].sort()) {
-    if (creatingTaskIds.has(taskId)) continue;
-    const row = await rowForUpdate(executor, 'MR_Tasks', 'TaskId', taskId, 'Görev kimliği');
-    if (row) existingTaskProjects.set(taskId, rowId(row.ProjectId));
-  }
+  await lockReferencedTasks(executor, referencedTaskIds, creatingTaskIds, existingTaskProjects);
 
   const taskUpserts = [];
   for (const task of normalizedUpserts) {
@@ -355,13 +364,9 @@ async function planTaskCommits(executor, changes) {
     task.dependencyMutation === false ? { ...task, deps: [] } : task
   ));
 
-  for (const predecessorId of [...new Set(validatedUpserts
-    .flatMap((task) => task.deps.map((dependency) => dependency.predecessorId)))].sort()) {
-    if (creatingTaskIds.has(predecessorId)) continue;
-    if (existingTaskProjects.has(predecessorId)) continue;
-    const row = await rowForUpdate(executor, 'MR_Tasks', 'TaskId', predecessorId, 'Görev kimliği');
-    if (row) existingTaskProjects.set(predecessorId, rowId(row.ProjectId));
-  }
+  const predecessorIds = new Set(validatedUpserts
+    .flatMap((task) => task.deps.map((dependency) => dependency.predecessorId)));
+  await lockReferencedTasks(executor, predecessorIds, creatingTaskIds, existingTaskProjects);
 
   const observableTaskProjects = new Map([...existingTaskProjects].filter(([taskId, projectId]) => {
     const access = actor.effective.access.get(projectId);
@@ -466,10 +471,12 @@ async function assertAcyclicTaskDependencies(executor, changes) {
 
 async function planIntegrity(executor, changes) {
   return observePhase('phase.commit.integrity-planning', async () => {
-    await assertActiveProjectMutationTargets(executor, changes);
+    // Aynı işlemde UPDLOCK ve HOLDLOCK ile okunan görevlerin proje kimlikleri
+    // ilk yazmaya kadar değişemez. Sürüm denetimi yazma sırasında yine yapılır.
+    const lockedTaskProjects = await assertActiveProjectMutationTargets(executor, changes);
     await assertActiveCalendarReferences(executor, changes);
     await assertSingleRootWbs(executor, changes);
-    const plannedChanges = await planTaskCommits(executor, changes);
+    const plannedChanges = await planTaskCommits(executor, changes, lockedTaskProjects);
     await assertAcyclicTaskDependencies(executor, plannedChanges);
     Object.defineProperty(plannedChanges, DEPENDENCY_PLANNING_VERIFIED, { value: true });
     return plannedChanges;
