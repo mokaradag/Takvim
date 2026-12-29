@@ -1,4 +1,4 @@
-import { taskTableMatches } from './taskTableFacets.js';
+import { createTaskTableMatcher } from './taskTableFacets.js';
 
 export const EMPTY_TASK_FILTERS = Object.freeze({
   proje: [],
@@ -58,5 +58,6 @@ export function toggleQuickFilter(quick, filters, openOnly = false) {
 export function quickFilterCount(quick, tasks, { search, filters, dateMode }, referenceDay) {
   const value = Array.isArray(filters[quick.key]) ? [quick.value] : quick.value;
   const state = { search, filters: { ...filters, [quick.key]: value }, dateMode };
-  return tasks.reduce((count, task) => count + (taskTableMatches(task, state, null, referenceDay) ? 1 : 0), 0);
+  const matches = createTaskTableMatcher(state, null, referenceDay);
+  return tasks.reduce((count, task) => count + (matches(task) ? 1 : 0), 0);
 }

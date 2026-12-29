@@ -77,6 +77,7 @@ export function createProjectedSqlAppRepository() {
     if (catalogSync === 'blocking-before') {
       await observePhase('phase.snapshot.catalog', () => baseRepository.refreshCorporateCatalog({ waitForColdStart: true }));
     }
+    // Oluşturmayla kilitlenen okuma yalnız SQL 1205 durumunda, yetkiler dahil baştan alınır.
     const projected = await observePhase('phase.snapshot.transaction', () => withSqlTransaction(async (transaction) => {
       const { snapshot, auth } = await baseRepository.readSnapshotWithAuthorization(transaction, { recentTasksOnly });
       const defaultCalendarId = await loadDefaultCalendarId(transaction);
@@ -106,7 +107,7 @@ export function createProjectedSqlAppRepository() {
         },
         auth
       };
-    }, { isolationLevel: sql.ISOLATION_LEVEL.SERIALIZABLE }));
+    }, { isolationLevel: sql.ISOLATION_LEVEL.SERIALIZABLE, deadlockRetries: 1 }));
     // Manuel Refresh önce depodaki yetkili snapshot'ı okur; ancak bundan sonra
     // tazelik zamanlayıcısını dürter. Böylece bu isteğin SERIALIZABLE okuması,
     // kendi başlattığı 38 bin satırlık eşitlemeyle kilit yarışına girmez.

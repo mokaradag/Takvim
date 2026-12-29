@@ -245,3 +245,56 @@ test('sorumlu SQL işi ana faza taşınır; ölçüm sınırları ve hata anlam�
     'SQL ölçümü izdüşüm ölçümünden önce kapanmalıdır'
   );
 });
+
+test('tam projedeki tekil haklar yalnız kayıt ve anlık görüntüde elenir, kanıt kapsamı eksilmez', async () => {
+  const data = seed('lead');
+  data.tasks.push({ ...data.tasks[0], TaskId: id(17), ProjectId: id(2), WbsId: id(24), CreatedBySicil: ACTOR });
+  data.taskAssignees.push({ TaskId: id(11), Sicil: ACTOR });
+  const stack = await createActualStack(data, { sicil: ACTOR, corporateWbsSource: false });
+  try {
+    const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
+    const full = await loadAuthorizationContext();
+    const compact = await loadAuthorizationContext(null, { omitFullProjectTasks: true });
+    assert.deepEqual(compact.effective.access, full.effective.access);
+    assert.ok(full.effective.partialTaskIds.has(id(11)));
+    assert.ok(!compact.effective.partialTaskIds.has(id(11)));
+    assert.ok(compact.effective.partialTaskIds.has(id(17)));
+    assert.equal(compact.effective.access.get(id(2)).accessLevel, 'PARTIAL');
+    const evidence = await loadAuthorizationContext(null, { includeScopeIdentities: true, omitFullProjectTasks: true });
+    assert.deepEqual(evidence.effective.partialTaskIds, full.effective.partialTaskIds);
+    assert.ok(evidence.scopeTaskRights.some((row) => row.taskId === id(11)));
+    await assert.rejects(loadAuthorizationContext(null, { maxScopeRows: 1, omitFullProjectTasks: true }),
+      { code: 'AI_SCOPE_LIMIT_EXCEEDED' });
+  } finally { await stack.dispose(); }
+});
+
+test('anlık görüntü kilitlenince yetkiyi yeniden okur ve yalnız bir kez tekrarlar', async () => {
+  const stack = await createActualStack(seed('lead'), { sicil: ACTOR, corporateWbsSource: false });
+  try {
+    const { createProjectedSqlAppRepository } = await import('../src/server/repository/projectedSqlAppRepository.js');
+    const repository = createProjectedSqlAppRepository();
+    const load = () => repository.loadSnapshot({ catalogSync: 'skip' });
+    let failures = 1;
+    let attempts = 0;
+    let number = 1205;
+    stack.db.queryBarrier = {
+      match(statement) {
+        if (!statement.includes('CREATE TABLE #VisibleProjects')) return false;
+        attempts += 1;
+        if (failures-- > 0) throw Object.assign(new Error('Okuma kesildi'), { number });
+        return false;
+      }
+    };
+    stack.db.statements.length = 0;
+    assert.deepEqual(sortedIds((await load()).tasks), [11, 12, 13, 14, 15].map(id));
+    assert.equal(attempts, 2);
+    assert.equal(stack.db.statements.filter(({ sql }) => sql.includes('FROM dbo.MR_V_PeopleDirectory WHERE Sicil = @sicil')).length, 2);
+    failures = 2;
+    await assert.rejects(load(), { code: 'DATABASE_UNAVAILABLE' });
+    assert.equal(attempts, 4);
+    number = 2627;
+    failures = 1;
+    await assert.rejects(load(), { number: 2627 });
+    assert.equal(attempts, 5);
+  } finally { await stack.dispose(); }
+});

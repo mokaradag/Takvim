@@ -10,7 +10,7 @@ import {
 import { createEmptyOrgFilter } from '../../domain/organization/organizationHierarchy.js';
 import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js';
 import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterControls.jsx';
-import { taskTableMatches, taskTableFacetValues } from '../tasks/taskTableFacets.js';
+import { createTaskTableMatcher, taskTableFacetValues } from '../tasks/taskTableFacets.js';
 import { taskSortValue } from '../tasks/taskDisplayValues.js';
 import { getStatus } from '../../scheduling/metrics/index.js';
 import { diffDays, today } from '../../scheduling/dates/index.js';
@@ -38,10 +38,11 @@ function agingBucket(task, referenceDay) {
 }
 
 export function filterKpiTasks(tasks, { search = '', project = '', assignee = '', age = '', filters = {}, dateMode = 'effective' }, referenceDay = today()) {
+  const matches = createTaskTableMatcher({ search, filters, dateMode }, null, referenceDay);
   return tasks.filter((task) => (!project || String(task.projectId) === project)
     && (!assignee || matchesAssignee(task, assignee))
     && (!age || agingBucket(task, referenceDay) === age)
-    && taskTableMatches(task, { search, filters, dateMode }, null, referenceDay));
+    && matches(task));
 }
 
 /**

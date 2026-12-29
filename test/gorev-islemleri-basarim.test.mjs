@@ -65,3 +65,27 @@ test('yetki azalınca görev, öncül, temel plan ve seçim birlikte temizlenir'
   assert.deepEqual(next.taskBaselineSnapshots, []);
   assert.equal(next.selectedTaskId, null);
 });
+
+test('liste taramasında Türkçe arama bir kez hazırlanır ve her sütun kendi süzgecini dışarıda bırakır', async () => {
+  const { createTaskTableMatcher, taskTableFacetValues } = await import('../src/features/tasks/taskTableFacets.js');
+  const { quickFilterCount } = await import('../src/features/tasks/taskQuickFilters.js');
+  let reads = 0;
+  const state = {
+    search: { toString() { reads += 1; return '  IŞIK  '; } },
+    filters: { task: 'İŞ', proje: ['a'], priority: [] }
+  };
+  const tasks = [
+    { task: 'Işık işi', projectId: 'a', priority: 'high' },
+    { task: 'Işık işi', projectId: 'b', priority: 'high' },
+    { task: 'Işık', projectId: 'a', priority: 'high' },
+    { task: 'İş', projectId: 'a', priority: 'high' }
+  ];
+  assert.deepEqual(tasks.filter(createTaskTableMatcher(state)), [tasks[0]]);
+  assert.equal(reads, 1);
+  assert.deepEqual([...taskTableFacetValues(tasks, state, 'proje')], ['a', 'b']);
+  assert.equal(reads, 2);
+  assert.equal(quickFilterCount({ key: 'priority', value: 'high' }, tasks, state), 1);
+  assert.equal(reads, 3);
+  assert.deepEqual(tasks.filter(createTaskTableMatcher(state, 'task')), [tasks[0], tasks[2]]);
+  assert.deepEqual(tasks.filter(createTaskTableMatcher({ search: 'iş', filters: { proje: ['b'] } })), [tasks[1]]);
+});
