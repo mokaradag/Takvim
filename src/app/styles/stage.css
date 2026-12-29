@@ -45,7 +45,10 @@
   background: var(--bg);
 }
 
-.stage-company-logo { margin-left: auto; min-width: 0; }
+.stage-company-logo {
+  margin-left: auto;
+  min-width: 0;
+}
 
 .stage-company-logo img {
   display: block;

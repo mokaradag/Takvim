@@ -264,7 +264,14 @@
 /* Eylem, MERGEN Rota'nın kendi düğme dilini kullanır: ayrı bir kart, marka
    rengi ya da geçiş efekti yoktur. Eklenmiş durum aynı yerde, aynı boyutta
    kalır; yalnızca simge ve etiket değişir. */
-.outlook-action { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.outlook-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .outlook-action-menu { position: relative; display: inline-flex; }
 .outlook-action-button { gap: 6px; white-space: nowrap; }
 .outlook-action-button.is-added {

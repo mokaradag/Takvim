@@ -411,3 +411,32 @@ test('yapıştırılan not iki liste dönüşümünde geri ve ileri alınabilir'
     assert.equal(note.value, beklenen);
   }
 });
+
+test('not geçmişi tek metin bileşimini bir adımda geri ve ileri alır', t => {
+  const { view, state } = openWindow(t);
+  const note = view.host.querySelector('#yeni-gorev-not');
+  enter(note, 'A');
+  click(button('Madde işaretli liste', view.host));
+  const basla = () => act(() => note.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true })));
+  const bitir = () => act(() => note.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true })));
+  const gir = metin => act(() => {
+    const olay = { bubbles: true, inputType: 'insertCompositionText', isComposing: true };
+    note.dispatchEvent(new window.InputEvent('beforeinput', olay));
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(note, metin);
+    note.dispatchEvent(new window.InputEvent('input', olay));
+  });
+  basla();
+  for (const harf of ['k', 'ka', 'か']) gir('• A' + harf);
+  bitir();
+  key('z', note, { ctrlKey: true });
+  assert.equal(state.selectedTask.description, '• A');
+  basla();
+  gir('• Ab');
+  gir('• A');
+  bitir();
+  key('z', note, { ctrlKey: true, shiftKey: true });
+  assert.equal(note.value, '• Aか', 'İptal edilen bileşim ileri geçmişini silmez');
+  key('z', note, { ctrlKey: true });
+  key('z', note, { ctrlKey: true });
+  assert.equal(note.value, 'A');
+});

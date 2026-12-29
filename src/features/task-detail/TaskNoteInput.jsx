@@ -34,7 +34,7 @@ function useNoteHistory(ref, value, onChange) {
   };
   const restore = (event, forward) => {
     const h = history.current;
-    if (!h.owned) return;
+    if (!h.owned || h.composition) return;
     event.preventDefault();
     const entry = (forward ? h.future : h.past).pop();
     if (!entry) return;
@@ -50,13 +50,28 @@ function useNoteHistory(ref, value, onChange) {
         restore(event, event.inputType === 'historyRedo');
       } else history.current.before = snapshot(node);
     };
+    // Ara karakterler denetimli alanda görünür, geçmişe yalnız tamamlanan bileşim girer.
+    const start = () => { history.current.composition = snapshot(node); };
+    const finish = () => {
+      const h = history.current;
+      if (h.composition) remember(h.composition, snapshot(node));
+      h.composition = null;
+      h.before = null;
+    };
+    node.addEventListener('compositionstart', start);
+    node.addEventListener('compositionend', finish);
     node.addEventListener('beforeinput', capture);
-    return () => node.removeEventListener('beforeinput', capture);
+    return () => {
+      node.removeEventListener('compositionstart', start);
+      node.removeEventListener('compositionend', finish);
+      node.removeEventListener('beforeinput', capture);
+    };
   });
   const change = event => {
     const h = history.current;
     const after = snapshot(event.currentTarget);
-    if (h.before?.text === value) remember(h.before, after, event.nativeEvent.inputType);
+    if (h.composition) h.text = after.text;
+    else if (h.before?.text === value) remember(h.before, after, event.nativeEvent.inputType);
     else history.current = { past: [], future: [], owned: false, text: after.text };
     h.before = null;
     onChange(after.text);

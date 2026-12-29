@@ -333,3 +333,37 @@ test('toplu işlem çubuğu üç yerde de aynı işlemleri sunar ve tek örnekti
   }
   assert.equal(new Set(labels).size, 1, labels.join('\n'));
 });
+
+test('kaydırma karesi beklerken kenara taşınan işaretçi sürüklemeyi sürdürür', t => {
+  const { host } = mount(t, liste());
+  yerlestir(host);
+  const alan = host.querySelector('.tasks-table-scroll');
+  alan.style.overflowX = 'auto';
+  host.querySelector('thead [data-pinned="end"]').getBoundingClientRect = () => ({ left: 400, right: 440 });
+  alan.getBoundingClientRect = () => ({ left: 0, right: 400, bottom: 300 });
+  const kareler = new Map();
+  let no = 0;
+  t.mock.method(globalThis, 'requestAnimationFrame', fn => { kareler.set(++no, fn); return no; });
+  t.mock.method(globalThis, 'cancelAnimationFrame', id => kareler.delete(id));
+  const bekle = () => {
+    const sirada = [...kareler.values()];
+    kareler.clear();
+    for (const islem of sirada) islem();
+  };
+  const hedef = head(host, 'task').querySelector('.col-th-btn');
+  for (const yon of [-1, 1]) {
+    isaretci('pointerdown', hedef, 150);
+    isaretci('pointermove', window, 200);
+    alan.scrollLeft = 320;
+    alan.dispatchEvent(new window.Event('scroll'));
+    bekle();
+    assert.equal(alan.scrollLeft, 320, 'Bağımsız kaydırma yalnız çizgiyi yeniler');
+    alan.dispatchEvent(new window.Event('scroll'));
+    isaretci('pointermove', window, yon > 0 ? 398 : 2);
+    assert.equal(kareler.size, 1);
+    bekle();
+    assert.ok((alan.scrollLeft - 320) * yon > 0, 'Kenar kaydırması güncel yöne uyar');
+    isaretci('pointercancel', window, 200);
+    assert.equal(kareler.size, 0);
+  }
+});

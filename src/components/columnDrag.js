@@ -91,6 +91,17 @@ export function attachColumnDrag(row, actions) {
     session = null;
   };
 
+  // Kaydırma yalnız çizgiyi yeniler. Aynı karede gelen işaretçi hareketi kenar kaydırmasını da ister.
+  const schedule = scroll => {
+    session.scrollRequested ||= scroll;
+    session.frame ||= requestAnimationFrame(() => {
+      const requested = session.scrollRequested;
+      session.scrollRequested = false;
+      session.frame = 0;
+      place(requested);
+    });
+  };
+
   const place = (scroll = true) => {
     if (!session || session.cell.dataset.column !== session.id || session.cell.parentElement !== row || !row.isConnected || cellsOf(row).length < 2) {
       release();
@@ -119,12 +130,12 @@ export function attachColumnDrag(row, actions) {
     line.style.height = `${Math.max(0, bottom - top) / zoom}px`;
     ghost.style.left = `${x / zoom}px`;
     ghost.style.top = `${y / zoom}px`;
-    session.frame = scroller && scroller.scrollLeft !== from ? requestAnimationFrame(() => place()) : 0;
+    if (scroller && scroller.scrollLeft !== from) schedule(true);
   };
 
   const onScroll = () => {
     if (!session || session.cancelled || session.frame || (session.touch && !session.moved)) return;
-    session.frame = requestAnimationFrame(() => place(false));
+    schedule(false);
   };
 
   const begin = () => {
@@ -159,10 +170,10 @@ export function attachColumnDrag(row, actions) {
       const dx = Math.abs(session.x - session.startX);
       if (dx < START_DISTANCE || dx <= Math.abs(session.y - session.startY)) return;
       begin();
-    } else if (!session.frame) {
+    } else {
       if (session.touch && !session.moved && Math.abs(session.x - session.startX) < START_DISTANCE) return;
       session.moved = true;
-      session.frame = requestAnimationFrame(() => place());
+      schedule(true);
     }
   }
 
