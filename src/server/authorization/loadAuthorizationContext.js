@@ -47,13 +47,19 @@ const MAX_MEMBERSHIPS_PER_EMPLOYEE = 3;
 export function loadTransactionAuthorizationContext(transaction) {
   let context = transactionAuthorization.get(transaction);
   if (!context) {
-    context = observePhase('phase.commit.authorization', () => loadAuthorizationContext(transaction));
+    context = observePhase('phase.commit.authorization', () => loadAuthorizationContext(transaction, { omitFullProjectTasks: true }));
     transactionAuthorization.set(transaction, context);
   }
   return context;
 }
 
-export async function loadAuthorizationContext(executor = null, { includeScopeIdentities = false, maxScopeRows = null } = {}) {
+export async function loadAuthorizationContext(executor = null, { includeScopeIdentities = false, maxScopeRows = null, omitFullProjectTasks = false } = {}) {
+  // Yalnızca anlık görüntü ve kayıt yollarında FULL zaten tüm görevleri kapsar.
+  // Kısmi projelerin tekil görevleri ile sınırlı ve kanıt amaçlı okumalar korunur.
+  const compact = omitFullProjectTasks && !includeScopeIdentities && maxScopeRows == null;
+  const excludeFull = compact
+    ? "AND NOT EXISTS (SELECT 1 FROM @ProjectGrants g WHERE g.ProjectId = t.ProjectId AND g.AccessLevel = 'FULL')"
+    : '';
   const sicil = await getTrustedCurrentSicil();
   const pool = executor || await getSqlPool();
   const request = pool.request();
@@ -74,6 +80,10 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
       SELECT 1 FROM dbo.MR_V_ExecutiveScope WHERE ManagerSicil = @sicil
     ) THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS IsExecutive;
 
+    ${compact ? `DECLARE @ProjectGrants TABLE (
+      ProjectId uniqueidentifier NOT NULL, AccessLevel varchar(20) NOT NULL, Reason varchar(30) NOT NULL
+    );
+    INSERT @ProjectGrants(ProjectId, AccessLevel, Reason)` : ''}
     ${maxScopeRows != null ? 'SELECT TOP (@authorizationMaxRows) * FROM (' : includeScopeIdentities ? 'SELECT * FROM (' : ''}
     SELECT p.ProjectId, CAST('FULL' AS varchar(20)) AS AccessLevel,
       CAST('SYSTEM_ADMIN' AS varchar(30)) AS Reason
@@ -104,6 +114,8 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
     ${maxScopeRows != null || includeScopeIdentities ? ') authorizedProjects' : ''}
     ${includeScopeIdentities ? `WHERE NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1)` : ''};
 
+    ${compact ? 'SELECT ProjectId, AccessLevel, Reason FROM @ProjectGrants;' : ''}
+
     ${maxScopeRows != null ? 'SELECT TOP (@authorizationMaxRows) * FROM (' : ''}
     SELECT DISTINCT t.ProjectId, t.TaskId,
       CASE WHEN ta.Sicil = @sicil THEN 'ASSIGNEE' ELSE 'EXECUTIVE_SCOPE' END AS Reason
@@ -111,6 +123,7 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
     JOIN dbo.MR_Projects p ON p.ProjectId = t.ProjectId AND p.IsActive = 1
     JOIN dbo.MR_TaskAssignees ta ON ta.TaskId = t.TaskId
     WHERE (@adminPredicateOnly = 0 OR NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1))
+      ${excludeFull}
       AND (ta.Sicil = @sicil
        OR EXISTS (
           SELECT 1 FROM dbo.MR_V_ExecutiveScope es
@@ -121,6 +134,7 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
     FROM dbo.MR_Tasks t
     JOIN dbo.MR_Projects p ON p.ProjectId = t.ProjectId AND p.IsActive = 1
     WHERE t.CreatedBySicil = @sicil
+      ${excludeFull}
       AND (@adminPredicateOnly = 0 OR NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1))
     ${maxScopeRows != null ? ') authorizedTasks' : ''};
     ${includeScopeIdentities ? `SELECT DISTINCT ${maxScopeRows != null ? 'TOP (@authorizationMaxMemberships)' : ''} EmployeeSicil, ScopeType FROM dbo.MR_V_ExecutiveScope WHERE ManagerSicil = @sicil AND NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1) ORDER BY EmployeeSicil;` : ''}

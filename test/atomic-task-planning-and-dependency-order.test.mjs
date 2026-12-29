@@ -87,6 +87,6 @@ test("bağımlılık kaldırma yeni son kenarlar eklenmeden biter", () => {
   const additionLoop = source.indexOf("const nextEdges = projectEdges.get(projectId) || [];");
   assert.ok(deleteLoop >= 0);
   assert.ok(additionLoop > deleteLoop);
-  assert.match(source, /const plannedChanges = await planTaskCommits\(executor, changes\);/);
+  assert.match(source, /const plannedChanges = await planTaskCommits\(executor, changes, lockedTaskProjects\);/);
   assert.match(source, /return baseRepository\.commitChanges\(plannedChanges\);/);
 });

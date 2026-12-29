@@ -1425,6 +1425,10 @@ function runQuery(db, statement, params, { database }) {
   if (sqlText.includes('FROM dbo.MR_V_PeopleDirectory WHERE Sicil = @sicil')) {
     const sets = authorizationRecordsets(db, sicil);
     if (params.adminPredicateOnly && db.systemAdminSicils.includes(sicil)) { sets[3] = []; sets[4] = []; }
+    if (sqlText.includes("g.AccessLevel = 'FULL'")) {
+      const full = new Set(sets[3].filter((row) => row.AccessLevel === "FULL").map((row) => row.ProjectId));
+      sets[4] = sets[4].filter((row) => !full.has(row.ProjectId));
+    }
     if (sqlText.includes('ORDER BY EmployeeSicil;')) {
       const memberships = sqlText.includes('EmployeeSicil, ScopeType');
       const rows = db.executiveScope.filter((entry) => entry.ManagerSicil === sicil && !(params.adminPredicateOnly && db.systemAdminSicils.includes(sicil)))

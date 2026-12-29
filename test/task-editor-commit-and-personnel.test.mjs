@@ -311,3 +311,19 @@ test('eski yama başarılı fakat taslak kaydı reddedilmişse yeniden deneme ye
     assert.equal(stack.state.tasks[0].priority, 'high');
   } finally { await stack.dispose(); }
 });
+
+test('başlık kaydında bütünlük planı aynı görevi ikinci kez kilitleyip okumaz', async () => {
+  const stack = await createActualStack(seed(), { sicil: manager, corporateWbsSource: false });
+  try {
+    const task = await createTask(stack);
+    stack.db.statements.length = 0;
+    const result = await save(stack, [{ id: task.id, version: task.version, patch: { task: 'Son başlık' } }]);
+    assert.equal(result.ok, true, result.error?.message);
+    const reads = stack.db.statements.filter(({ sql }) =>
+      /SELECT TOP \(1\) \*\s+FROM dbo\.MR_Tasks WITH \(UPDLOCK, HOLDLOCK\)\s+WHERE TaskId = @entityId/.test(sql));
+    assert.equal(reads.length, 1);
+    assert.notEqual(stack.state.tasks.find((row) => row.id === task.id).version, task.version);
+    await assert.rejects(save(stack, [{ id: task.id, version: task.version, patch: { task: 'Eski başlık' } }]), /başka bir kullanıcı/);
+    assert.equal(stack.state.tasks.find((row) => row.id === task.id).task, 'Son başlık');
+  } finally { await stack.dispose(); }
+});

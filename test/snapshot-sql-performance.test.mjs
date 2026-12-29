@@ -257,7 +257,7 @@ test('anlık görüntü toplu işi on iki sonuç kümesini aynı sırada döndü
     'SELECT d.*',
     'SELECT b.*',
     'SELECT s.*',
-    'SELECT c.*, wd.Weekday, h.HolidayDate, h.Name AS HolidayName, h.ShortName',
+    'SELECT c.CalendarId, c.Name, c.TimeZone, dates.Weekday, dates.HolidayDate, dates.HolidayName, dates.ShortName',
     'SELECT pd.Sicil, pd.DisplayName, pd.Username, pd.JobTitle, pd.Team, pd.Sector, pd.Directorate, pd.Department, pd.Unit',
     'SELECT p.ProjectId, p.ProjectCode, p.ProjectName, p.ProjectTypeCode, p.ProjectTypeName,',
     'SELECT es.EmployeeSicil, es.IsDirectorate, es.IsDepartment, es.IsUnit',
@@ -412,4 +412,16 @@ test('yönetim kapsamı kaldırıldığında rehber ve görev kümesi aynı iste
     assert.deepEqual(reloaded.people.map((person) => person.id).sort(), [ACTOR, OWNER].map(String).sort());
     assert.equal(reloaded.projects.some((project) => project.id === PARTIAL_PROJECT), false);
   } finally { await stack.dispose(); }
+});
+
+test('kısmi proje başına tek sorumluluk kanıtı geçmiş ayrımından önce somutlaştırılır', () => {
+  const sql = snapshotBatch();
+  assert.match(sql, /IF @HasPartialScope = 1\s+INSERT @AssignmentWitness\(TaskId\)\s+SELECT MIN\(TaskId\) FROM #VisibleTasks\s+WHERE AccessLevel = 'PARTIAL' AND IsOwnAssignee = 1\s+GROUP BY ProjectId;\s+INSERT #OldTasks/);
+  assert.match(sql, /LEFT JOIN @AssignmentWitness witness ON witness.TaskId = visible.TaskId[^;]+AND witness.TaskId IS NULL/);
+});
+
+test('plan ve anlık görüntü takvimleri boş gün kümelerini korur ve tatilleri çarpmaz', () => {
+  const source = read('src/server/repository/sqlAppRepository.js');
+  const calendar = /OUTER APPLY \(\s+SELECT wd.Weekday,[^;]+?FROM dbo\.MR_CalendarWorkingDays wd WHERE wd.CalendarId = c.CalendarId\s+UNION ALL\s+SELECT NULL, h.HolidayDate, h.Name, h.ShortName\s+FROM dbo\.MR_CalendarHolidays h WHERE h.CalendarId = c.CalendarId\s+\) dates/g;
+  assert.equal(source.match(calendar)?.length, 2);
 });

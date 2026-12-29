@@ -88,7 +88,19 @@ function isPartialProject(project) {
   return project?.accessLevel === 'PARTIAL' || project?.schedulingCapability === 'SUPPRESSED_PARTIAL';
 }
 
-export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = [], unloadedTasks } = {}) {
+// Her sağlayıcı yalnızca son portföyün başarılı hesaplarını tutar. Erişim,
+// eksik geçmiş ve projeler arası ilişkiler her çağrıda yeniden denetlenir.
+export function createPortfolioScheduleSelector() {
+  let previous = new Map();
+  return (input) => {
+    const next = new Map();
+    const schedule = buildPortfolioSchedule(input, { previous, next });
+    previous = next;
+    return schedule;
+  };
+}
+
+export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = [], unloadedTasks } = {}, memo = null) {
   const missing = new Set(unloadedTasks?.projects?.map((entry) => projectKey(entry.projectId)));
   const projectsById = new Map(projects.map((project) => [projectKey(project.id), project]));
   const tasksById = new Map(tasks.filter((task) => task?.id).map((task) => [taskKey(task.id), task]));
@@ -144,25 +156,14 @@ export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = 
     }
 
     try {
-      const cpm = calculateCpm(projectTasks, { projects: [project], calendars });
-      const projectedTasks = Object.fromEntries(
-        Object.entries(cpm.tasks).map(([taskId, taskSchedule]) => [taskId, { ...taskSchedule, projectId: project.id }])
-      );
-      projectSchedules[project.id] = {
-        projectId: project.id,
-        projectStart: cpm.projectStart,
-        projectFinish: cpm.projectFinish,
-        criticalTaskIds: [...cpm.criticalTaskIds],
-        criticalPaths: cpm.criticalPaths.map((path) => [...path]),
-        // Yol sayımı üst sınırda kesildiyse arayüz "tam liste" iddia etmemelidir.
-        criticalPathsTruncated: Boolean(cpm.criticalPathsTruncated),
-        criticalDependencyKeys: criticalDependencyKeys(cpm.criticalDependencies),
-        tasks: projectedTasks,
-        status: 'valid',
-        error: null
-      };
-      Object.assign(taskSchedules, projectedTasks);
-      allCriticalTaskIds.push(...cpm.criticalTaskIds);
+      const prior = memo?.previous.get(project);
+      const unchanged = prior && calendars === prior.calendars && projectTasks.length === prior.tasks.length
+        && projectTasks.every((task, index) => task === prior.tasks[index]);
+      const result = unchanged ? prior.result : calculateProjectSchedule(project, projectTasks, calendars);
+      memo?.next.set(project, { calendars, tasks: projectTasks, result });
+      projectSchedules[project.id] = result;
+      Object.assign(taskSchedules, result.tasks);
+      allCriticalTaskIds.push(...result.criticalTaskIds);
     } catch (rawError) {
       const error = serializeScheduleError(rawError);
       projectSchedules[project.id] = invalidProjectSchedule(project.id, error);
@@ -176,6 +177,26 @@ export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = 
     criticalTaskIds: allCriticalTaskIds,
     warnings,
     status: warnings.length ? 'warning' : 'valid'
+  };
+}
+
+function calculateProjectSchedule(project, projectTasks, calendars) {
+  const cpm = calculateCpm(projectTasks, { projects: [project], calendars });
+  const projectedTasks = Object.fromEntries(
+    Object.entries(cpm.tasks).map(([taskId, taskSchedule]) => [taskId, { ...taskSchedule, projectId: project.id }])
+  );
+  return {
+    projectId: project.id,
+    projectStart: cpm.projectStart,
+    projectFinish: cpm.projectFinish,
+    criticalTaskIds: [...cpm.criticalTaskIds],
+    criticalPaths: cpm.criticalPaths.map((path) => [...path]),
+    // Yol sayımı üst sınırda kesildiyse arayüz "tam liste" iddia etmemelidir.
+    criticalPathsTruncated: Boolean(cpm.criticalPathsTruncated),
+    criticalDependencyKeys: criticalDependencyKeys(cpm.criticalDependencies),
+    tasks: projectedTasks,
+    status: 'valid',
+    error: null
   };
 }
 
