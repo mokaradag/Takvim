@@ -605,6 +605,12 @@ function taskVisibility(db, params) {
   return [[...scope.visible.values()].map(({ task, AccessLevel, IdentityBase }) => ({ TaskId: upper(task.TaskId), ProjectId: upper(task.ProjectId), AccessLevel, IdentityBase }))];
 }
 
+function reportHiddenTasks(db, params) {
+  const { visible } = scopeOf(db, params);
+  const requested = new Set(String(params.taskIds || '').split(',').map(upper));
+  return [[{ HiddenCount: db.tasks.filter(({ TaskId }) => requested.has(upper(TaskId)) && !visible.has(upper(TaskId))).length }]];
+}
+
 function taskDetail(db, params) {
   const scope = scopeOf(db, params);
   const entry = [...scope.visible.values()][0];
@@ -1511,6 +1517,7 @@ const HANDLERS = Object.freeze({
   // Görünür görevlerin kesilmiş açıklamaları (SQL: SC sıralamasıyla 401 kod noktası; boş açıklama satır döndürmez).
   'task-notes': (db, params) => [[...scopeOf(db, params).visible.values()].filter(({ task }) => String(task.Description ?? '').trim())
     .map(({ task }) => ({ TaskId: upper(task.TaskId), Description: Array.from(String(task.Description).replace(/^\s+/u, '')).slice(0, 401).join('') }))],
+  'report-hidden-tasks': reportHiddenTasks,
   'report-task-notes': reportTaskNotes,
   'report-note-audit': reportNoteAudit,
   'report-scope-roster': reportScopeRoster,

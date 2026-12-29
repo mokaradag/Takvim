@@ -587,6 +587,9 @@ yetenekleri bu aşamanın dışındadır ve ertelenmiştir.
 - **Yönetici Raporu'nda uydurma "Seçilen kapsam değişti".** Görev okuması satır sırasını istemiyordu; kanıt özeti ise sıraya bağlıydı. Yerel
   SQL Server 2022'de aynı 12.000 görev, hiçbir kayıt değişmeden 27 okumada 10 ayrı sırayla geldi. Şimdi sorgular sıralı okur, kanıt da
   sıradan bağımsız kurulur: 27 okumada tek sıra, süre farkı ölçüm oynaması içinde (2.246 → 2.257 ms).
+- **Kayıtlar gerçekten değişirse taslak artık atılmaz** (ürün sahibinin kararı). Rapor kendi veri anıyla kalır; ekranda ve Word belgesinde altı
+  çizili not bunu yazar. Rapordaki bir görev ya da proje kullanıcıya kapanırsa taslak yine silinir. SQL Server 2022'de gerçek kanıtla sınandı;
+  11.959 görevlik raporun görünürlük denetimi 1,8 sn sürdü.
 - **Yazım modeli** seçimi: Hızlı, Dengeli (varsayılan), Güçlü. Hızlı ve Dengeli, Bilgin'in standart ve Derin düşünme modellerini kendiliğinden izler.
 - Modelin belgenin başına koyduğu `<think>` bloğu raporu reddettirmez; atılır ve hiçbir yerde görünmez. Yarıda kopan blok yine reddedilir.
 - **Bilgin'in bekleme satırı** adım izinin üstüne geçti; soru ile noktalar arasındaki boşluk 16 pikseldir.

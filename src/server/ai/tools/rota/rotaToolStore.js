@@ -20,6 +20,7 @@ import {
   AI_TOOL_REPORT_TASK_NOTES_SQL,
   AI_TOOL_REPORT_NOTE_AUDIT_SQL,
   AI_TOOL_REPORT_SCOPE_ROSTER_SQL,
+  AI_TOOL_REPORT_HIDDEN_TASKS_SQL,
   AI_TOOL_REPORT_PROJECT_OPTIONS_SQL,
   AI_TOOL_REPORT_PROJECT_SELECTORS_SQL,
   AI_TOOL_REPORT_DEPENDENCIES_SQL,
@@ -160,6 +161,13 @@ export async function readVisibleTasks(executor, scope, taskIds) {
   const [rows = []] = recordsets(await request.query(AI_TOOL_TASK_VISIBILITY_SQL));
   return new Map(rows.map((row) => [canonicalActualId(row.TaskId), { projectId: canonicalActualId(row.ProjectId),
     identityBase: Boolean(row.IdentityBase), accessLevel: row.AccessLevel }]));
+}
+
+/** Verilen görevlerden duran ama bu kapsamda görünmeyenlerin sayısı; silinmiş görev sayılmaz. */
+export async function readHiddenTaskCount(executor, scope, taskIds) {
+  if (!taskIds.length) return 0;
+  const [[row]] = recordsets(await scoped(executor, scope, { taskIds }).query(AI_TOOL_REPORT_HIDDEN_TASKS_SQL));
+  return Number(row.HiddenCount);
 }
 
 /** Açıklamanın yanıta taşınan Unicode kod noktası sınırı; sorgu kesikliği göstermek için bir fazla okur. */

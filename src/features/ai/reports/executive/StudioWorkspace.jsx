@@ -6,7 +6,7 @@ import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformFreeChars, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { compactRichTextBlocks, hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
-import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { reportApprovalNote, reportRecordsChangedNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { captionNumberFor, ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
 import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
 import { clearComponentDrop, COMPONENT_SLOTS_TO_END, componentSlotPlacements, cursorPlacement, setComponentSlots } from './richTextEditor.js';
@@ -1111,6 +1111,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
+        {draft.kayitlarDegisti && <p className="ers-source-note"><u>{reportRecordsChangedNote(draft.rapor.veriAni)}</u></p>}
         <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler), Boolean(draft.duzen && arranged.size)))} />
         <AppendixTable appendix={draft.sunum.ekler} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>

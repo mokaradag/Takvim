@@ -736,6 +736,18 @@ ${visibleTasks()}
   DROP TABLE #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
 /**
+ * Verilen görevlerden veritabanında duran ama bu kapsamda artık görünmeyenlerin sayısı. Silinmiş görev sayılmaz:
+ * silinme bir kayıt değişikliğidir, görünürlük kaybı değildir. Kimlik ya da içerik döndürmez.
+ */
+export const AI_TOOL_REPORT_HIDDEN_TASKS_SQL = `/* rota-ai-tool:report-hidden-tasks */
+${SCOPE_PROJECTS}
+${visibleTasks()}
+  SELECT COUNT(*) AS HiddenCount
+  FROM #AiTaskFilter requested JOIN dbo.MR_Tasks t ON t.TaskId = requested.TaskId
+  WHERE NOT EXISTS (SELECT 1 FROM #AiTasks visible WHERE visible.TaskId = requested.TaskId);
+  DROP TABLE #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
+
+/**
  * Aşama H — görev açıklamaları (yalnızca kullanıcının bu turda serbest metni açtığı ve aracın `description` alanını seçtiği
  * okumada): verilen görevlerden GÖRÜNÜR olanların açıklaması, sabit uzunlukla kesilmiş (bir fazla karakter kesikliği gösterir).
  * Görünürlük anlık görüntüyle aynı kuraldır; görünmeyen ya da açıklaması boş görev satır döndürmez. Okuma sayfa boyuyla sınırlıdır.

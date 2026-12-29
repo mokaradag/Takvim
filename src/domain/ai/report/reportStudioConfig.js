@@ -62,6 +62,11 @@ export function reportApprovalNote(approved, editedCount = 0, components = false
   return source + 'tır' + edited + '. Rapor, hazırlayan yetkili yönetici tarafından incelenerek onaylanmıştır; onay, anlatıdaki her ifadenin bağımsız olarak doğrulandığı anlamına gelmez.';
 }
 
+/** Kayıtlar veri anından sonra değiştiğinde raporda ve Word belgesinde altı çizili yazılan not. */
+export function reportRecordsChangedNote(dataTime) {
+  return `Bu rapor ${dataTime} verileriyle yazılmıştır. Kapsamdaki kayıtlar bu andan sonra değişmiştir.`;
+}
+
 export const STUDIO_TITLE_MAX_CHARS = 160;
 export const STUDIO_SUBTITLE_MAX_CHARS = 200;
 

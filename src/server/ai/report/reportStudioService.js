@@ -62,7 +62,7 @@ import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, reportTeamAliasLabel, validateStructuredReportTemplateLayout } from './reportDocx.js';
-import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
+import { buildExecutiveReportEvidence, isReportEvidenceVisible, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
 import { ReportSourceError } from './reportSourceErrors.js';
 import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcePlacementFailure, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
 import { loadStudioAssets, loadStudioStyle, StudioAssetError } from './reportStudioAssets.js';
@@ -148,6 +148,7 @@ const DEFAULT_DEPS = Object.freeze({
   loadRegistry: (config) => loadAiModelRegistry({ path: config.registryPath }),
   gateway: () => getAiGateway(),
   buildEvidence: buildExecutiveReportEvidence,
+  evidenceVisible: isReportEvidenceVisible,
   writeDraft: writeExecutiveReportDraft,
   loadAssets: loadStudioAssets,
   loadStyle: loadStudioStyle,
@@ -440,45 +441,61 @@ function logEvidenceChange(before, after) {
   });
 }
 
+/** Kanıt, kendi veri anıyla ve güncel yetkiyle yeniden toplandığında birebir aynı mı? */
+async function evidenceUnchanged(entry, deps, signal) {
+  let current;
+  try {
+    current = await evidenceRequest(entry, deps, signal);
+  } catch (error) {
+    // Toplama sürerken bir atama ya da kayıt değişmiş veya kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
+    if ((error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED') || error instanceof ReportRequestError
+      || (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE)) return false;
+    throw error;
+  }
+  const { evidencePackage, serverContext } = current;
+  if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar) {
+    throw new ServerPersistenceError('FORBIDDEN', 'Kanıt başka bir kimlik ya da rıza için toplandı.');
+  }
+  if (evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti) return true;
+  logEvidenceChange(entry.evidencePackage, evidencePackage);
+  return false;
+}
+
 /**
- * Taslağı güncel yetki, rıza ve kanıtla yeniden doğrular. `ok`, `yetki` ya da `kanit` döner; geçici altyapı
- * hataları yukarı fırlatılır (taslak bozulmaz, içerik dönmez).
+ * Taslağı güncel yetki, rıza ve kanıtla yeniden doğrular. `ok`, `yetki` ya da `kaynak` döner; geçici altyapı
+ * hataları yukarı fırlatılır (taslak bozulmaz, içerik dönmez). Kayıtların sonradan değişmesi taslağı düşürmez:
+ * kanıttaki her görev ve proje kullanıcıya hâlâ açıksa taslak kendi veri anıyla geçerli kalır ve işaretlenir.
  */
 async function revalidateEntry(entry, deps, signal) {
   // 4I-E1: ek kaynak bağı Rota sorgusundan önce ve sorgusuz denetlenir.
   if (entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps)) return 'kaynak';
   try {
-    const { evidencePackage, serverContext } = await evidenceRequest(entry, deps, signal);
+    if (entry.kayitlarDegisti || !await evidenceUnchanged(entry, deps, signal)) {
+      signal?.throwIfAborted();
+      if (!await deps.evidenceVisible({ disclosure: entry.gorunurluk, sicil: entry.sicil, now: entry.veriAniDate, signal, ...deps.toolContext })) return 'yetki';
+      entry.kayitlarDegisti = true;
+    }
     signal?.throwIfAborted();
-    if (entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps)) return 'kaynak';
-    if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar
-      || (entry.yetkiDonemi != null && serverContext.authorizationEpoch !== entry.yetkiDonemi)) return 'yetki';
-    if (evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti) return 'ok';
-    logEvidenceChange(entry.evidencePackage, evidencePackage);
-    return 'kanit';
+    return entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps) ? 'kaynak' : 'ok';
   } catch (error) {
     if (isCancellation(error, signal)) throw error;
     if (error instanceof ServerPersistenceError && !(error instanceof AiError) && AUTH_CHANGE_CODES.has(error.code)) return 'yetki';
     if (error instanceof ToolError && SCOPE_LOSS_TOOL_CODES.has(error.code)) return 'yetki';
-    if (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE) return 'kanit';
-    if (error instanceof ReportRequestError) return 'kanit';
     throw normalizeStudioFailure(error);
   }
 }
 
-const INVALIDATION_TOMBSTONES = Object.freeze({ yetki: 'gecersiz_yetki', kanit: 'gecersiz_kanit', kaynak: 'gecersiz_kaynak' });
+const INVALIDATION_TOMBSTONES = Object.freeze({ yetki: 'gecersiz_yetki', kaynak: 'gecersiz_kaynak' });
 const SOURCE_INVALIDATION_MESSAGE = 'Ek kaynakların kapsamı değişti, süresi doldu veya kaynaklar kaldırıldı. Taslak geçersiz kılındı. Raporu yeniden oluşturmadan önce sayfa veya hücre aralığını denetleyin.';
 
 function invalidated(entry, reason) {
-  removeStudioDraft(entry.id, entry.sicil, INVALIDATION_TOMBSTONES[reason] ?? 'gecersiz_kanit');
+  removeStudioDraft(entry.id, entry.sicil, INVALIDATION_TOMBSTONES[reason]);
   return draftInvalidationError(reason);
 }
 
 function draftInvalidationError(reason) {
   if (reason === 'kaynak') return new StudioError('STUDIO_DRAFT_INVALIDATED', SOURCE_INVALIDATION_MESSAGE, { neden: reason });
-  return new StudioError('STUDIO_DRAFT_INVALIDATED', reason === 'yetki'
-    ? 'Yetki kapsamınız değiştiği için bu taslak artık gösterilemiyor. Raporu yeniden oluşturun.'
-    : 'Rapor oluşturulduktan sonra kapsamdaki kayıtlar değişti. Tutarlılık için raporu yeniden oluşturup yeniden inceleyin.', { neden: reason });
+  return new StudioError('STUDIO_DRAFT_INVALIDATED', 'Yetki kapsamınız değiştiği için bu taslak artık gösterilemiyor. Raporu yeniden oluşturun.', { neden: reason });
 }
 
 function requireValid(entry, status, deps, signal) {
@@ -495,8 +512,7 @@ function lookup(draftId, sicil, deps, now = deps.now().getTime()) {
     case 'suresi_doldu':
       throw new StudioError('STUDIO_DRAFT_EXPIRED', 'Taslağın 60 dakikalık geçici süresi doldu. Raporu yeniden oluşturun.');
     case 'gecersiz_yetki':
-    case 'gecersiz_kanit':
-      throw new StudioError('STUDIO_DRAFT_INVALIDATED', 'Bu taslak geçersiz kılındı. Raporu yeniden oluşturun.', { neden: found.missing === 'gecersiz_yetki' ? 'yetki' : 'kanit' });
+      throw new StudioError('STUDIO_DRAFT_INVALIDATED', 'Bu taslak geçersiz kılındı. Raporu yeniden oluşturun.', { neden: 'yetki' });
     case 'gecersiz_kaynak':
       throw new StudioError('STUDIO_DRAFT_INVALIDATED', SOURCE_INVALIDATION_MESSAGE, { neden: 'kaynak' });
     case 'yeni_taslakla_degisti':
@@ -910,7 +926,8 @@ function docxOptions(entry) {
     } : {}),
     kapak: entry.sunum.kapak,
     gorseller: entry.sunum.gorseller,
-    kapaliBolumler: [...entry.plan.kapali_bolumler, ...(entry.sunum.ekler ? [] : ['ekler'])]
+    kapaliBolumler: [...entry.plan.kapali_bolumler, ...(entry.sunum.ekler ? [] : ['ekler'])],
+    kayitlarDegisti: entry.kayitlarDegisti
   };
 }
 
@@ -955,6 +972,7 @@ function draftView(entry, assets, now, deps) {
     olusturma: new Date(entry.olusturma).toISOString(),
     sonaErme: new Date(entry.sonaErme).toISOString(),
     kalanMs: Math.max(0, entry.sonaErme - now),
+    kayitlarDegisti: entry.kayitlarDegisti,
     yapilandirma: configEcho(entry),
     rapor: {
       raporTuru: presentation.raporTuru,
@@ -1132,6 +1150,7 @@ function statusView(entry, now = Date.now(), composition, structureOrderNote) {
     surum: entry.surum,
     incelemeSurumu: entry.incelemeSurumu,
     durum: approved ? 'onaylandi' : 'taslak',
+    kayitlarDegisti: entry.kayitlarDegisti,
     bolumler: entry.belge.bolumler.map((section) => ({
       kimlik: section.kimlik, duzenlendi: edited.has(section.kimlik), incelendi: sectionReviewed(entry, section), sozcuk: richTextWordCount(section),
       ...(composition !== undefined ? sectionEvidenceMetadata(
@@ -1184,9 +1203,7 @@ async function requireStudioAssets(deps) {
 function generationScopeChanged(neden) {
   return new StudioError('STUDIO_GENERATION_SCOPE_CHANGED', neden === 'kaynak'
     ? 'Üretim sırasında ek kaynakların kapsamı değişti, kaynaklar kaldırıldı veya süresi doldu. Yeniden oluşturmadan önce sayfa veya hücre aralığını denetleyin.'
-    : neden === 'yetki'
-      ? 'Rapor yazılırken yetki kapsamınız değişti. Raporu yeniden oluşturun.'
-      : 'Rapor yazılırken seçilen kapsamdaki kayıtlar değişti. Raporu yeniden oluşturun.', { neden });
+    : 'Rapor yazılırken yetki kapsamınız değişti. Raporu yeniden oluşturun.', { neden });
 }
 
 function generationSourceChanged(deps) {
@@ -1286,7 +1303,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
-  let evidenceFailure;
   try {
     const detailLimits = STUDIO_DETAIL_EVIDENCE_LIMITS[studio.istek.ayrinti];
     const limits = { ...REPORT_EVIDENCE_LIMITS, ...detailLimits };
@@ -1309,7 +1325,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       }
     }
     const evidenceContext = {
-      ...entryBase, evidencePackage, kanitOzeti: evidenceDigest(evidencePackage, serverContext), yetkiDonemi: serverContext?.authorizationEpoch ?? null,
+      ...entryBase, evidencePackage, kanitOzeti: evidenceDigest(evidencePackage, serverContext), gorunurluk: serverContext.disclosure, kayitlarDegisti: false,
       kaynak: sources ? Object.freeze({
         paket: sources.paket, ozet: sources.ozet, oturum: sources.oturum, belgeler: sources.belgeler, sonaErme: sources.sonaErme
       }) : null
@@ -1319,10 +1335,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     const revalidateForWriter = async ({ signal: revalidationSignal } = {}) => {
       const status = await revalidateEntry(evidenceContext, deps, revalidationSignal ?? signal);
       if (status === 'kaynak') throw generationSourceChanged(deps);
-      if (status === 'kanit') {
-        evidenceFailure = new ServerPersistenceError('AUTHORIZATION_CHANGED', 'Rapor yazılırken kanıt değişti.', { details: { reason: 'REPORT_EVIDENCE_CHANGED' } });
-        throw evidenceFailure;
-      }
       if (status !== 'ok') return false;
       (revalidationSignal ?? signal)?.throwIfAborted();
       validatePlacement(deps.now().getTime());
@@ -1403,7 +1415,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     stage('taslak', 'tamamlandi');
     return view;
   } catch (error) {
-    if (evidenceFailure && error === evidenceFailure) throw generationScopeChanged('kanit');
     throw mapGenerationError(error);
   } finally {
     releaseStudioGeneration(sicil, token);

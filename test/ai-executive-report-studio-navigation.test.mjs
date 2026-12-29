@@ -65,8 +65,7 @@ test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimin
     const draft = { ...generated, durum: 'onaylandi' };
     const saves = [];
     let discardCount = 0;
-    let generationFailure = { code: 'STUDIO_GENERATION_SCOPE_CHANGED', message: 'Yeni kapsam değişti.', details: { neden: 'yetki' } };
-    const invalid = { code: 'STUDIO_DRAFT_INVALIDATED', message: 'Kayıtlar değişti.', details: { neden: 'kanit' } };
+    const generationFailure = { code: 'STUDIO_GENERATION_SCOPE_CHANGED', message: 'Yeni kapsam değişti.', details: { neden: 'yetki' } };
     t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
       if (init.method === 'PATCH') {
         const gate = Promise.withResolvers();
@@ -133,27 +132,11 @@ test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimin
       assert.equal(stage(), 'duzenle');
       assert.equal(get('onDocChange').readOnly, false, 'yeni üretimin kapsam hatası geçerli önceki taslağı kilitlemez');
       assert.equal(get('onDocChange').draft.kimlik, draft.kimlik);
-      generationFailure = invalid;
-      select('yapilandir');
-      await get('onGenerate').onGenerate();
-      assert.equal(get('onDocChange').readOnly, false, 'yeni üretimin kanıt hatası önceki taslağı kilitlemez');
-
-      edit('Kanıtı değişmiş bir taslak.');
-      select('incele');
-      await setImmediate();
-      assert.equal(saves.length, 3);
-      saves[2].resolve(Response.json({ error: invalid }, { status: 409 }));
-      await setImmediate();
-      assert.equal(get('onDocChange').readOnly, true);
-      select('incele');
-      assert.equal(stage(), 'incele');
-      assert.equal(get('onApprove').readOnly, true);
-      assert.equal(get('onSelect').availability.indir, false);
       select('yapilandir');
       const config = get('onGenerate');
       await config.onChange({ ...config.config, istek: { ...config.config.istek, notlar: 'haric' } });
       assert.equal(discardCount, 1);
-      assert.equal(get('onSelect').availability.duzenle, false, 'rıza çekildiğinde salt okunur kopya da bırakılır');
+      assert.equal(get('onSelect').availability.duzenle, false, 'rıza çekildiğinde taslak bırakılır');
     } finally {
       studio?.unmount();
       wrapper?.unmount();
@@ -2191,24 +2174,30 @@ test('indirme kurtarması beklerken seçilen Yapılandır aşaması taslak yenil
   });
 });
 
-test('kanıtı değişen onaylı taslak incelenebilir ve aşama tamamlanmış görünmez', async (t) => {
+test('kayıtları değişen onaylı taslak kullanılabilir kalır ve veri anı altı çizili bildirilir', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps });
     const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
-    const studio = studioClient(t, 'gecersiz-onay-asamasi', async (url) => {
+    let kayitlarDegisti = false;
+    const studio = studioClient(t, 'degisen-kayitlar', async (url) => {
       if (url.endsWith('/options')) return Response.json(options);
       if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draft.kimlik }] });
-      if (url.endsWith('/document')) return failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kanit' });
-      return Response.json({ taslak: { ...draft, durum: 'onaylandi' } });
+      return Response.json({ taslak: { ...draft, durum: 'onaylandi', kayitlarDegisti } });
     });
+    const notice = () => studio.find((node) => findElement(node.props?.title, (part) => part.type === 'u'));
     await setImmediate();
+    assert.equal(notice(), null);
+    kayitlarDegisti = true;
+    studio.remount();
+    await setImmediate();
+    const { title, tone, children } = notice().props;
+    assert.equal(findElement(title, (part) => part.type === 'u').props.children, draft.rapor.veriAni);
+    assert.equal(tone, 'uyari');
+    assert.match(String(children), /Kapsamdaki kayıtlar bu andan sonra değişti/u);
     assert.equal(studio.get('onSelect').done.has('incele'), true);
-    await studio.get('onDownload').onDownload();
-    assert.equal(studio.stage(), 'duzenle');
-    assert.equal(studio.get('onDocChange').documentSaved, false);
-    assert.equal(studio.get('onSelect').done.has('incele'), false);
-    assert.equal(studio.get('onSelect').availability.incele, true);
-    assert.equal(studio.get('onSelect').availability.indir, false);
+    assert.deepEqual([studio.get('onSelect').availability.incele, studio.get('onSelect').availability.indir], [true, true]);
+    studio.select('duzenle');
+    assert.equal(studio.get('onDocChange').readOnly, false);
   });
 });
 

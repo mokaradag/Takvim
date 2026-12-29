@@ -516,7 +516,7 @@ export function studioErrorTitle(code, neden = null) {
     case 'STUDIO_MODEL_UNAVAILABLE': return 'Seçilen model kullanılamıyor';
     case 'STUDIO_MODEL_REJECTED': return 'Seçilen model raporu kabul etmedi';
     case 'STUDIO_GENERATION_IN_PROGRESS': return 'Süren bir üretim var';
-    case 'STUDIO_GENERATION_SCOPE_CHANGED': return neden === 'kanit' ? 'Kapsamdaki kayıtlar değişti' : neden === 'yetki' ? 'Yetki kapsamı değişti' : 'Seçilen kapsam değişti';
+    case 'STUDIO_GENERATION_SCOPE_CHANGED': return neden === 'yetki' ? 'Yetki kapsamı değişti' : 'Seçilen kapsam değişti';
     case 'STUDIO_NOT_APPROVED': return 'Güncel onay yok';
     case 'STUDIO_CLAIMS_UNRESOLVED': return 'İşaretli ifadeler incelenmedi';
     case 'STUDIO_EVIDENCE_EMPTY': return 'Yeterli kanıt bulunamadı';

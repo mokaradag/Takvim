@@ -650,7 +650,7 @@ test('inceleme biçim farkını gösterir ve eski onayı geçersiz taslakta etki
   const draft = { kimlik: 'inceleme', surum: 2, incelemeSurumu: 2, durum: 'onaylandi',
     ozgun: { bolumler: [original] }, kanitlar: [], iddialar: [],
     bolumler: [{ kimlik: original.kimlik, baslik: 'Riskler', duzenlendi: true, incelendi: true, aciklamalar: [] }] };
-  const props = { draft, doc: { bolumler: [section] }, readOnly: true, invalid: { kind: 'evidence' } };
+  const props = { draft, doc: { bolumler: [section] }, readOnly: true, invalid: { kind: 'recheck' } };
   const view = mountDom(StudioReview, props);
   try {
     assert.equal(view.host.querySelector('#ers-approval-title').textContent, 'Geçerli onay yok');
@@ -1061,7 +1061,7 @@ test('kanıt geçersizleşince inceleme yerel anlatıya eski beyan veya onay ba�
   const draft = { kimlik: 'inceleme', durum: 'onaylandi', surum: 1, incelemeSurumu: 1, belge: saved, ozgun: saved, kanitlar: [],
     iddialar: [{ bolum: kimlik, alinti: 'Modelin kayıtlı beyanı' }],
     bolumler: [{ kimlik, baslik: 'Yönetici Değerlendirmesi', incelendi: true, duzenlendi: false, aciklamalar: [] }] };
-  const view = mountDom(StudioReview, { draft, doc: doc('Yöneticinin kayıt bekleyen metni'), readOnly: true, invalid: { kind: 'evidence' } });
+  const view = mountDom(StudioReview, { draft, doc: doc('Yöneticinin kayıt bekleyen metni'), readOnly: true, invalid: { kind: 'recheck' } });
   try {
     assert.equal(view.host.querySelector('.ers-review-kicker').textContent, 'Yönetici düzenledi · Kaydedilmedi');
     assert.equal(view.host.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '0');

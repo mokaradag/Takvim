@@ -12,7 +12,7 @@ import {
   isOngoingReportPeriod, roundPercent, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
 } from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportDraftMatchesSources, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
-import { reportAppendixAvailable, reportApprovalNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
+import { reportAppendixAvailable, reportApprovalNote, reportRecordsChangedNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
 import { REPORT_SOURCE_SCHEMA, reportSourceHasUnprocessedContent, validateReportSourcePackage } from '../../../domain/ai/report/reportSources.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
@@ -482,6 +482,8 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
   }
   // 4I-E1: ek kaynakların içeriksiz özeti; verilmezse belge bugünküyle birebir aynıdır.
   if (raw.ekKaynaklar != null) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
+  const kayitlarDegisti = raw.kayitlarDegisti ?? false;
+  if (typeof kayitlarDegisti !== 'boolean') fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kayitlar_degisti');
   const ekKaynaklar = sourcePackage ? summarizeSources(sourcePackage) : null;
   // 4I-E2: rapor yapısının içeriksiz özeti (başlık metni ve kaynak adı içermez); yapı yoksa `null`.
   const written = new Set(activeSections ?? plan.bolumler.map((section) => section.kimlik));
@@ -493,7 +495,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
     haric: plan.yapi.haric_kaynaklar.length,
     duzenNotu: reportStructureOrderNote(plan, written)
   } : null;
-  return { kapak, gorseller, yerlesim: raw.yerlesim, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
+  return { kapak, gorseller, yerlesim: raw.yerlesim, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi, kayitlarDegisti };
 }
 
 function requireSourcePackage(value) {
@@ -3292,6 +3294,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           // Kısa kaynak notu son gövde paragrafıyla aynı sayfada kalır; tek sayfaya sığmayacak uzun not serbestçe bölünür.
           const longNote = noteText.length > 700;
           if (!longNote) keepLastParagraphWithNext();
+          if (options.kayitlarDegisti) {
+            out.push(`<w:p><w:pPr><w:pStyle w:val="Caption"/><w:keepNext/></w:pPr>${textRun(reportRecordsChangedNote(formatInstant(pkg.veri_ani)), '<w:rPr><w:u w:val="single"/></w:rPr>')}</w:p>`);
+          }
           const noteBlock = longNote ? allowLineBreaks(block, documentNamespaces) : block;
           out.push(fill(noteBlock, name, noteText));
           renderedSections.push('kaynak_ve_yontem');

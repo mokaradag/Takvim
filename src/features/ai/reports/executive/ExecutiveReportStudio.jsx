@@ -156,6 +156,7 @@ function mergeStatus(draft, status) {
     incelemeSurumu: status.incelemeSurumu ?? draft.incelemeSurumu,
     durum: status.durum,
     onay: status.onay,
+    kayitlarDegisti: status.kayitlarDegisti,
     sunum: { ...draft.sunum, onayNotu, kaynakNotu, ...(orderNote === undefined ? {} : { yapiDuzeniNotu: orderNote }) },
     revizyonlar: status.revizyonlar ?? draft.revizyonlar,
     kompozisyon: status.kompozisyon ?? draft.kompozisyon,
@@ -181,10 +182,7 @@ function invalidFromFailure(failure) {
   if (failure.code === 'STUDIO_DRAFT_EXPIRED') return { kind: 'expired', message: failure.message, purge: true };
   if (failure.code === 'STUDIO_DRAFT_NOT_FOUND') return { kind: 'missing', message: failure.message, purge: true };
   if (failure.code === 'STUDIO_DRAFT_INVALIDATED') {
-    // Kanıt değiştiyse yöneticinin kendi metni salt okunur başvuru olarak kalır; yetki değiştiyse içerik hemen bırakılır.
-    if (failure.details?.neden === 'kaynak') return { kind: 'source', message: failure.message, purge: true };
-    const evidenceOnly = failure.details?.neden === 'kanit';
-    return { kind: evidenceOnly ? 'evidence' : 'authorization', message: failure.message, purge: !evidenceOnly };
+    return { kind: failure.details?.neden === 'kaynak' ? 'source' : 'authorization', message: failure.message, purge: true };
   }
   if (['AUTHORIZATION_CHANGED', 'UNAUTHORIZED', 'SESSION_REQUIRED'].includes(failure.code)) return { kind: 'authorization', message: failure.message, purge: true };
   return null;
@@ -471,16 +469,12 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     saveTimer.current = null;
     setSaveState(EMPTY_SAVE_STATE);
     uncertainSave.current = null;
-    if (next.purge) {
-      submittedSourceNote.current = null;
-      if (next.kind === 'authorization' || next.kind === 'consent') acceptedSourceNote.current = null;
-      savedDocRef.current = null;
-      installDraft(null);
-      installDoc(null);
-      if (!generationRef.current) setStage('yapilandir');
-    } else if (!generationRef.current) {
-      setStage('duzenle');
-    }
+    submittedSourceNote.current = null;
+    if (next.kind === 'authorization' || next.kind === 'consent') acceptedSourceNote.current = null;
+    savedDocRef.current = null;
+    installDraft(null);
+    installDoc(null);
+    if (!generationRef.current) setStage('yapilandir');
   }, [installDoc, installDraft, owner, setSaveState]);
 
   const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false, interrupted = false, noteEdited = false } = {}) => {
@@ -1403,7 +1397,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     const request = ++stageRequest.current;
     if (draftRef.current && docRef.current !== savedDocRef.current && !await flushSave()) {
       if (request !== stageRequest.current || !mounted.current || ownerRef.current !== owner || invalidRef.current?.purge) return;
-      const unsavable = invalidRef.current?.kind === 'evidence' || saveStateRef.current.conflictVersion !== null
+      const unsavable = saveStateRef.current.conflictVersion !== null
         || saveStateRef.current.error?.code === 'STUDIO_EDIT_INVALID';
       if (!unsavable || !window.confirm('Önceki taslağın kaydedilemeyen düzenlemeleri bırakılacak. Yeni taslak açılsın mı?')) return;
     }
@@ -1899,7 +1893,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
   const verifyingDraftSources = stage === 'yapilandir' && Boolean(draft?.kaynaklar?.oturum)
     && sources.oturum === draft.kaynaklar.oturum && !sources.dogrulandi;
   const availability = stageAvailability({ draft, generating: Boolean(generation), restoring,
-    blocked: Boolean(withdrawing || sources.yukleniyor || verifyingDraftSources || (invalid && invalid.kind !== 'evidence')), readOnly });
+    blocked: Boolean(withdrawing || sources.yukleniyor || verifyingDraftSources || invalid), readOnly });
   const done = completedStages({ draft, stage, invalid, generating: Boolean(generation) });
   const status = draftStatus({ draft, doc, savedDoc: savedDocRef.current, invalid, generating: Boolean(generation), dirtyConfig });
 
@@ -2113,12 +2107,16 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     {saveState.error && !conflict && !verifyingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
     {invalid && (!invalid.pending || invalid.resume) && !generation && <Banner tone={invalid.pending ? 'bilgi' : invalid.kind === 'expired' ? 'uyari' : 'hata'}
-      title={invalid.pending ? 'Taslak doğrulanıyor' : invalid.kind === 'expired' ? 'Taslağın süresi doldu' : invalid.kind === 'evidence' ? 'Kayıtlar değişti' : 'Taslak kullanılamıyor'}
+      title={invalid.pending ? 'Taslak doğrulanıyor' : invalid.kind === 'expired' ? 'Taslağın süresi doldu' : 'Taslak kullanılamıyor'}
       action={invalid.kind === 'recheck'
         ? { label: 'Taslağı yeniden doğrula', disabled: invalid.pending || sources.yukleniyor,
           onClick: () => !sourcesRef.current.yukleniyor && recheckDraft(draftRef.current, { request: ++stageRequest.current, resume: true }) }
         : { label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
-      {invalid.message}{invalid.kind === 'evidence' ? ' Düzenlediğiniz metin yalnızca başvuru için salt okunur gösteriliyor.' : ''}
+      {invalid.message}
+    </Banner>}
+    {draft?.kayitlarDegisti && stage !== 'yapilandir' && !invalid && !generation && !verifyingDraft && <Banner tone="uyari"
+      title={<><u>{draft.rapor.veriAni}</u> verileriyle yazıldı</>} action={{ label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
+      Kapsamdaki kayıtlar bu andan sonra değişti. Taslağı kullanmaya devam edebilirsiniz; bu not Word belgesinde de yer alır.
     </Banner>}
     {conflict && !verifyingDraft && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
       {saveState.pending ? 'Çakışmayı önlemek için bu penceredeki son düzenleme kaydedilmedi.'

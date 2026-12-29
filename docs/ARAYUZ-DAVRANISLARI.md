@@ -948,6 +948,10 @@ Ayarlar · Düzen'den seçilir.
   kaynakları korur.
 - **Yazım modeli**: Hızlı, Dengeli (varsayılan) ya da Güçlü; ne kazandırdığı altında yazar, model adı yazmaz. Yalnız kurulumda
   açık olanlar görünür. Taslağın düzeltmeleri de aynı modelle yapılır.
+- **Kayıtlar sonradan değişirse** taslak kapanmaz; yazım sürerken değişse de rapor tamamlanır. Belgenin üstünde ve yöntem
+  notunun önünde, Word belgesinde de, verilerin hangi ana ait olduğu altı çizili yazar. Düzenleme, onay ve indirme sürer;
+  **Yeniden oluştur** güncel verilerle yazar. Taslak yalnızca içindeki bir görev ya da proje kullanıcıya kapandığında, yönetim
+  kadrosu değiştiğinde, ek kaynağı kalktığında ya da süresi dolduğunda silinir.
 - **Süre**: üretimi modelin sessizliği (240 saniye) ve toplam sınır (`report.writer.timeoutMs`, varsayılan 15 dakika) keser. İptal model
   isteğini de kapatır; önceki taslak yerinde kalır.
 - **Bölüm onayı**: metin ve kanıtı yan yana okunur (`studioReview`). Bir bölüm değişince yalnız onun incelemesi ve raporun onayı düşer;

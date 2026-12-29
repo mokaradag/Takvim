@@ -6,10 +6,11 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readZipEntries } from './helpers/docxPackage.mjs';
 import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { executiveStudioSeed, STUDIO_SEED_USERS } from './helpers/executiveStudioSeed.mjs';
-import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+import { REPORT_BENCH_PROJECTS, REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { WEEKLY_TEAM_LEADER, WEEKLY_TEAM_NOW, weeklyTeamReportSeed } from './helpers/weeklyTeamReportScenario.mjs';
 import { AI_ERROR_CODES } from '../src/domain/ai/aiErrorCatalog.js';
 import { validateModelRegistry } from '../src/domain/ai/aiModelRegistry.js';
@@ -266,16 +267,92 @@ test('kaydetme: zorunlu bölüm boşaltılamaz; sunucu bileşeni, kanıt ya da b
   });
 });
 
-test('yeniden doğrulama: kapsamdaki kayıt değişirse taslak geçersiz olur ve içeriği silinir', async () => {
-  await withStudioStack({}, async ({ deps, stack }) => {
+/** Rapor kanıtında geçen bir görevin veritabanı satırı. */
+function reportedTask(stack, view, accept = () => true) {
+  const titles = new Set(view.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ baslik }) => baslik));
+  const task = stack.db.tasks.find((row) => titles.has(row.Title) && accept(row));
+  assert.ok(task, 'görev rapor kanıtında geçer');
+  return task;
+}
+
+/** Görevi ekip dışındaki birine devreder: ekibin sorumluluğundan gelen görünürlük kalkar. */
+function handOver(db, task) {
+  task.CreatedBySicil = REPORT_BENCH_USERS.DENIZ;
+  for (const row of db.taskAssignees) if (row.TaskId === task.TaskId) row.Sicil = REPORT_BENCH_USERS.DENIZ;
+}
+
+test('yeniden doğrulama: kapsamdaki kayıt değişir ya da silinirse taslak kalır ve veri anı notu Word belgesine altı çizili yazılır', async () => {
+  const note = 'verileriyle yazılmıştır. Kapsamdaki kayıtlar bu andan sonra değişmiştir.';
+  const documentOf = async (deps, view) => {
+    const reviewed = await reviewAll(deps, view.kimlik, view, view.belge.bolumler);
+    const approved = await approve(deps, view.kimlik, reviewed);
+    assert.equal(approved.kayitlarDegisti, view.kayitlarDegisti);
+    const { buffer } = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum } });
+    return readZipEntries(buffer).get('word/document.xml').toString('utf8');
+  };
+  const changes = [
+    (_, task) => { task.Title = `${task.Title} (değişti)`; },
+    ({ db }, task) => { db.tasks.splice(db.tasks.indexOf(task), 1); },
+    // Başka projeye taşınan görev, sorumlusu ekipte kaldığı sürece kullanıcıya görünür.
+    (_, task) => { task.ProjectId = REPORT_BENCH_PROJECTS.ATLAS; }
+  ];
+  for (const change of changes) await withStudioStack({}, async ({ deps, stack }) => {
     const { view } = await generate(deps);
-    const titles = new Set(view.kanitlar.filter((item) => item.tur === 'gorev').map((item) => item.baslik));
-    const target = stack.db.tasks.find((task) => titles.has(task.Title));
-    assert.ok(target, 'kanıt paketindeki bir görev değiştirilir');
-    target.Title = `${target.Title} (değişti)`;
-    await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'kanit');
-    await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), (error) => error.code === 'STUDIO_DRAFT_INVALIDATED');
-    assert.equal(studioStoreStatus().drafts, 0);
+    assert.equal(view.kayitlarDegisti, false);
+    assert.ok(!(await documentOf(deps, view)).includes(note), 'kayıtlar değişmediyse not yazılmaz');
+    change(stack, reportedTask(stack, view));
+    const kept = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(kept.kayitlarDegisti, true);
+    assert.equal(kept.durum, 'onaylandi', 'onaylanan metin değişmediği için onay kalır');
+    assert.deepEqual([kept.belge, kept.kanitlar, kept.rapor.veriAni], [view.belge, view.kanitlar, view.rapor.veriAni]);
+    const text = await documentOf(deps, kept);
+    assert.match(text, new RegExp(`<w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">Bu rapor ${view.rapor.veriAni} ${note}</w:t>`, 'u'));
+    assert.equal(studioStoreStatus().drafts, 1);
+  });
+});
+
+test('yeniden doğrulama: rapordaki görev kullanıcıya kapanırsa taslak yetki nedeniyle silinir', async () => {
+  const { DENIZ, MERT } = REPORT_BENCH_USERS;
+  const { ATLAS, KUZEY, UFUK } = REPORT_BENCH_PROJECTS;
+  const losses = {
+    'görev kapalı projeye taşınıp devredildi': ({ db }, view) => {
+      const task = reportedTask({ db }, view, (row) => row.ProjectId === KUZEY);
+      task.ProjectId = ATLAS;
+      handOver(db, task);
+    },
+    'kısmi projedeki görev kapsam dışına devredildi': ({ db }, view) => handOver(db, reportedTask({ db }, view, (row) => row.ProjectId === UFUK)),
+    'proje erişimi kaldırıldı': ({ db }) => { db.projects.find(({ ProjectId }) => ProjectId === KUZEY).LeadSicil = DENIZ; },
+    'proje kapatıldı': ({ db }) => { db.projects.find(({ ProjectId }) => ProjectId === KUZEY).IsActive = 0; },
+    'ekipten biri ayrıldı': ({ db }) => { db.executiveScope.splice(0, db.executiveScope.length, ...db.executiveScope.filter(({ EmployeeSicil }) => EmployeeSicil !== MERT)); }
+  };
+  // Kayıt daha önce değişmiş olsa da olmasa da yetki aynı biçimde denetlenir.
+  for (const [label, lose] of Object.entries(losses)) for (const alreadyChanged of [false, true]) {
+    await withStudioStack({}, async ({ deps, stack }) => {
+      const { view } = await generate(deps);
+      if (alreadyChanged) {
+        reportedTask(stack, view).Priority = 'low';
+        assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kayitlarDegisti, true);
+      }
+      lose(stack, view);
+      await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }),
+        (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki', label);
+      assert.equal(studioStoreStatus().drafts, 0, label);
+    });
+  }
+});
+
+test('yeniden doğrulama: ekibe başka projede yeni görev verilmesi taslağı ne siler ne işaretler', async () => {
+  const { CAN, DENIZ } = REPORT_BENCH_USERS;
+  await withStudioStack({}, async ({ deps, stack, advance }) => {
+    const { view } = await generate(deps);
+    advance(60_000);
+    const createdAt = deps.now().toISOString();
+    const task = { ...stack.db.tasks[0], TaskId: '61000000-0000-4000-8000-0000000000ff', ProjectId: REPORT_BENCH_PROJECTS.ATLAS, Title: 'Yeni görev',
+      Status: 'todo', ActualStart: null, ActualFinish: null, CreatedBySicil: DENIZ, CreatedAt: createdAt, UpdatedAt: createdAt };
+    stack.db.tasks.push(task);
+    stack.db.taskAssignees.push({ TaskId: task.TaskId, Sicil: CAN });
+    const read = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(read.kayitlarDegisti, false);
   });
 });
 
@@ -287,14 +364,16 @@ test('yeniden doğrulama: yönetim kapsamı kaldırılırsa taslak yetki nedeniy
   });
 });
 
-test('yeniden doğrulama: kanıt sorgusu sonuç sınırına sığmayınca taslak kanıt nedeniyle silinir', async () => {
+test('yeniden doğrulama: kanıt yeniden toplanamayacak kadar büyüse de görünürlüğü süren taslak işaretlenerek kalır', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const { view } = await generate(deps);
     const limited = { ...deps, async buildEvidence() { throw new ToolError(TOOL_ERROR_CODES.RESULT_TOO_LARGE); } };
-    await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps: limited }),
-      (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'kanit');
-    assert.equal(studioStoreStatus().drafts, 0);
-    assert.deepEqual((await svc.listStudioDrafts({ deps })).taslaklar, []);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: limited })).kayitlarDegisti, true);
+    // Değiştiği bir kez görülen kanıt yeniden toplanmaz; yalnızca görünürlüğü denetlenir.
+    let collected = 0;
+    const counting = { ...deps, buildEvidence(options) { collected += 1; return buildExecutiveReportEvidence(options); } };
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: counting })).kayitlarDegisti, true);
+    assert.equal(collected, 0);
   });
 });
 
@@ -357,7 +436,7 @@ test('düzeltme: eski sürümle istenen öneri reddedilir; hak sınırı aşıl�
   });
 });
 
-test('düzeltme: geçersiz model yanıtı öneri üretmez ama hak düşülür; kanıt değişimi öneriyi engeller', async () => {
+test('düzeltme: geçersiz model yanıtı öneri üretmez ama hak düşülür; yetki kaybı öneriyi gönderimden önce engeller', async () => {
   let mode = 'gecersiz';
   let dispatched = 0;
   // Sahte ağ geçidi çağrıyı `beforeDispatch` öncesinde kaydeder; sağlayıcıya gerçekten gönderilen istekler ayrıca sayılır.
@@ -372,11 +451,15 @@ test('düzeltme: geçersiz model yanıtı öneri üretmez ama hak düşülür; k
     await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: sectionId, kapsam: 'bolum', eylem: 'kisalt' } }), 'AI_PROVIDER_RESPONSE_INVALID');
     assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).model.duzeltmeCagrisi, 1);
     mode = 'gecerli';
-    const titles = new Set(view.kanitlar.filter((item) => item.tur === 'gorev').map((item) => item.baslik));
-    const target = stack.db.tasks.find((task) => titles.has(task.Title));
+    const target = reportedTask(stack, view);
     target.Title = `${target.Title} (değişti)`;
-    await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: sectionId, kapsam: 'bolum', eylem: 'kisalt' } }), 'STUDIO_DRAFT_INVALIDATED');
-    assert.equal(dispatched, 1, 'gönderimden önce yeniden doğrulama sağlayıcıya istek göndermeden durdurur');
+    const refine = () => svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: sectionId, kapsam: 'bolum', eylem: 'kisalt' } });
+    assert.ok((await refine()).oneri, 'değişen kayıt düzeltmeyi engellemez');
+    assert.equal(dispatched, 2);
+    target.ProjectId = REPORT_BENCH_PROJECTS.ATLAS;
+    handOver(stack.db, target);
+    await rejects(refine(), 'STUDIO_DRAFT_INVALIDATED');
+    assert.equal(dispatched, 2, 'gönderimden önce yeniden doğrulama sağlayıcıya istek göndermeden durdurur');
   });
 });
 
@@ -702,19 +785,18 @@ test('köken bağı: ayrı uç modülleri aynı planı ve taslağı doğrular; k
   assert.equal(consumer.reportDraftMatchesPlan({ ...draft }, plan), false);
 });
 
-test('üretim: değişen yetki dönemi sağlayıcı çağrısını ve yazım başlangıcını engeller', async () => {
+test('üretim: yazımdan önce daralan yetki sağlayıcı çağrısını ve yazım başlangıcını engeller', async () => {
   let dispatched = false;
   const gateway = studioGateway((options) => {
     dispatched = true;
     return { text: writerResponseFor(options.messages) };
   });
-  await withStudioStack({ gateway }, async ({ deps }) => {
+  await withStudioStack({ gateway }, async ({ deps, stack }) => {
     let reads = 0;
     const events = [];
     const buildEvidence = async (options) => {
-      const result = await buildExecutiveReportEvidence(options);
-      reads += 1;
-      return { ...result, serverContext: { ...result.serverContext, authorizationEpoch: reads === 1 ? 'ilk-donem' : 'guncel-donem' } };
+      if (++reads === 2) stack.db.projects.find(({ ProjectId }) => ProjectId === REPORT_BENCH_PROJECTS.KUZEY).LeadSicil = REPORT_BENCH_USERS.DENIZ;
+      return buildExecutiveReportEvidence(options);
     };
     await assert.rejects(svc.generateStudioDraft({
       deps: { ...deps, buildEvidence },
@@ -728,8 +810,8 @@ test('üretim: değişen yetki dönemi sağlayıcı çağrısını ve yazım ba�
   });
 });
 
-test('üretim: yazım öncesinde veya sonrasında değişen kanıt kendi nedeniyle bildirilir', async () => {
-  for (const changedOnRead of [2, 3]) {
+test('üretim: yazım öncesinde ya da sırasında değişen kayıt raporu düşürmez; rapor veri anıyla işaretlenir', async () => {
+  for (const changedOnRead of [2, 3, 4]) {
     let dispatched = 0;
     const gateway = studioGateway((options) => {
       dispatched += 1;
@@ -748,10 +830,10 @@ test('üretim: yazım öncesinde veya sonrasında değişen kanıt kendi nedeniy
         }
         return result;
       };
-      await assert.rejects(generate({ ...deps, buildEvidence }),
-        (error) => error.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && error.details.neden === 'kanit');
-      assert.equal(dispatched, changedOnRead - 2);
-      assert.equal(studioStoreStatus().drafts, 0);
+      const { view } = await generate({ ...deps, buildEvidence });
+      assert.equal(view.kayitlarDegisti, true);
+      assert.ok(!JSON.stringify(view).includes('(güncellendi)'), 'rapor yalnızca veri anındaki kayıtları taşır');
+      assert.equal(dispatched, 1);
     });
   }
 });
@@ -794,7 +876,7 @@ test('üretim: kanıt gerçekten değişirse günlük yalnızca değişen alanla
     const { view } = await generate(deps);
     const titles = new Set(view.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ baslik }) => baslik));
     stack.db.tasks.find(({ Title }) => titles.has(Title)).Title = 'Gizli yeni başlık';
-    await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), 'STUDIO_DRAFT_INVALIDATED');
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kayitlarDegisti, true);
   });
   const events = lines.filter((line) => line.includes('REPORT_EVIDENCE_CHANGED'));
   assert.equal(events.length, 1);
@@ -874,13 +956,12 @@ test('görsel sınama verisi: yıl sonunda hem geçen hafta hem geçen ay tamaml
 });
 
 test('üretim: son yetki denetimindeki kapsam değişikliği eski taslağı silmez ve yeni taslak oluşturmaz', async () => {
-  await withStudioStack({}, async ({ deps }) => {
+  await withStudioStack({}, async ({ deps, stack }) => {
     const { view } = await generate(deps);
     let reads = 0;
     const buildEvidence = async (options) => {
-      const result = await buildExecutiveReportEvidence(options);
-      if (++reads < 4) return result;
-      return { ...result, serverContext: { ...result.serverContext, authorizationEpoch: 'degisen-donem' } };
+      if (++reads === 4) stack.db.projects.find(({ ProjectId }) => ProjectId === REPORT_BENCH_PROJECTS.KUZEY).LeadSicil = REPORT_BENCH_USERS.DENIZ;
+      return buildExecutiveReportEvidence(options);
     };
     await assert.rejects(generate({ ...deps, buildEvidence }), (error) =>
       error.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && error.details.neden === 'yetki');
@@ -1137,7 +1218,7 @@ test('adlandırılmış ekipler tam yetkili kadrodan sayılır ve kadrosu büyü
     assert.deepEqual(kapsam.ekip.map(({ deger }) => deger), ['ekip:Küçük ekip']);
     for (const draft of [team, view]) {
       await assert.rejects(svc.readStudioDraft({ draftId: draft.kimlik, deps }), (error) =>
-        error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'kanit');
+        error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki');
       assert.equal((await svc.listStudioDrafts({ deps })).taslaklar.some(({ kimlik }) => kimlik === draft.kimlik), false);
     }
   });

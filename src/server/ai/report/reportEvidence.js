@@ -29,6 +29,7 @@ import { getTrustedCurrentSicil } from '../../identity/currentUserProvider.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { createAiDeadline, raceWithAbort } from '../aiDeadline.js';
 import { AiError } from '../aiErrors.js';
+import { authorizationFingerprint, PROJECT_ACCESS_RANK } from '../tools/evidenceAuthorization.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
@@ -36,6 +37,7 @@ import { describeTaskScope, projectAccess } from '../tools/rota/rotaScope.js';
 import {
   readReportActivitySummary,
   readReportDependencies,
+  readHiddenTaskCount,
   readReportProjectsBySelectors,
   readReportScopeRoster,
   readTaskFacts,
@@ -92,6 +94,8 @@ export const REPORT_SCOPE_ROSTER_LIMIT_REASON = 'REPORT_SCOPE_ROSTER_LIMIT';
 const REPORT_ROSTER_MIN_ROWS = 50;
 const REPORT_DEPENDENCIES_MAX_ROWS = 1000;
 const SQL_INT_MAX = 2147483647;
+/** Görünürlük sorgusunun tek seferde aldığı en çok görev kimliği. */
+const VISIBILITY_CHUNK = 2000;
 
 function compareAscii(left, right) {
   const a = String(left ?? '');
@@ -2050,10 +2054,9 @@ export async function buildExecutiveReportEvidence({
       const allRevalidateTaskIds = [...expectedTaskProjects.keys()];
       if (allRevalidateTaskIds.length === 0) return;
       const currentVisible = new Map();
-      const chunkSize = 2000;
-      for (let offset = 0; offset < allRevalidateTaskIds.length; offset += chunkSize) {
+      for (let offset = 0; offset < allRevalidateTaskIds.length; offset += VISIBILITY_CHUNK) {
         effectiveSignal.throwIfAborted();
-        const chunk = allRevalidateTaskIds.slice(offset, offset + chunkSize);
+        const chunk = allRevalidateTaskIds.slice(offset, offset + VISIBILITY_CHUNK);
         const found = await turn.sql(effectiveSignal, (executor) => readVisibleTasks(executor, activeScope, chunk));
         for (const [taskId, info] of found.entries()) {
           currentVisible.set(taskId, info);
@@ -2105,6 +2108,12 @@ export async function buildExecutiveReportEvidence({
       projectLabels: Object.freeze(Object.fromEntries([...allPackageProjects.values()]
         .map((project) => [projectLabelOf(project.projectId), project.name])
         .filter(([code, name]) => name && renderedProjectCodes.has(code)))),
+      disclosure: Object.freeze({
+        people: peopleFingerprint(auth, scope),
+        projects: Object.freeze([...allPackageProjects.keys()].map((projectId) => Object.freeze({ projectId, rank: projectRank(scope, projectId) }))),
+        selectedProjectIds: Object.freeze([...resolvedScope.projectIds]),
+        taskIds: Object.freeze([...expectedTaskProjects.keys()])
+      }),
       stats: Object.freeze(turn.stats())
     });
 
@@ -2130,6 +2139,63 @@ export async function buildExecutiveReportEvidence({
   } finally {
     taskFactsResult = null;
     noteCollection = null;
+    deadline.dispose();
+  }
+}
+
+/** Kimlik, yönetici rolleri ve yönetim kadrosu; proje ve görev hakları ayrı denetlenir. */
+function peopleFingerprint(auth, scope) {
+  return authorizationFingerprint(auth, scope, { projectIds: [], taskIds: [] });
+}
+
+function projectRank(scope, projectId) {
+  const access = projectAccess(scope, projectId);
+  if (!access) return 0;
+  if (access.accessLevel === 'FULL') return PROJECT_ACCESS_RANK.FULL;
+  return access.readGrant ? PROJECT_ACCESS_RANK.READ : PROJECT_ACCESS_RANK.PARTIAL;
+}
+
+/**
+ * Daha önce toplanmış kanıtın tamamı güncel yetkiyle hâlâ görülebilir mi? Kayıtların değişmesi ya da silinmesi ve
+ * yetkinin genişlemesi yanıtı etkilemez. Yönetim kadrosu değiştiyse, kanıttaki bir projenin erişim düzeyi düştüyse,
+ * seçili bir proje kapandıysa ya da kanıttaki bir görev artık görünmüyorsa `false` döner.
+ *
+ * @param {object} input
+ * @param {object} input.disclosure - `buildExecutiveReportEvidence` sunucu bağlamındaki `disclosure`.
+ * @returns {Promise<boolean>}
+ */
+export async function isReportEvidenceVisible({
+  disclosure, sicil, now = new Date(), signal = null, toolLimits = {}, getPool, loadAuthorization, gate, clock = () => performance.now()
+}) {
+  const limits = { ...TOOL_LIMITS, maxToolPhaseMs: REPORT_EVIDENCE_TIMEOUT_MS, ...toolLimits };
+  const deadline = createAiDeadline({ timeoutMs: limits.maxToolPhaseMs, parentSignal: signal, now: clock });
+  try {
+    const turn = createToolTurnContext({
+      sicil, now, limits, clock,
+      ...(getPool ? { getPool } : {}),
+      ...(loadAuthorization ? { loadAuthorization } : {}),
+      ...(gate ? { gate } : {})
+    });
+    // Yetki okuma sırasında değişirse denetim yeni yetkiyle bir kez yinelenir; yine değişirse kapalı reddedilir.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { auth, scope } = await turn.revalidateAuthorization(deadline.signal);
+      const epoch = turn.authorizationEpoch();
+      if (peopleFingerprint(auth, scope) !== disclosure.people
+        || disclosure.projects.some(({ projectId, rank }) => projectRank(scope, projectId) < rank)) return false;
+      if (disclosure.selectedProjectIds.length) {
+        const rows = await turn.sql(deadline.signal, (executor) => readReportProjectsBySelectors(executor, scope, disclosure.selectedProjectIds));
+        const active = new Set(rows.map((row) => canonicalActualId(row.ProjectId)));
+        if (disclosure.selectedProjectIds.some((projectId) => !active.has(projectId))) return false;
+      }
+      for (let offset = 0; offset < disclosure.taskIds.length; offset += VISIBILITY_CHUNK) {
+        const chunk = disclosure.taskIds.slice(offset, offset + VISIBILITY_CHUNK);
+        if (await turn.sql(deadline.signal, (executor) => readHiddenTaskCount(executor, scope, chunk))) return false;
+      }
+      await turn.revalidateAuthorization(deadline.signal);
+      if (turn.authorizationEpoch() === epoch) return true;
+    }
+    return false;
+  } finally {
     deadline.dispose();
   }
 }
