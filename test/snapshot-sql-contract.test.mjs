@@ -373,7 +373,6 @@ test('istek geri alma, bekleme veya işlem sonu sırasında iptal edilirse yeni 
 
 test('aynı adlı takvimlerde iş günü ve ilk tatil sırası korunur, etkin varsayılan her zaman öne geçer', async () => {
   const { prepareProjectCreation } = await import('../src/state/projectCreation.js');
-  const { getSqlPool } = await import('../src/server/db/pool.js');
   const holiday = (date) => ({ date, name: 'Tatil', short: 'T' });
   const data = seed('lead');
   data.calendars = [
@@ -388,19 +387,105 @@ test('aynı adlı takvimlerde iş günü ve ilk tatil sırası korunur, etkin va
   const stack = await createActualStack(data, { sicil: ACTOR, corporateWbsSource: false });
   try {
     stack.db.calendars[0].IsDefault = 0;
+    stack.db.statements.length = 0;
+    let rows;
+    stack.db.onSnapshotCalendars = (records) => { rows = records; };
     const selected = (body) => prepareProjectCreation({ name: 'Yeni', color: 'blue', leadId: String(ACTOR) }, body).project.calendarId;
     const body = await payload();
     assert.equal(selected(body), DEFAULT_CALENDAR_ID.toLowerCase());
     assert.deepEqual(body.calendars.map((calendar) => calendar.workingDays), [[1, 5], [1, 3], [2, 4], [], [], [0]]);
     assert.deepEqual(body.calendars.map((calendar) => calendar.holidays.length), [0, 1, 2, 0, 1, 0]);
     const batch = stack.db.statements.find(({ sql }) => sql.includes('CREATE TABLE #VisibleProjects'));
-    const request = (await getSqlPool()).request();
-    for (const [key, value] of Object.entries(batch.params)) request.input(key, value);
-    const rows = (await request.query(batch.sql)).recordsets[8];
     assert.equal(rows.length, 12);
     assert.ok(rows.every((row) => row.Weekday == null || row.HolidayDate == null));
     assert.match(batch.sql, /ORDER BY c.Name, MIN\(dates.Weekday\) OVER [^;]+MIN\(dates.HolidayDate\) OVER [^;]+c.CalendarId,/);
     stack.db.calendars[0].IsDefault = 1;
     assert.equal(selected(await payload()), id(43));
   } finally { await stack.dispose(); }
+});
+
+test('iptal etkin sorguyu durdurur, sürücü bitmeden geri almaz ve geri alma bitmeden dönmez', async () => {
+  const stack = await createActualStack(seed('lead'), { sicil: ACTOR, corporateWbsSource: false });
+  const started = Promise.withResolvers();
+  const drained = Promise.withResolvers();
+  const rollback = Promise.withResolvers();
+  try {
+    const { createProjectedSqlAppRepository } = await import('../src/server/repository/projectedSqlAppRepository.js');
+    const controller = new AbortController();
+    const events = [];
+    stack.db.beginHook = (transaction) => {
+      const request = transaction.request.bind(transaction);
+      transaction.request = () => {
+        const req = request();
+        req.cancel = () => events.push('iptal');
+        req.query = async () => {
+          events.push('sorgu');
+          started.resolve();
+          await drained.promise;
+          throw Object.assign(new Error('Sürücü iptali'), { code: 'ECANCEL' });
+        };
+        return req;
+      };
+    };
+    stack.db.rollbackHook = async () => { events.push('geri alma'); await rollback.promise; };
+    stack.db.commitHook = () => events.push('kayıt');
+    const result = createProjectedSqlAppRepository().loadSnapshot({ signal: controller.signal, catalogSync: 'skip' })
+      .finally(() => events.push('dönüş'));
+    const settled = result.catch((error) => error);
+    await started.promise;
+    controller.abort();
+    await new Promise(setImmediate);
+    const beforeDrain = [...events];
+    drained.resolve();
+    await new Promise(setImmediate);
+    const beforeRollback = [...events];
+    rollback.resolve();
+    assert.equal(await settled, controller.signal.reason);
+    assert.deepEqual(beforeDrain, ['sorgu', 'iptal']);
+    assert.deepEqual(beforeRollback, ['sorgu', 'iptal', 'geri alma']);
+    assert.deepEqual(events, ['sorgu', 'iptal', 'geri alma', 'dönüş']);
+  } finally {
+    drained.resolve();
+    rollback.resolve();
+    await stack.dispose();
+  }
+});
+
+test('ilk katalog eşitlemesini bekleyen istek iptal edilince diğer istek aynı işi tamamlar', async () => {
+  const stack = await createActualStack(seed('lead'), { sicil: ACTOR, corporateWbsSource: false });
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  try {
+    const { createProjectedSqlAppRepository } = await import('../src/server/repository/projectedSqlAppRepository.js');
+    const { resetCorporateWbsSyncScheduleForTests } = await import('../src/server/repository/corporateWbsSyncSchedule.js');
+    resetCorporateWbsSyncScheduleForTests();
+    const repository = createProjectedSqlAppRepository();
+    const controller = new AbortController();
+    stack.db.statements.length = 0;
+    stack.db.queryBarrier = {
+      entered: 0, released: release.promise,
+      match(sql) {
+        if (!sql.includes('FROM dbo.MR_V_PeopleDirectory WHERE Sicil = @sicil') || sql.includes('@ProjectGrants')) return false;
+        entered.resolve();
+        return true;
+      }
+    };
+    let ended = false;
+    const cancelled = assert.rejects(repository.loadSnapshot({ signal: controller.signal }), { name: 'AbortError' })
+      .then(() => { ended = true; });
+    await entered.promise;
+    const other = repository.loadSnapshot();
+    controller.abort();
+    await new Promise(setImmediate);
+    const endedBeforeRelease = ended;
+    release.resolve();
+    const [snapshot] = await Promise.all([other, cancelled]);
+    assert.equal(endedBeforeRelease, true);
+    assert.equal(stack.db.queryBarrier.entered, 1);
+    assert.equal(stack.db.statements.filter(({ sql }) => sql.includes('CREATE TABLE #VisibleProjects')).length, 1);
+    assert.deepEqual(sortedIds(snapshot.tasks), [11, 12, 13, 14, 15].map(id));
+  } finally {
+    release.resolve();
+    await stack.dispose();
+  }
 });

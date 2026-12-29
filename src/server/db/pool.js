@@ -1,5 +1,7 @@
 import 'server-only';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import { raceWithSignal } from '../observability/boundedExecution.js';
 import { getSqlDriver, setSqlDriverForTests, sql } from './driver.js';
 import { getSqlServerConfig } from './config.js';
 import { ServerPersistenceError } from '../errors.js';
@@ -79,15 +81,49 @@ function isDeadlock(error, seen = new Set()) {
       .some((nested) => isDeadlock(nested, seen));
 }
 
+// İşlemde sorgu bitmeden geri alma başlatılamaz. İptali sürücüye iletip gerçek sorgu sözünü bekle.
+function transactionExecutor(transaction, signal) {
+  if (!signal) return transaction;
+  return {
+    request() {
+      signal.throwIfAborted();
+      const request = transaction.request();
+      const query = request.query.bind(request);
+      request.query = async (...args) => {
+        signal.throwIfAborted();
+        const cancel = () => {
+          try { request.cancel?.(); } catch { /* Sürücü duramazsa sorgunun bitmesini bekle. */ }
+        };
+        signal.addEventListener('abort', cancel, { once: true });
+        try {
+          const result = await query(...args);
+          signal.throwIfAborted();
+          return result;
+        } finally {
+          signal.removeEventListener('abort', cancel);
+        }
+      };
+      return request;
+    }
+  };
+}
+
 export async function withSqlTransaction(work, {
   isolationLevel = sql.ISOLATION_LEVEL.READ_COMMITTED,
   deadlockRetries = 0,
   signal
 } = {}) {
   const activeTransaction = transactionContext.getStore();
-  if (activeTransaction) return work(activeTransaction, sql);
+  signal?.throwIfAborted();
+  if (activeTransaction) {
+    if (!signal) return work(activeTransaction, sql);
+    const executor = transactionExecutor(activeTransaction, signal);
+    const result = await transactionContext.run(executor, () => work(executor, sql));
+    signal.throwIfAborted();
+    return result;
+  }
 
-  const pool = await getSqlPool();
+  const pool = signal ? await raceWithSignal(getSqlPool, signal) : await getSqlPool();
   const driver = await getSqlDriver();
   for (let attempt = 0; ; attempt += 1) {
     signal?.throwIfAborted();
@@ -95,8 +131,10 @@ export async function withSqlTransaction(work, {
     try {
       await transaction.begin(isolationLevel);
       signal?.throwIfAborted();
-      return await transactionContext.run(transaction, async () => {
-        const result = await work(transaction, sql);
+      const executor = transactionExecutor(transaction, signal);
+      return await transactionContext.run(executor, async () => {
+        const result = await work(executor, sql);
+        signal?.throwIfAborted();
         await transaction.commit();
         return result;
       });
@@ -106,15 +144,15 @@ export async function withSqlTransaction(work, {
       } catch {
         // Asıl hata korunur.
       }
-      if (!isDeadlock(error)) throw error;
       signal?.throwIfAborted();
+      if (!isDeadlock(error)) throw error;
       if (attempt >= deadlockRetries) {
         if (!deadlockRetries) throw error;
         throw new ServerPersistenceError('DATABASE_UNAVAILABLE',
           'İşlem eşzamanlı bir kayıtla çakıştı. Lütfen yeniden deneyin.', { cause: error });
       }
       // SQL Server'ın geri aldığı işlemin tamamı yeni bağlantı işlemiyle yinelenir.
-      await new Promise((resolve) => setTimeout(resolve, 60 * (2 ** attempt) + Math.random() * 60));
+      await delay(60 * (2 ** attempt) + Math.random() * 60, undefined, { signal });
     }
   }
 }

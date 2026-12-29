@@ -2676,6 +2676,13 @@ async function serverSelection(turn) {
   if (!turn.request) return null;
   if (turn.ledger.ids().length && (await revalidate(turn) || turn.ledger.revoked())) return unavailableVerdict(turn.locale);
   const local = verdictInput(turn);
+  // Önceki projeyi sunucu bağladı. Kayıt artık görünmüyorsa model kimliği onaramaz.
+  if (turn.partCount === 1 && turn.toolsAttempted && !local.evidenceIds.length
+    && turn.toolFailureCodes.size === 1 && turn.toolFailureCodes.has(TOOL_ERROR_CODES.NOT_FOUND)
+    && ['previous', 'row'].includes(turn.presentationIntent?.analysis?.scope)
+    && turn.request.entities.some((entity) => entity.type === 'project' && entity.id)) {
+    return unavailableVerdict(turn.locale);
+  }
   // Yetki bağlamında olmayan kurumsal kapsam (ekip/birim/bölüm): okuma kanıtsız biter, sunucunun sabit metni gösterilir.
   if (turn.toolsAttempted && !local.evidenceIds.length && turn.toolFailureCodes.size
     && [...turn.toolFailureCodes].every((code) => code === TOOL_ERROR_CODES.UNSUPPORTED_SCOPE) && scopeDenied(turn)) {

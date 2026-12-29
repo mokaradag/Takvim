@@ -1468,6 +1468,7 @@ function runQuery(db, statement, params, { database }) {
     for (const index of [3, 4, 7]) rows[index] = rows[index].filter((row) => !oldIds.has(guid(row.TaskId)));
     const oldCounts = new Map();
     for (const task of old.filter((row) => oldIds.has(guid(row.TaskId)))) oldCounts.set(task.ProjectId, (oldCounts.get(task.ProjectId) || 0) + 1);
+    db.onSnapshotCalendars?.(rows[8]);
     // On üçüncü küme SQL içi aşama süreleridir; yalnızca milisaniye taşır.
     return result([...rows, [{ ScopeMs: 0, TaskScopeMs: 0, DirectoryMs: 0, ResultSetsMs: 0 }],
       [...oldCounts].map(([ProjectId, TaskCount]) => ({ ProjectId, TaskCount }))]);

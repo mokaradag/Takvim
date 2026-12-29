@@ -153,3 +153,20 @@ test('başka projeye taşınan görevin eski ardılından yalnız geçersiz bağ
   assert.deepEqual(next.tasks.find((item) => item.id === '2').deps.map((dep) => dep.predecessorId), ['3']);
   assert.equal(buildPortfolioSchedule(next).projects.a.status, 'valid');
 });
+
+test('sayısal görev taşınınca eski bağ silinir ve yalnız kendi fotoğraf kimliği korunur', () => {
+  const avatar = { name: 'Deniz Kaya', employeeNo: '401' };
+  const before = createInitialState({ projects: [project('a'), project('b')], tasks: [
+    { ...task(7, 'a'), assigneeAvatarIdentities: [avatar] },
+    { ...task(8, 'a'), deps: [{ predecessorId: 7, type: 'FS', lagDays: 0 }] }
+  ] });
+  const move = (id) => appStateReducer(before, { type: 'data/apply-changes', changes: {
+    taskUpserts: [{ ...task(id, 'b'), assigneeDisplayNames: [avatar.name] }]
+  } });
+  const moved = move(7);
+  assert.deepEqual(moved.tasks.find((item) => item.id === 8).deps, []);
+  assert.deepEqual(moved.tasks.find((item) => item.id === 7).assigneeAvatarIdentities, [avatar]);
+  const added = move('7');
+  assert.equal(added.tasks.find((item) => item.id === 8).deps[0].predecessorId, 7);
+  assert.equal(added.tasks.find((item) => item.id === '7').assigneeAvatarIdentities, undefined);
+});

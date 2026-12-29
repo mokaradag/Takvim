@@ -125,8 +125,7 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
     FROM dbo.MR_Tasks t
     JOIN dbo.MR_Projects p ON p.ProjectId = t.ProjectId AND p.IsActive = 1
     JOIN dbo.MR_TaskAssignees ta ON ta.TaskId = t.TaskId
-    WHERE (@adminPredicateOnly = 0 OR NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1))
-      ${excludeFull}
+    WHERE (@adminPredicateOnly = 0 OR NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1)) ${excludeFull}
       AND (ta.Sicil = @sicil
        OR EXISTS (
           SELECT 1 FROM dbo.MR_V_ExecutiveScope es
@@ -136,8 +135,7 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
     SELECT t.ProjectId, t.TaskId, CAST('TASK_CREATOR' AS varchar(30)) AS Reason
     FROM dbo.MR_Tasks t
     JOIN dbo.MR_Projects p ON p.ProjectId = t.ProjectId AND p.IsActive = 1
-    WHERE t.CreatedBySicil = @sicil
-      ${excludeFull}
+    WHERE t.CreatedBySicil = @sicil ${excludeFull}
       AND (@adminPredicateOnly = 0 OR NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1))
     ${maxScopeRows != null ? ') authorizedTasks' : ''};
     ${includeScopeIdentities ? `SELECT DISTINCT ${maxScopeRows != null ? 'TOP (@authorizationMaxMemberships)' : ''} EmployeeSicil, ScopeType FROM dbo.MR_V_ExecutiveScope WHERE ManagerSicil = @sicil AND NOT EXISTS (SELECT 1 FROM dbo.MR_UserRoles ur WHERE ur.Sicil = @sicil AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1) ORDER BY EmployeeSicil;` : ''}

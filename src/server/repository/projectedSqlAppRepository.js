@@ -8,6 +8,7 @@ import {
   isMissingNotificationInboxSchema,
   readNotificationInbox
 } from '../notifications/notificationInboxQueries.js';
+import { raceWithSignal } from '../observability/boundedExecution.js';
 import { observePhase } from '../observability/observeOperation.js';
 
 function missingScheduleRequestSchema(error) {
@@ -76,7 +77,9 @@ export function createProjectedSqlAppRepository() {
     // biriktiriyor ve tek bir anlık görüntü isteğini otuz saniyenin üzerine
     // çıkarıyordu. İşlemin içinde yalnızca okumalar kalır.
     if (catalogSync === 'blocking-before') {
-      await observePhase('phase.snapshot.catalog', () => baseRepository.refreshCorporateCatalog({ waitForColdStart: true }));
+      // Ortak eşitleme diğer istekler için sürer. Yalnız bu isteğin bekleyişini kes.
+      const refresh = () => baseRepository.refreshCorporateCatalog({ waitForColdStart: true });
+      await observePhase('phase.snapshot.catalog', () => signal ? raceWithSignal(refresh, signal) : refresh());
     }
     // Oluşturmayla kilitlenen okuma yalnız SQL 1205 durumunda, yetkiler dahil baştan alınır.
     const projected = await observePhase('phase.snapshot.transaction', () => withSqlTransaction(async (transaction) => {

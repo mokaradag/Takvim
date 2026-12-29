@@ -838,22 +838,33 @@ for (const chain of followups.chains) {
   });
 }
 
-test('takip yeniden yetkilendirilir: önceki projenin erişimi kalkınca aynı özne okunamaz ve veri açılmaz', async (t) => {
-  const { stack, ask } = phase4eConversation(t);
-  const first = await ask({ text: 'Radar Modernizasyonu projesini değerlendir', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'project', names: ['Radar Modernizasyonu'], focus: ['overview'] } } });
-  assert.equal(first.answer.finishReason, 'stop');
-  // Proje etkinlikten kalkar: kullanıcının bu projedeki hiçbir kaynaktan erişimi kalmaz (lider, sorumlu, oluşturan).
-  stack.db.projects.find((project) => project.ProjectId === PROJECTS.FULL).IsActive = 0;
-  const second = await ask({ text: 'sadece gecikmiş işleri göster', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'previous', focus: ['overdue'] } } });
-  // Yeniden yetkilendirme gerçekten sınandı: bağlam taşındı, önceki projenin kimliği BU turda okunmaya çalışıldı ve erişim
-  // olmadığından kanıtsız "ulaşılamıyor" sonucu döndü (başka bir açıklama ya da bağlam kaybı değil).
-  const notes = second.inputs[0].messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n');
-  assert.ok(notes.includes('Önceki doğrulanmış analiz bağlamı'), 'önceki analiz bağlamı taşındı');
-  assert.ok(populationReads(second.log).some((row) => String(row.params.projectId).toLowerCase() === PROJECTS.FULL), 'önceki özne güncel yetkiyle okunmaya çalışıldı');
-  assert.equal(second.answer.finishReason, 'unavailable');
-  assert.deepEqual(second.answer.evidence || [], []);
-  assert.doesNotMatch(second.answer.content, /Radar test planı|Haftalık durum toplantısı/);
-});
+for (const active of [true, false]) {
+  test(`takip yeniden yetkilendirilir: önceki proje ${active ? 'etkinse yalnız o proje okunur' : 'kapanınca görev okunmaz ve veri açılmaz'}`, async (t) => {
+    const { stack, ask } = phase4eConversation(t);
+    const first = await ask({ text: 'Radar Modernizasyonu projesini değerlendir', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'project', names: ['Radar Modernizasyonu'], focus: ['overview'] } } });
+    assert.equal(first.answer.finishReason, 'stop');
+    assert.deepEqual(first.analysisContext.subjects, [{ type: 'project', id: PROJECTS.FULL }]);
+    if (!active) stack.db.projects.find((project) => project.ProjectId === PROJECTS.FULL).IsActive = 0;
+    const before = stack.db.statements.length;
+    const second = await ask({ text: 'sadece gecikmiş işleri göster', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'previous', focus: ['overdue'] } } });
+    const notes = second.inputs[0].messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n');
+    assert.ok(notes.includes('Önceki doğrulanmış analiz bağlamı'), 'önceki analiz bağlamı taşındı');
+    assert.ok(stack.db.statements.slice(before).some(({ params }) => params.sicil === AYSE && params.authorizationMaxRows > 0),
+      'takip turunda kullanıcının güncel yetki kapsamı yüklendi');
+    if (active) {
+      assert.equal(second.answer.finishReason, 'stop');
+      assert.deepEqual(populationReads(second.log).map(({ params }) => String(params.projectId).toLowerCase()), [PROJECTS.FULL]);
+      return;
+    }
+    // Etkin olmayan proje yetki sorgusunda elenir. Görev sorgusuna geçilmesi kapsam denetimini atlatır.
+    assert.equal(second.inputs.length, 1, 'erişilemeyen proje için modele onarım isteği gönderilmez');
+    assert.ok(!second.log.some(({ query }) => query === 'task-facts'));
+    assert.equal(second.answer.finishReason, 'unavailable');
+    assert.deepEqual(second.answer.evidence || [], []);
+    assert.deepEqual(second.evidence, []);
+    assert.doesNotMatch(second.answer.content, /Radar test planı|Haftalık durum toplantısı/);
+  });
+}
 
 test('göndergesiz takip (önceki analiz yok) veri okumadan açıklama ister', async (t) => {
   const { ask } = phase4eConversation(t);

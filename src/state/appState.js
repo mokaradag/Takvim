@@ -416,10 +416,11 @@ function invalidatedPredecessorIds(beforeById, upserts, deletes) {
 }
 
 function applyUpserts(items, upserts, deletes, normalize, { prependNew = false } = {}) {
+  const incoming = upserts ?? [];
   const deleted = new Set((deletes || []).map(deleteId).filter(Boolean));
-  if (!deleted.size && !upserts.length) return items;
+  if (!deleted.size && !incoming.length) return items;
   const matched = new Set();
-  const byId = new Map((upserts || []).map((item) => [item.id, item]));
+  const byId = new Map(incoming.map((item) => [item.id, item]));
   const updated = [];
   for (const item of items) {
     if (deleted.has(item.id)) continue;
@@ -427,7 +428,7 @@ function applyUpserts(items, upserts, deletes, normalize, { prependNew = false }
     if (replacement) matched.add(item.id);
     updated.push(replacement ? normalize(replacement) : item);
   }
-  const additions = (upserts || [])
+  const additions = incoming
     .filter((item) => !matched.has(item.id) && !deleted.has(item.id))
     .map(normalize);
   if (!additions.length) return updated;
@@ -503,7 +504,7 @@ function applyCommittedChanges(state, changes = {}) {
   // "Kayıt kimliği zaten kullanılıyor" çakışmasıyla reddedilir.
   const projects = applyUpserts(
     state.projects,
-    changes.projectUpserts || [],
+    changes.projectUpserts,
     changes.projectDeletes || [],
     (project) => ({ ...project })
   );
@@ -514,6 +515,7 @@ function applyCommittedChanges(state, changes = {}) {
     (node) => ({ ...node })
   );
   const taskState = { ...state, projects, wbs };
+  // Demo kaydında sayısal 7 ile metin «7» ayrı görevlerdir. Bağ ve fotoğraf bilgileri aralarında taşınmaz.
   const previousTasksById = new Map();
   for (const task of state.tasks) previousTasksById.set(task.id, task);
   const taskUpserts = (changes.taskUpserts || []).map((task) => (
