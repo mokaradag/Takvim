@@ -18,8 +18,10 @@ incelemelerinde bu sınıftan birden çok hata bulundu.
 
 ## Koşul
 
-Bir değişiklik `src/server` altındaki SQL metnini veya bir SQL sonucunu
-yorumlayan JavaScript'i değiştiriyorsa:
+Bir değişiklik `src/server` altındaki SQL metnini, bir SQL sonucunu yorumlayan
+JavaScript'i veya `test/helpers/fakeSqlServer.mjs` ya da `test/helpers/*Sql.mjs`
+içindeki bir ikiz işleyicisini değiştiriyorsa (üretim sorgusu bu PR'da
+değişmemiş olsa bile):
 
 1. **Sorgu ile JavaScript aynı kümeyi seçer.** Aynı kararı hem SQL'de hem
    JavaScript'te veren yerlerde (`AccessLevel`, `Status`, rol ve kod
@@ -39,7 +41,13 @@ yorumlayan JavaScript'i değiştiriyorsa:
    boş küme davranışı değiştiyse ilgili ikiz işleyicisi de aynı PR'da aynı
    satırları, aynı sırayla ve aynı NULL/boşluk/harf kurallarıyla döndürecek
    biçimde güncellenir. İkiz, GUID'leri SQL Server gibi büyük harf döndürür ve
-   harfe duyarsız karşılaştırır; bu davranış korunur.
+   harfe duyarsız karşılaştırır; bu davranış korunur. Yalnızca ikiz
+   değiştiğinde de değişen işleyici, karşılık geldiği değişmemiş üretim
+   sorgusuyla karşılaştırılır ve aynı satırları aynı kurallarla döndürmeye
+   devam eder; örneğin `taskAssigneeIdentityVisible` içindeki
+   `CreatedBySicil != null` koruması kaldırılırsa ikiz, `taskIdentityVisibleSql`
+   içindeki `t.CreatedBySicil = @sicil` koşulunun eşleştiremeyeceği NULL
+   oluşturucuyu Sicil 0 ile eşleştirir.
 4. **Test gerçek dalı sınar.** Yeni SQL dalı için eklenen test, ikizin o dalı
    ayrı ayrı modellediği ve dal kaldırıldığında başarısız olacağı veriyle
    yazılır; yalnızca SQL metninde bir dizgenin bulunduğunu doğrulayan test
