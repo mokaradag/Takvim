@@ -5,7 +5,7 @@ import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { HoverListCard } from '../../components/ui-extras.jsx';
 import { StatusIcon } from '../../components/ui.jsx';
-import { ORGANIZATION_PATH_SEPARATOR, orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
+import { ORGANIZATION_PATH_SEPARATOR, createEmptyOrgFilter, orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
 import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
 import { HEALTH_LABELS, distinctRows, measurementDay, isLate, isOpen, percent, projectComparison } from '../dashboard/homeMetrics.js';
@@ -386,8 +386,8 @@ function disambiguateUnitRows(rows) {
   });
 }
 
-/** Açık görevlerin kapsadığı kısmi erişimli proje sayısını döndürür. */
-const UNFILTERED_OUTLOOK = decisionLink('outlook', 'Öngörü (rapor tarih süzgeci uygulanmaz)');
+/** Raporlar kurumsal süzgeç uygulamaz; listede seçili kalan birim öngörüyü de daraltmamalıdır. */
+const UNFILTERED_OUTLOOK = decisionLink('outlook', 'Öngörü (rapor tarih süzgeci uygulanmaz)', { organization: createEmptyOrgFilter() });
 const reused = (id, view) => ({ ...HOME_VIEWS[id], ...view });
 const FLOW_LEGEND = [...FLOW_BANDS].reverse().map((band) => [band.key, band.label]);
 

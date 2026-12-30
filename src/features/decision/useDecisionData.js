@@ -13,8 +13,8 @@ import { useTaskOrganizationSelection } from '../tasks/TaskOrganizationFilterCon
 import { breakdownsOf, focusOfLevel, resolveBreakdown, withAssigneeIds } from './decisionScope.js';
 import { sharedOutlook } from './sharedOutlook.js';
 
-/** Kolun kaç haftalık işi var; açık işi olup hiç iş bitirmeyen kol en tıkalı olandır. */
-const loadOf = ({ weeksOfWork, open }) => weeksOfWork ?? (open ? Number.MAX_VALUE : 0);
+/** Kolun kaç haftalık işi var; açık işi olup hiç iş bitirmeyen kol en tıkalı olandır. Geçmişi yetmeyen kol ölçülmediği için sonda kalır. */
+const loadOf = ({ weeksOfWork, open }) => (weeksOfWork === undefined ? -1 : weeksOfWork ?? (open ? Number.MAX_VALUE : 0));
 
 /** Karar Destek'in ortak verisi; bütün bölümler ve düzenler bunu okur. */
 export function useDecisionData({ focusPreference = null, breakdownPreference = null, horizon = 8, organization = null } = {}) {
@@ -44,7 +44,7 @@ export function useDecisionData({ focusPreference = null, breakdownPreference = 
     const base = flowBase(items, horizon);
     return { id, name, base, ...flowPressure(base.flow) };
   }).sort((left, right) => loadOf(right) - loadOf(left)), [available, breakdown, horizon]);
-  /** Hiçbir kola girmeyen açık işler: sorumlusu yok ya da görünmüyor. */
+  /** Hiçbir kola girmeyen açık işler: sorumlusu yok, görünmüyor ya da bu düzeyde bir kola bağlı değil. */
   const ungrouped = useMemo(() => {
     const grouped = new Set(groups.flatMap(({ base }) => base.open));
     return outlook.open.filter((item) => !grouped.has(item)).length;

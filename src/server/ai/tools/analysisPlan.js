@@ -989,7 +989,7 @@ export function expandAnalysis(analysis, { previous = null, today = null, detail
   const asked = [analysis, ...(analysis.also || [])].flatMap((layer) => layer.focus || []);
   const forecastEnd = asked.includes('forecast') && today && !windows.defaulted && !windows.inferredEnd ? windows.range?.dateTo : null;
   if (forecastEnd && forecastEnd <= today && asked.every((focus) => focus === 'forecast')) throw invalidArguments(['$.analysis.dateTo:futureWindow']);
-  const forecastOnly = forecastEnd > today && !asked.some((focus) => ['upcoming', 'schedule', ...TEMPORAL_FOCUS].includes(focus));
+  const forecastOnly = forecastEnd > today && !asked.some((focus) => ['upcoming', 'schedule', 'critical', 'milestones', ...TEMPORAL_FOCUS].includes(focus));
   // Örtük geçmiş kapanışı yalnızca olay okumalarına uygulanır. Termin okumaları bildirilen uçları taşır.
   const deadlineRange = stateComparison || forecastOnly || windows.defaulted ? {} : windows.inferredEnd ? { dateFrom: windows.range.dateFrom } : windows.range;
   analysis = { ...undated, charts: requestedCharts, ...deadlineRange, ...(forecastEnd > today ? { forecastEnd } : {}), ...(windows.range ? { historyRange: windows.range } : {}), ...(windows.compare ? { compareRange: windows.compare } : {}), ...(stateComparison ? { stateComparison: true } : {}) };

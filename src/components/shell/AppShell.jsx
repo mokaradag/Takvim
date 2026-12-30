@@ -252,7 +252,7 @@ export default function AppShell() {
   const keepListedAssignees = useCallback((ids) => { listedAssignees.current = ids; }, []);
   const openPlanOutlook = () => {
     const [id, ...others] = view === 'veri' ? listedAssignees.current : [];
-    const mine = id != null && !others.length && id === String(currentUser?.id);
+    const mine = id != null && !others.length && sameActualId(id, currentUser?.id);
     navigate(DECISION_VIEW, { question: 'outlook', focus: mine ? 'mine' : 'all' });
   };
   /** Raporun kapsamından Karar Destek'e geçiş; tek projenin raporu o projenin çalışma alanını açar. */

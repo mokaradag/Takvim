@@ -2,7 +2,7 @@ import { workAging } from './aging.js';
 import { controlChart } from './control.js';
 import { countDistribution, deadlineHistory, lateRisk, validateDeadlines } from './deadlines.js';
 import { MODEL_VERSION, backtestFlow, fitFlow, forecastFlow } from './forecast.js';
-import { flowHistory, openItems, plannedArrivals, weeklyFlow, workdayCounter } from './history.js';
+import { HISTORY_WEEKS, flowHistory, openItems, plannedArrivals, weeklyFlow, workdayCounter } from './history.js';
 
 /**
  * Karar Destek'in tek hesap kaynağı.
@@ -43,7 +43,7 @@ function readiness({ weeks, finished, quality, partial, backtest }) {
 
 /** Gerekçelerin tek metni; sayfa da Bilgin de aynı cümleyi yazar. */
 const REASONS = new Map(Object.entries({
-  weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Günü bilinen geçmiş iş kaydı yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
+  weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Son ${HISTORY_WEEKS} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
   untested: () => 'Öngörü geçmiş haftalarla sınanamadı; ne kadar tuttuğu bilinmiyor.',

@@ -1,4 +1,4 @@
-import { decimal, range, whole } from './decisionText.js';
+import { decimal, range, usualRange, whole } from './decisionText.js';
 import { niceTicks } from './TimeChart.jsx';
 
 /**
@@ -125,26 +125,31 @@ export function flowLane({ outlook, past, height, scenario = null }) {
 /** Gün hangi haftanın içinde: 0 bugün biten hafta, 1 yarın başlayan. */
 export const weekOffset = (day) => Math.ceil(day / 7) || 0;
 
-/** Termini gelen işler: geçmişte gecikenler bilinir, ileride beklenen gecikme gösterilir. */
+const NO_DELIVERY = Object.freeze({ due: 0, late: 0, waiting: 0, expected: 0, unknown: 0 });
+
+/**
+ * Termini gelen işler. `late` geçmişte kesinleşen gecikmedir; `waiting` termini daha geçmemiş açık işleri,
+ * `expected` onların beklenen gecikmesini sayar. Bugün biten haftada ikisi birlikte bulunabilir.
+ */
 export function deliveryLane({ outlook, past, horizon, height }) {
   const weeks = new Map();
-  const add = (offset, late) => {
-    const week = weeks.get(offset) ?? { due: 0, late: 0, unknown: 0 };
+  const add = (offset, counts) => {
+    const week = { ...(weeks.get(offset) ?? NO_DELIVERY) };
     week.due += 1;
-    if (late == null) week.unknown += 1;
-    else week.late += late;
+    for (const [key, value] of Object.entries(counts)) week[key] += value;
     weeks.set(offset, week);
   };
   // Bugün teslim edilecek açık iş henüz gecikmedi; geçmiş haftanın sayısına termini gelen olarak girer.
-  for (const { due, finish } of outlook.items) if (due != null && (due < 0 || (due === 0 && finish != null))) add(weekOffset(due), (finish == null ? due < 0 : finish > due) ? 1 : 0);
-  for (const { item, risk } of outlook.risks) if (item.due <= horizon * 7) add(weekOffset(item.due), risk?.probability);
+  for (const { due, finish } of outlook.items) if (due != null && (due < 0 || (due === 0 && finish != null))) add(weekOffset(due), { late: (finish == null ? due < 0 : finish > due) ? 1 : 0 });
+  for (const { item, risk } of outlook.risks) if (item.due <= horizon * 7) add(weekOffset(item.due), { waiting: 1, ...(risk ? { expected: risk.probability } : { unknown: 1 }) });
   const max = Math.max(3, ...[...weeks].filter(([offset]) => offset > -past && offset <= horizon).map(([, week]) => week.due));
   return {
     id: 'delivery', title: 'Teslimler', height,
     rows: (offset) => {
-      const week = weeks.get(offset) ?? { due: 0, late: 0, unknown: 0 };
-      const estimate = week.unknown === week.due && week.due ? '—' : decimal(week.late);
-      return [['Termini gelen', week.due, 'is-load'], [offset >= 0 ? 'Ölçülenlerde beklenen gecikme' : 'Geciken', estimate, 'is-late'],
+      const week = weeks.get(offset) ?? NO_DELIVERY;
+      const estimate = week.waiting && week.unknown === week.waiting ? '—' : decimal(week.expected);
+      return [['Termini gelen', week.due, 'is-load'], ...(offset > 0 ? [] : [['Geciken', week.late, 'is-late']]),
+        ...(offset > 0 || week.waiting ? [['Ölçülenlerde beklenen gecikme', estimate, 'is-late']] : []),
         ...(week.unknown ? [['Ölçülemeyen', week.unknown]] : [])];
     },
     draw: ({ xEnd, step, height: size, left, right }) => {
@@ -158,11 +163,13 @@ export function deliveryLane({ outlook, past, horizon, height }) {
             const week = weeks.get(offset);
             if (!week) return null;
             const x = xEnd(offset) - step / 2 - column / 2;
-            const lateHeight = size - y(week.late);
+            const known = size - y(week.late);
+            const lateHeight = size - y(week.late + week.expected);
             return (
               <g key={offset}>
                 <path d={bar(x, y(week.due), column, size - y(week.due) - (lateHeight ? lateHeight + 2 : 0))} className="flow-column is-load" />
-                {lateHeight > 0 && <rect x={x} y={size - lateHeight} width={column} height={lateHeight} className={`flow-column is-late${offset > 0 ? ' is-expected' : ''}`} />}
+                {known > 0 && <rect x={x} y={size - known} width={column} height={known} className="flow-column is-late" />}
+                {lateHeight > known && <rect x={x} y={size - lateHeight} width={column} height={lateHeight - known} className="flow-column is-late is-expected" />}
               </g>
             );
           })}
@@ -187,7 +194,7 @@ export function controlLane({ outlook, measure, past, height }) {
     rows: (offset) => {
       const week = values[values.length - 1 + offset];
       const signal = signals.get(values.length - 1 + offset);
-      return week ? [[label, week[measure], measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', `${Math.ceil(limits.low)}–${Math.floor(limits.high)}`]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
+      return week ? [[label, week[measure], measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', usualRange(limits)]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
     },
     draw: ({ xEnd, step, height: size, left, right }) => {
       const ticks = niceTicks(max);
@@ -204,7 +211,7 @@ export function controlLane({ outlook, measure, past, height }) {
             <>
               <rect x={left} width={right - left} y={y(limits.high)} height={y(limits.low) - y(limits.high)} className="flow-usual" />
               <line x1={left} x2={right} y1={y(limits.center)} y2={y(limits.center)} className="flow-center" />
-              {side && <text x={side === 'end' ? right - 6 : left + 6} y={y(limits.high) - 5} textAnchor={side} className="viz-label is-planned">{`Olağan aralık ${Math.ceil(limits.low)}–${Math.floor(limits.high)}`}</text>}
+              {side && <text x={side === 'end' ? right - 6 : left + 6} y={y(limits.high) - 5} textAnchor={side} className="viz-label is-planned">{`Olağan aralık ${usualRange(limits)}`}</text>}
             </>
           ) : <text x={left + 6} y={TOP - 5} className="viz-label is-planned">Olağan aralık için çok seyrek</text>}
           <path d={path(points)} className={`flow-measure is-${measure}`} />

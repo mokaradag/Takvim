@@ -49,7 +49,7 @@ const NOUNS = Object.freeze({
   rota_outlook_status: ['abonelik', 'subscriptions'], rota_wbs_inspect: ['düğüm', 'nodes'],
   rota_work_forecast: ['görev', 'tasks']
 });
-const TASK_ROWS = new Set(['tasks', 'mostSlipped', 'mostConnected', 'predecessors', 'successors', 'candidates']);
+const TASK_ROWS = new Set(['tasks', 'mostSlipped', 'mostConnected', 'predecessors', 'successors', 'candidates', 'atRisk']);
 /** Satırın göreve göre rolü (bağımlılığın yönü): tek satırda önek, listede başlık. */
 const ROW_ROLES = Object.freeze({ predecessors: [['Öncül', 'Predecessor'], ['Öncüller', 'Predecessors']], successors: [['Ardıl', 'Successor'], ['Ardıllar', 'Successors']] });
 
@@ -110,6 +110,9 @@ const englishTasks = (fact) => (fact.value === 1 ? 'task' : 'tasks');
 
 const dayFact = (value) => (typeof value === 'string' && DAY.test(value) ? { field: 'data.range.from', value, semantic: { valueType: 'date' } } : null);
 
+/** Türkçede yüzde imi sayının önündedir; sınır değer (`>%99,99`) imini kendisi taşır. */
+const percentText = (value, locale) => (locale === 'en' ? `${value}%` : value.includes('%') ? value : `%${value}`);
+
 /** Olgunun Markdown'a güvenli gösterim değeri. Sunucunun biçimlediği sayı ve tarihler kaçış gerektirmez. */
 export function narrativeValue(fact, locale = 'tr') {
   const raw = fact.value;
@@ -118,7 +121,7 @@ export function narrativeValue(fact, locale = 'tr') {
   if (fact.semantic?.valueType === 'instant' && typeof raw === 'string' && INSTANT.test(raw)) return formatInstant(raw, locale);
   const { value } = factPresentation(fact, locale);
   if (fact.semantic?.descriptionClipped) return escapedFactText(value) + (locale === 'en' ? ' (shortened)' : ' (kısaltıldı)');
-  if (typeof raw === 'number' && /Percent$/.test(leafOf(fact.field))) return locale === 'en' ? `${value}%` : `%${value}`;
+  if (typeof raw === 'number' && /Percent$/.test(leafOf(fact.field))) return percentText(value, locale);
   return typeof raw === 'number' || typeof raw === 'boolean' || raw === null ? value : escapedFactText(value);
 }
 
@@ -278,6 +281,7 @@ function forecastSentences({ entries, used }, { scope, locale, qualifiers, filte
   const [due, measured, lateLow, lateHigh] = ['dueNext14Days', 'measuredDeliveries', 'expectedLateLow', 'expectedLateHigh'].map(find);
   const grade = () => { spend(readiness); return strong(cased(narrativeValue(readiness, locale), locale, false)); };
   const forecast = known(low, high);
+  const partial = !forecast && [middle, low, high].some((fact) => known(fact));
   // Hafta sayısı seçilmediyse dönem, kanıttaki bitiş günüyle söylenir.
   const ends = !known(weeks) && info?.end;
   const when = () => (known(weeks) ? (en ? `in ${shown(weeks)} ${weeks.value === 1 ? 'week' : 'weeks'}` : `${shown(weeks)} hafta sonra`)
@@ -289,7 +293,7 @@ function forecastSentences({ entries, used }, { scope, locale, qualifiers, filte
     const time = when();
     say(today, en ? `if past flow continues, there will probably be ${between(low, high)} open tasks ${time}${known(middle) ? `, with a middle estimate of ${shown(middle)}` : ''}`
       : `geçmişteki akış sürerse ${time} açık iş sayısı büyük olasılıkla ${between(low, high)} olur${known(middle) ? `, orta tahmin ${shown(middle)}` : ''}`);
-  } else if ([middle, low, high].some((fact) => known(fact))) {
+  } else if (partial) {
     const single = [middle, low, high].filter((fact) => known(fact)).map((fact) => `${labelOf(fact, locale)}: ${shown(fact)}`);
     say(today, `${when()} ${single.join(', ')}`);
   } else if (low || high || middle) {
@@ -332,11 +336,21 @@ function forecastSentences({ entries, used }, { scope, locale, qualifiers, filte
       if (none) spend(measured, lateLow, lateHigh);
     }
   }
+  const lates = [lateLow, lateHigh].filter((fact) => known(fact));
+  if (!due && lates.length) {
+    // Termin sayısı seçilmediyse sayının hangi teslimleri kapsadığı cümlede söylenir.
+    const head = en ? 'among measured deliveries due in the next 14 days' : 'önümüzdeki 14 günün ölçülebilen teslimlerinde';
+    say('', lates.length < 2 ? `${head} ${labelOf(lates[0], locale)}: ${shown(lates[0])}`
+      : lateHigh.value === 0 ? (en ? `${head}, a delay is unlikely` : `${head} gecikme beklenmiyor`)
+        : en ? `${head}, ${lateLow.value === lateHigh.value ? shown(lateHigh) : between(lateLow, lateHigh)} will probably be late`
+          : `${head} geciken sayısı büyük olasılıkla ${lateLow.value === lateHigh.value ? shown(lateHigh) : between(lateLow, lateHigh)} olur`);
+    spend(...lates);
+  }
   const alone = entries.some((entry) => !used.has(entry) && !entry.rel.includes('.'));
   if (!today && (sentences.length || alone)) sentences.unshift(`${en ? 'Scope' : 'Kapsam'}: ${scope}${qualifiers}.`);
   if (info?.partial) sentences.push(en ? 'Access is partial. Only visible tasks are counted.' : 'Erişim kısmi. Yalnız görünen işler sayıldı.');
   if (info?.missingDeadlines && due) sentences.push(en ? 'Open tasks without deadlines are excluded from delivery risk.' : 'Termini olmayan açık işler teslim riski hesabına katılmadı.');
-  if (known(weeks) && info?.end && filters?.dateTo && info.end !== filters.dateTo && forecast) {
+  if (known(weeks) && info?.end && filters?.dateTo && info.end !== filters.dateTo && (forecast || partial)) {
     const end = formatDay(info.end, locale);
     sentences.push(en ? `The forecast runs to the end of the week on ${end}.` : `Öngörü, haftanın son günü olan ${end} tarihine uzanır.`);
   }
@@ -766,7 +780,7 @@ export function narrativePlainValue(fact, locale = 'tr') {
   if (fact.semantic?.valueType === 'date' && typeof raw === 'string' && DAY.test(raw) && fact.semantic?.displayValue == null) return formatDay(raw, locale);
   if (fact.semantic?.valueType === 'instant' && typeof raw === 'string' && INSTANT.test(raw)) return formatInstant(raw, locale);
   const { value } = factPresentation(fact, locale);
-  if (typeof raw === 'number' && /Percent$/.test(leafOf(fact.field))) return locale === 'en' ? `${value}%` : `%${value}`;
+  if (typeof raw === 'number' && /Percent$/.test(leafOf(fact.field))) return percentText(value, locale);
   return value;
 }
 
@@ -830,6 +844,12 @@ function envelopeSentences(facts, { tool, locale, empty = false, only = null, ma
         sentences.push(locale === 'en'
           ? `${people} ${fact.value === 1 ? 'person has' : 'people have'} visible open task assignments.`
           : `${people} kişinin görünür açık görev ataması var.`);
+        continue;
+      }
+      if (tool === 'rota_work_forecast' && isCount(fact)) {
+        // Öngörünün okuduğu geçmiş bir yılla sınırlıdır; kapsamın görev toplamı değildir.
+        sentences.push(locale === 'en' ? `The forecast read ${strongFact(fact, locale, mark)} ${englishTasks(fact)}${project ? ` in the ${project} project` : ''}${qualifiers}; tasks completed more than a year ago are not included.`
+          : `Öngörü hesabında ${project ? `${project} projesinden ` : ''}${strongFact(fact, locale, mark)} görev okundu${qualifiers}; bir yıldan önce biten görevler bu sayıya girmez.`);
         continue;
       }
       const where = project ? (locale === 'en' ? ` in the ${project} project` : `${project} projesinde `) : '';

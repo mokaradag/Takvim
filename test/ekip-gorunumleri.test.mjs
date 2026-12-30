@@ -86,7 +86,7 @@ const LIVE = [
   task('sahipsiz', { assigneeIds: [], sorumlu: [], targetFinish: inWeek(2) })
 ];
 
-function mountTeam(t, { view = 'harita', tasks = LIVE, wide = true, projects = [PROJECT], saveTaskEdits } = {}) {
+function mountTeam(t, { view = 'harita', tasks = LIVE, wide = true, projects = [PROJECT], saveTaskEdits, onBalance = null, state: extra = {} } = {}) {
   const calls = { opened: [], saved: [], views: [] };
   const state = {
     workspace: { tasks, people: PEOPLE }, tasks, people: PEOPLE, projects, calendars: [], currentUser: PEOPLE[0],
@@ -94,10 +94,11 @@ function mountTeam(t, { view = 'harita', tasks = LIVE, wide = true, projects = [
     actions: {
       openTask: (item) => calls.opened.push(item.id),
       saveTaskEdits: async (edits, options) => { calls.saved.push([edits, options]); return saveTaskEdits ? saveTaskEdits() : { ok: true }; }
-    }
+    },
+    ...extra
   };
   window.matchMedia = () => ({ matches: wide, addEventListener() {}, removeEventListener() {} });
-  const mounted = mountDom(TeamView, { view, onViewChange: (next) => calls.views.push(next) }, state);
+  const mounted = mountDom(TeamView, { view, onViewChange: (next) => calls.views.push(next), onBalance }, state);
   t.after(() => { mounted.unmount(); delete window.matchMedia; });
   return { host: mounted.host, calls, load: (next) => { globalThis[CLIENT_STATE] = { ...state, tasks: next, workspace: { ...state.workspace, tasks: next } }; mounted.render(); } };
 }
@@ -111,6 +112,14 @@ test('görünüm adı tanınmıyorsa yük haritası açılır; düğmeler seçim
   click(button('Kişi masası', host));
   click(button('Zengin tablo', host));
   assert.deepEqual(calls.views, ['masa', 'tablo']);
+});
+
+test('proje görünümünde tek kişi kalsa da yönetilen ekip iki kişiyse dengelemeye geçilir', (t) => {
+  let asked = 0;
+  const state = { workspace: { tasks: LIVE, people: PEOPLE.slice(0, 1) }, assignmentScopeSicils: ['100', '200'], isExecutive: true };
+  const { host } = mountTeam(t, { state, onBalance: () => { asked += 1; } });
+  click(button('Dağılımı dengele', host));
+  assert.equal(asked, 1);
 });
 
 test('yük hücresi sayıyı, çakışmayı ve görev listesini taşır', (t) => {

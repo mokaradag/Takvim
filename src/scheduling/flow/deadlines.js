@@ -37,7 +37,8 @@ function restDays(workday, day, due) {
 /**
  * Sonucu `asOf` gününün sonunda belli olan işler; sonrasının bilgisi modele sızmaz.
  * `lead` işe tanınan süredir; benzerlik ölçüsü olarak en az bir gündür, `given` ise ham iş günü
- * sayısıdır. `spare` ve `idle`, iş bittiğinde termine kalan yerdir (bkz. `restDays`).
+ * sayısıdır; `wait` geldiği günün, `idle` bittiği günün tatil dizisindeki yeridir (bkz. `restDays`).
+ * `spare`, iş bittiğinde termine kalan iş günüdür.
  *
  * `tables`, aynı kalan süre için yapılan sayımları saklar: binlerce açık iş yalnız
  * birkaç yüz farklı soru sorar.
@@ -52,7 +53,7 @@ export function deadlineHistory(items, workday, asOf = -1) {
     const given = workdaysBetween(workday, item.arrival, item.due);
     const late = missed(item);
     rows.push({
-      item, late, given, lead: Math.max(1, given), restDue: isRestDay(workday, item.due),
+      item, late, given, wait: restDays(workday, item.arrival, item.due), lead: Math.max(1, given), restDue: isRestDay(workday, item.due),
       spare: late ? -Infinity : workdaysBetween(workday, item.finish, item.due), idle: late ? 0 : restDays(workday, item.finish, item.due)
     });
   }
@@ -61,9 +62,11 @@ export function deadlineHistory(items, workday, asOf = -1) {
 
 /**
  * O gün henüz gelmemiş ya da zaten bitmiş iş, "bu kadar gün kala açık" sorusunun konusu değildir.
+ * Aynı iş günü sayısını paylaşan tatil günlerinde sırayı `rest` belirler: cumartesi gelen iş pazar günü de açıktır.
  * Termini iş gününde olan işin, terminine sıfır iş günü kalan bir günü yoktur.
  */
-const comparable = (row, planned, { left, rest }) => row.item.planned === planned && (left ? row.given >= left : row.restDue)
+const comparable = (row, planned, { left, rest }) => row.item.planned === planned && (left || row.restDue)
+  && (row.given > left || (row.given === left && row.wait >= rest))
   && (row.spare < left || (row.spare === left && row.idle <= rest));
 
 /** Termine aynı yerde açık olan işlerin, tanınan süreye göre birikimli sayıları. */

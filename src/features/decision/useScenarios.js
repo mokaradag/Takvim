@@ -47,10 +47,21 @@ export function useGoal(outlook) {
   }, [recent]);
   const target = Math.min(chosen ?? usual, open.length);
   const reached = target >= open.length;
-  const samples = useMemo(() => (forecast ? tempoSamples(fit, options) : null), [fit, options, forecast]);
+  // Bütün tempoların denenmesi pahalıdır; yalnız gerekli tempo sorulduğunda hesaplanır ve hedef değişince yinelenmez.
+  const samples = useMemo(() => {
+    let found = null;
+    return () => (found ??= tempoSamples(fit, options));
+  }, [fit, options]);
   return useMemo(() => {
     if (!forecast) return { target, setTarget, reached, chance: null, tempo: null };
     const chance = recovery(forecast, target);
-    return { target, setTarget, reached, chance, tempo: chance.probability >= 0.8 ? null : requiredTempo(fit, options, { target, samples }) };
+    let tempo;
+    return {
+      target, setTarget, reached, chance,
+      get tempo() {
+        if (tempo === undefined) tempo = chance.probability >= 0.8 ? null : requiredTempo(fit, options, { target, samples: samples() });
+        return tempo;
+      }
+    };
   }, [fit, options, forecast, target, reached, samples]);
 }

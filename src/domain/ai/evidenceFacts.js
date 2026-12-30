@@ -151,7 +151,9 @@ export function factPresentation(fact, locale = 'tr') {
   else if (typeof value === 'boolean') value = value ? (locale === 'en' ? 'Yes' : 'Evet') : (locale === 'en' ? 'No' : 'Hayır');
   else if (fact.semantic?.metric === 'task.lateProbability' && typeof value === 'number') {
     const shown = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { maximumFractionDigits: 2 });
-    value = value >= 99.995 ? '>99' : value < 0.005 ? '<1' : shown.format(value);
+    // Sınır değerler gösterilen iki basamağın sınırıdır; Türkçede işaret yüzde iminin önüne yazılır.
+    const [bound, sign] = value >= 99.995 ? [99.99, '>'] : value < 0.005 ? [0.01, '<'] : [value, ''];
+    value = `${sign}${sign && locale !== 'en' ? '%' : ''}${shown.format(bound)}`;
   }
   else if (typeof value === 'number') value = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { maximumFractionDigits: 20 }).format(value);
   else if (fact.semantic?.decimalScale != null && /^-?\d+\.\d+$/.test(String(value))) {

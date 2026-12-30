@@ -22,7 +22,7 @@ const MIN_POINTS = 4;
 
 /** Satır koleksiyonlarının çizim türü; diğerleri `other`. */
 const ROW_KINDS = Object.freeze({
-  tasks: 'task', mostSlipped: 'task', mostConnected: 'task', predecessors: 'task', successors: 'task', people: 'person', projects: 'project', matches: 'project',
+  tasks: 'task', mostSlipped: 'task', mostConnected: 'task', predecessors: 'task', successors: 'task', atRisk: 'task', people: 'person', projects: 'project', matches: 'project',
   groups: 'group', series: 'period', date_week: 'period', week: 'period', due_horizon: 'period', date_month: 'month', month: 'month'
 });
 
@@ -77,8 +77,9 @@ const writtenAs = (text, candidates, write) => candidates.find((value) => write(
 /** Tam sayı. Ondalık ya da birimli değer sayılmaz. */
 const wholeNumber = (text, locale) => writtenAs(text, [digitsOf(text)], (value) => answerChartValue(value, 'count', locale));
 
-/** Oran: `%40`, `%12,5`. */
-function percentNumber(text, locale) {
+/** Oran: `%40`, `%12,5`; sınır değer (`>%99,99`) sınırın kendisiyle okunur. */
+function percentNumber(cell, locale) {
+  const text = cell.startsWith('>') || cell.startsWith('<') ? cell.slice(1) : cell;
   const digits = digitsOf(text);
   return writtenAs(text, [digits, digits / 10, digits / 100], (value) => answerChartValue(value, 'percent', locale));
 }

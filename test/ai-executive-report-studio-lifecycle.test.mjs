@@ -18,7 +18,7 @@ import { REPORT_EVIDENCE_TIMEOUT_MS } from '../src/domain/ai/report/reportReques
 
 const { getSqlPool } = await import('../src/server/db/pool.js');
 const svc = await import('../src/server/ai/report/reportStudioService.js');
-const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
+const { buildExecutiveReportEvidence, isReportEvidenceVisible } = await import('../src/server/ai/report/reportEvidence.js');
 const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
 const { findStudioDraft, removeStudioDraft, STUDIO_DRAFT_LIMITS, studioStoreStatus } = await import('../src/server/ai/report/reportStudioStore.js');
 const { applyStudioDocument } = await import('../src/server/ai/report/reportStudioDraft.js');
@@ -456,6 +456,48 @@ test('yeniden doğrulama: ekibe başka projede yeni görev verilmesi taslağı n
     stack.db.taskAssignees.push({ TaskId: task.TaskId, Sicil: CAN });
     const read = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     assert.equal(read.kayitlarDegisti, false);
+  });
+});
+
+test('yeniden doğrulama: rapordaki projeye kapsama giren yeni görev açılırsa taslak kalır ve işaretlenir', async () => {
+  const { CAN, YONETICI } = REPORT_BENCH_USERS;
+  const { KUZEY } = REPORT_BENCH_PROJECTS;
+  for (const kapsam of [CONFIG.istek.kapsam, { tur: 'proje', kimlikler: [KUZEY] }]) {
+    for (const [assignee, marked] of [[CAN, true], [null, kapsam.tur === 'proje']]) await withStudioStack({}, async ({ deps, stack, advance }) => {
+      const { view } = await generate(deps, withConfig({ istek: { kapsam } }));
+      advance(60_000);
+      const createdAt = deps.now().toISOString();
+      const task = { ...stack.db.tasks[0], TaskId: '61000000-0000-4000-8000-0000000000fe', ProjectId: KUZEY, Title: 'Yeni görev',
+        Status: 'todo', ActualStart: null, ActualFinish: null, CreatedBySicil: YONETICI, CreatedAt: createdAt, UpdatedAt: createdAt };
+      stack.db.tasks.push(task);
+      if (assignee) stack.db.taskAssignees.push({ TaskId: task.TaskId, Sicil: assignee });
+      const read = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+      assert.equal(read.kayitlarDegisti, marked, `${kapsam.tur} · ${assignee}`);
+      assert.deepEqual(read.belge, view.belge, 'veri anının içeriği değişmez');
+    });
+  }
+});
+
+test('yeniden doğrulama: görev yetki okumasıyla sorgu arasında taşınırsa sonuç güncel yetkiyle yeniden bulunur', async () => {
+  await withStudioStack({ seed: singleTaskSeed() }, async ({ deps, stack }) => {
+    const { view } = await generate(deps);
+    const task = reportedTask(stack, view, (row) => row.ProjectId === REPORT_BENCH_PROJECTS.UFUK);
+    let moved = 0;
+    const getPool = async () => {
+      const pool = await getSqlPool();
+      return { request() {
+        const request = pool.request();
+        const query = request.query.bind(request);
+        request.query = async (text) => {
+          if (String(text).includes('report-hidden-tasks') && !moved) { moved += 1; task.ProjectId = REPORT_BENCH_PROJECTS.ATLAS; }
+          return query(text);
+        };
+        return request;
+      } };
+    };
+    const racing = { ...deps, evidenceVisible: (options) => isReportEvidenceVisible({ ...options, getPool }) };
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: racing })).kimlik, view.kimlik);
+    assert.equal(moved, 1);
   });
 });
 
@@ -1022,6 +1064,21 @@ test('model seçimi: içeriği kabul etmeyen model anlaşılır nedenle bildiril
   });
   await withStudioStack({ gateway }, async ({ deps }) => {
     await assert.rejects(generate(deps), (error) => error.code === 'STUDIO_MODEL_REJECTED' && error.status === 422 && error.message.includes('başka bir model'));
+  });
+});
+
+test('model seçimi: düzeltme içeriğini kabul etmeyen model de anlaşılır nedenle bildirilir', async () => {
+  let refusing = false;
+  const gateway = studioGateway((options) => {
+    if (refusing) throw new AiError(AI_ERROR_CODES.AI_CONFIGURATION_ERROR, { details: { reason: 'PROVIDER_REJECTED_FIXED_REQUEST', providerStatus: 400 } });
+    return { text: writerResponseFor(options.messages) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view } = await generate(deps);
+    refusing = true;
+    const body = { surum: view.surum, bolum: view.belge.bolumler[0].kimlik, kapsam: 'bolum', eylem: 'kisalt' };
+    await assert.rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body }), (error) => error.code === 'STUDIO_MODEL_REJECTED' && error.message.includes('Daha kısa bir bölüm'));
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).surum, view.surum);
   });
 });
 

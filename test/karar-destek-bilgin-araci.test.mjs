@@ -10,6 +10,8 @@ import { DECISION_PROFILES, decisionSupportSeed, decisionSupportSnapshot } from 
 import { phase4eConversation } from './helpers/phase4eScenario.mjs';
 import { verifyRequested } from './helpers/requestScenario.mjs';
 
+const { evidenceNotes } = await import('../src/features/ai/assistant/assistantPresentation.js');
+const { narrativeValue } = await import('../src/domain/ai/evidenceNarrative.js');
 const { expandAnalysis } = await import('../src/server/ai/tools/analysisPlan.js');
 const { flowOutlook, reasonText } = await import('../src/scheduling/flow/outlook.js');
 const { flowPressure } = await import('../src/scheduling/flow/pressure.js');
@@ -238,6 +240,40 @@ test('hafta sayısı seçilmeyen öngörü bitiş gününü yazar', async (t) =>
   assert.ok(texts[0].includes('25 Kasım 2026 sonunda') && texts[1].includes('13 Ocak 2027 sonunda'), texts.join('\n'));
 });
 
+test('termin sayısı seçilmeyen gecikme aralığı 14 gününü ve ölçülebilenlerle sınırlı olduğunu yazar', async (t) => {
+  const { data, say } = await sentencesFor(t, lead, { assignee: 'team' });
+  assert.ok(data.expectedLateHigh > 0);
+  for (const metrics of [['forecast.lateLow', 'forecast.lateHigh'], ['forecast.lateLow'], ['forecast.lateHigh'], ['forecast.measured', 'forecast.lateLow', 'forecast.lateHigh']]) {
+    const [turkish, english] = [say(metrics), say(metrics, 'en')];
+    assert.ok(turkish.toLocaleLowerCase('tr-TR').includes('önümüzdeki 14 günün ölçülebilen teslimlerinde'), turkish);
+    assert.ok(english.toLowerCase().includes('among measured deliveries due in the next 14 days'), english);
+    if (metrics.includes('forecast.lateHigh')) assert.ok(turkish.includes(`**${data.expectedLateHigh}**`), turkish);
+  }
+});
+
+test('hafta ortasında biten dönemde tek öngörü ucu da haftanın son gününü yazar', async (t) => {
+  const { data, say } = await sentencesFor(t, lead, { assignee: 'team', dateTo: '2026-11-20' });
+  assert.equal(data.horizonEnd, '2026-11-25');
+  for (const metric of ['forecast.open', 'forecast.low', 'forecast.high']) assert.ok(say(['forecast.weeks', metric]).includes('haftanın son günü olan'), say(['forecast.weeks', metric]));
+});
+
+test('öngörünün okuduğu kayıt sayısı görev toplamı ya da eksik okuma gibi yazılmaz', async (t) => {
+  const stack = createAiStack(t, { sicil: lead, seed: decisionSupportSeed(TODAY) });
+  const { ledger, result } = await callRotaTool(stack, lead, 'rota_work_forecast', { assignee: 'team' }, { now: NOW });
+  const verdict = verifyRequested(ledger, ['totalCount'], { operation: 'value', metrics: ['tasks.total'], population: { tool: 'rota_work_forecast' }, filters: { assignee: 'team' } }, { locale: 'tr', today: TODAY });
+  assert.equal(verdict.ok, false, 'öngörünün sayısı görev toplamı sorusuna yanıt olmaz');
+  assert.ok(result.totalCount > result.returnedCount);
+  const counts = { total: 240, returned: 3 };
+  assert.ok(evidenceNotes({ kind: 'tasks', counts }).some((note) => note.includes('240')));
+  assert.ok(!evidenceNotes({ kind: 'forecast', counts }).some((note) => note.includes('240')));
+});
+
+test('uçtaki olasılık çelişkili yüzde gibi yazılmaz', () => {
+  const fact = (value) => ({ field: 'data.atRisk.0.lateProbabilityPercent', value, semantic: { metric: 'task.lateProbability' } });
+  assert.deepEqual([99.999, 0.001, 42.5].map((value) => narrativeValue(fact(value), 'tr')), ['>%99,99', '<%0,01', '%42,5']);
+  assert.deepEqual([99.999, 0.001, 42.5].map((value) => narrativeValue(fact(value), 'en')), ['>99.99%', '<0.01%', '42.5%']);
+});
+
 test('öngörü satırlarının ölçütü istenen bitişi değil yakın teslim aralığını yazar', async (t) => {
   const { answer, data } = await answerTo(t, lead, { scope: 'team', focus: ['forecast'], dateFrom: TODAY, dateTo: '2026-11-25' }, 'tr');
   assert.ok(data.atRisk.some((row) => row.targetFinish > '2026-11-25'), 'liste istenen bitişten sonraki teslimleri de taşır');
@@ -257,6 +293,14 @@ test('öngörünün süresi yanındaki durum okumalarını daraltmaz, onlarla bi
   }
   const upcoming = plan({ scope: 'team', ...window, focus: ['forecast', 'upcoming'] });
   assert.ok(upcoming.some((part) => part.population.tool !== 'rota_work_forecast' && part.filters.dateTo === '2026-12-02'), 'dönemi kendisi isteyen yön süzgecini korur');
+});
+
+test('öngörünün gelecek dönemi, yanındaki kritik iş ve kilometre taşı okumasını da sınırlar', () => {
+  const window = { dateFrom: TODAY, dateTo: '2026-12-02' };
+  for (const focus of ['critical', 'milestones']) {
+    const parts = [...expandAnalysis({ scope: 'team', ...window, focus: ['forecast', focus] }, { today: TODAY })].filter((part) => part.population.tool !== 'rota_work_forecast');
+    assert.ok(parts.some((part) => part.filters.dateTo === '2026-12-02'), `${focus}: ${JSON.stringify(parts)}`);
+  }
 });
 
 test('geçmiş dönem yalnız bütün çözümleme öngörüyse reddedilir', () => {

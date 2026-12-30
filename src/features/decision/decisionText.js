@@ -15,6 +15,11 @@ export const decimal = (value) => value.toLocaleString('tr-TR', { maximumFractio
 export const signed = (value, format = decimal) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${format(Math.abs(value))}`;
 export const signedPercent = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}%${whole(Math.abs(value))}`;
 export const range = ([low, , , , high]) => `${whole(low)}–${whole(high)}`;
+/** Haftalık sayının olağan aralığı; aralıkta hiç tam sayı yoksa sınırlar ondalıklı yazılır. */
+export function usualRange({ low, high }) {
+  const [first, last] = [Math.ceil(low), Math.floor(high)];
+  return first <= last ? `${first}–${last}` : `${decimal(low)}–${decimal(high)}`;
+}
 export const weekLabel = (today, end) => `${fmtAxisDate(addDays(today, end - 6))} – ${fmtAxisDate(addDays(today, end))}`;
 
 /** Açık işin yönü ancak ortadaki %50 aralık bugünkü sayıyı dışarıda bırakıyorsa söylenir. */
@@ -61,7 +66,7 @@ export function agingAnswer({ aging, open }) {
 export function pressureAnswer(groups, noun, ungrouped = 0) {
   const growing = groups.filter((group) => group.state === 'growing');
   const missing = groups.filter((group) => group.state === 'unknown').length;
-  const outside = ungrouped ? `. ${ungrouped} açık iş, sorumlusu olmadığı ya da görünmediği için karşılaştırmaya girmedi` : '';
+  const outside = ungrouped ? `. ${ungrouped} açık iş, sorumlusu olmadığı, görünmediği ya da bu düzeyde bir kola bağlı olmadığı için karşılaştırmaya girmedi` : '';
   if (missing === groups.length) return `Karşılaştırma için yeterli geçmiş yok${outside}`;
   const note = `${missing ? `. ${missing} ${noun} için geçmiş yetersiz` : ''}${outside}`;
   if (!growing.length) return `Belirgin biçimde iş biriken ${noun} yok${note}`;
@@ -89,7 +94,7 @@ export function changeAnswer(outlook, today) {
   }
   const week = fmtAxisDate(addDays(today, signal.end));
   return signal.kind === 'spike'
-    ? `${week} haftasında ${signal.label} ${signal.value}; olağan aralık ${Math.ceil(signal.low)}–${Math.floor(signal.high)}`
+    ? `${week} haftasında ${signal.label} ${signal.value}; olağan aralık ${usualRange(signal)}`
     : `${week} haftasıyla biten sekiz haftada ${signal.label} ortanın ${signal.side > 0 ? 'üstünde' : 'altında'} kaldı`;
 }
 

@@ -916,6 +916,7 @@ export async function buildExecutiveReportEvidence({
   limits = REPORT_EVIDENCE_LIMITS,
   studioTeamSelectors = false,
   componentMeasures = false,
+  detectAdditions = false,
   toolLimits = {},
   getPool,
   loadAuthorization,
@@ -990,13 +991,16 @@ export async function buildExecutiveReportEvidence({
     const teamRosterLimit = resolvedScope.assigneeMode === 'team'
       ? Math.min(REPORT_SCOPE_ROSTER_MAX_ROWS, Math.max(REPORT_ROSTER_MIN_ROWS, selectedAssigneeList.length + 1))
       : 0;
-    taskFactsResult = await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
+    const taskScope = {
       projectId: resolvedScope.projectIds.length === 1 ? resolvedScope.projectIds[0] : null,
       projectIds: resolvedScope.projectIds.length > 1 ? resolvedScope.projectIds : [],
       assigneeMode: resolvedScope.assigneeMode,
       personSicil: resolvedScope.personSicil,
       teamLevel: resolvedScope.teamLevel,
-      assigneeSicils: selectedAssigneeList,
+      assigneeSicils: selectedAssigneeList
+    };
+    taskFactsResult = await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
+      ...taskScope,
       // `notlar: haric` iken MR_Tasks.Description üzerinde PATINDEX taraması çalıştırılmaz.
       includeHasDescription: consentAtStart === 'dahil',
       withAssignees: needsAssignees,
@@ -1059,6 +1063,13 @@ export async function buildExecutiveReportEvidence({
     const effectiveScopeSummary = resolvedScope.scopeSummary
       || describeTaskScope(relevantProjectRows, { emptyComplete: scope.isAdmin || [...scope.projects.values()].every((entry) => entry.accessLevel === 'FULL' || entry.readGrant) });
     const requestedProjectIdSet = new Set(resolvedScope.projectIds);
+
+    // Yeniden doğrulama: rapordaki projelere veri anından sonra kapsama giren yeni görev açıldı mı? Kanıt bundan etkilenmez.
+    const hasAdditions = detectAdditions && projects.size > 0
+      && (await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
+        ...taskScope, projectId: null, projectIds: [...projects.keys()], createdAfterUtc: cutOffDate,
+        includeHasDescription: false, today: snapshotDay, maxRows: 1
+      }))).facts.length > 0;
 
     // 5. Dönem hareket özetini tek sınırlı toplu sorguyla oku (ham not/JSON metni dönmez; silinen görevler dâhil tekilleştirilir).
     const periodActivityAgg = await turn.sql(effectiveSignal, (executor) => readReportActivitySummary(
@@ -2099,6 +2110,7 @@ export async function buildExecutiveReportEvidence({
       sicil: trustedSicil,
       authorizationEpoch: initialEpoch,
       consent: consentAtStart,
+      ...(detectAdditions ? { hasAdditions } : {}),
       ...(resolvedScope.personScopeOrdinal ? { personScopeOrdinal: resolvedScope.personScopeOrdinal } : {}),
       projectAccessLevels: Object.freeze(
         [...projects.values()].sort((left, right) => compareAscii(left.projectId, right.projectId)).map((project) => Object.freeze({
@@ -2178,10 +2190,7 @@ export async function isReportEvidenceVisible({
       ...(loadAuthorization ? { loadAuthorization } : {}),
       ...(gate ? { gate } : {})
     });
-    // Yetki okuma sırasında değişirse denetim yeni yetkiyle bir kez yinelenir; yine değişirse kapalı reddedilir.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const { auth, scope } = await turn.revalidateAuthorization(deadline.signal);
-      const epoch = turn.authorizationEpoch();
+    const visible = async ({ auth, scope }) => {
       if (peopleFingerprint(auth, scope) !== disclosure.people
         || disclosure.projects.some(({ projectId, rank }) => rank > PROJECT_ACCESS_RANK.PARTIAL && projectRank(scope, projectId) < rank)) return false;
       const byTasks = disclosure.projects.filter(({ rank }) => rank <= PROJECT_ACCESS_RANK.PARTIAL).map(({ projectId }) => projectId);
@@ -2200,8 +2209,16 @@ export async function isReportEvidenceVisible({
         const chunk = disclosure.taskIds.slice(offset, offset + VISIBILITY_CHUNK);
         if (await turn.sql(deadline.signal, (executor) => readHiddenTaskCount(executor, scope, chunk))) return false;
       }
+      return true;
+    };
+    // Yetki okuma sırasında değişirse olumlu da olumsuz da sonuç geçersizdir: denetim yeni yetkiyle bir kez yinelenir,
+    // yine değişirse kapalı reddedilir.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const authorization = await turn.revalidateAuthorization(deadline.signal);
+      const epoch = turn.authorizationEpoch();
+      const result = await visible(authorization);
       await turn.revalidateAuthorization(deadline.signal);
-      if (turn.authorizationEpoch() === epoch) return true;
+      if (turn.authorizationEpoch() === epoch) return result;
     }
     return false;
   } finally {

@@ -11,7 +11,7 @@ import { decisionCatalog } from '../src/features/decision/decisionCatalog.js';
 import { LANES, resolveDecisionLayout, resolveLanes } from '../src/features/decision/decisionLayouts.js';
 import { decisionLink } from '../src/features/decision/decisionLink.js';
 import { breakdownsOf, focusOfLevel, personLabels, resolveBreakdown } from '../src/features/decision/decisionScope.js';
-import { agingAnswer, chanceOf, goalAnswer, pressureAnswer, questionForAssistant, signed, signedPercent } from '../src/features/decision/decisionText.js';
+import { agingAnswer, chanceOf, goalAnswer, pressureAnswer, questionForAssistant, signed, signedPercent, usualRange } from '../src/features/decision/decisionText.js';
 import { createEmptyOrgFilter, orgKeyFor } from '../src/domain/organization/organizationHierarchy.js';
 import { reasonText } from '../src/scheduling/flow/outlook.js';
 import { sharedOutlook } from '../src/features/decision/sharedOutlook.js';
@@ -19,6 +19,7 @@ import { createRandom } from '../src/scheduling/flow/random.js';
 
 const { DecisionView } = await import('../src/features/decision/DecisionView.jsx');
 const { DECISION_VIEWS, applicableQuestions } = await import('../src/features/decision/decisionViews.jsx');
+const { deliveryLane } = await import('../src/features/decision/flowLanes.jsx');
 const { OUTLOOK_WIDGETS } = await import('../src/features/decision/outlookWidgets.jsx');
 const { HOME_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
 const { REPORT_VIEWS } = await import('../src/features/reports/reportViews.jsx');
@@ -452,11 +453,11 @@ test('hiç kayıt yoksa büyük çizim yerine nedeni, hiç termin yoksa teslim y
   await t.test('kayıt yok', (inner) => {
     const { host } = mountPage(inner, { tasks: [] });
     assert.equal(host.querySelector('.course-main'), null);
-    assert.ok(textOf(host).includes('Günü bilinen geçmiş iş kaydı yok; öngörü için en az 12 haftalık kayıt gerekir.'));
+    assert.ok(textOf(host).includes('Son 52 haftada günü bilinen gelen ya da biten iş yok; öngörü için en az 12 haftalık kayıt gerekir.'));
   });
   await t.test('geliş günü yazılı değil', (inner) => {
     const { host } = mountPage(inner, { tasks: TASKS.map((task) => ({ ...task, createdAt: null, status: 'todo', actualFinish: null, assigneeIds: ['1'] })) });
-    assert.ok(textOf(host).includes('Günü bilinen geçmiş iş kaydı yok'));
+    assert.ok(textOf(host).includes('günü bilinen gelen ya da biten iş yok'));
     assert.ok(textOf(host.querySelector('[data-widget="aging"]')).includes('Açık işlerin geldiği gün yazılı değil'));
     const value = textOf(host);
     assert.ok(!value.includes('Açık iş yok') && !value.includes('kadar biten iş yok'), 'gelmiş gün bilinmiyor diye iş yok denmez');
@@ -580,7 +581,7 @@ test('işi olmayan birim seçili kalır; kapsam üst birime genişlemez', (t) =>
   const empty = birim('Sınama');
   const { host } = mountPage(t, { tasks, organization: empty, intent: { focus: 'all' } });
   assert.deepEqual(ortakSuzgec(host), empty);
-  assert.ok(textOf(host).includes('Günü bilinen geçmiş iş kaydı yok'));
+  assert.ok(textOf(host).includes('günü bilinen gelen ya da biten iş yok'));
 });
 
 test('yalnız adla kayıtlı eski iş sorumlusunun yükündedir ve taşınmaz', async (t) => {
@@ -705,7 +706,7 @@ test('hiç iş bitirmeyen kol en üstte, kollara girmeyen iş cümlede okunur', 
   assert.ok(!textOf(page.host).includes('karşılaştırmaya girmedi'), 'proje kırılımında dışarıda iş yoktur');
   const select = page.host.querySelector('[aria-label="Karşılaştırma"]');
   act(() => { select.value = 'unit'; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
-  assert.ok(textOf(page.host.querySelector('.stage-question header')).includes('7 açık iş, sorumlusu olmadığı ya da görünmediği için karşılaştırmaya girmedi'), textOf(page.host.querySelector('.stage-question header')));
+  assert.ok(textOf(page.host.querySelector('.stage-question header')).includes('7 açık iş, sorumlusu olmadığı, görünmediği ya da bu düzeyde bir kola bağlı olmadığı için karşılaştırmaya girmedi'), textOf(page.host.querySelector('.stage-question header')));
   assert.ok(pressureAnswer([{ state: 'unknown' }], 'birim', 3).includes('3 açık iş'));
 });
 
@@ -760,4 +761,88 @@ test('Soru defterinde sonraki adım düğmesi odağı yeni sorunun başlığına
 test('geciken işlerin yaşı, geciken iş göstermeyen soruya bağlanmaz; raporun süzgeç kaybı yazılır', () => {
   assert.equal(HOME_VIEWS.aging.link, undefined);
   for (const view of Object.values(REPORT_VIEWS)) if (view.link) assert.ok(view.link.label.includes('rapor tarih süzgeci uygulanmaz'));
+});
+
+test('raporun öngörü bağlantısı, listede seçili kalan birime daralmaz', async (t) => {
+  const intent = Object.values(REPORT_VIEWS).map((view) => view.link?.intent({})).find((found) => found?.question === 'outlook');
+  assert.deepEqual(intent, { question: 'outlook', focus: 'all', organization: createEmptyOrgFilter() });
+  const answer = (inner, props) => textOf(mountPage(inner, props).host.querySelector('.course-answers h2'));
+  let all;
+  await t.test('birim seçili değil', (inner) => { all = answer(inner, { intent: { question: 'outlook', focus: 'all' } }); });
+  await t.test('birim seçili', (inner) => assert.equal(answer(inner, { organization: birim('Sınama'), intent }), all));
+});
+
+test('kapatılan büyük görünüm düzen değişince yeniden açılmaz', (t) => {
+  const page = mountPage(t, { intent: { question: 'aging', focus: 'all' } });
+  click(button('Kapat', document.querySelector('[role="dialog"]')));
+  for (const view of ['pano', 'ufuk']) {
+    page.update({ view });
+    assert.ok(!document.querySelector('[role="dialog"]'), view);
+  }
+});
+
+test('bugün teslim edilecek açık iş bugünün haftasında sayılır ve listelenir', (t) => {
+  const waiting = [1, 2, 3].map((index) => ({ ...TASKS[0], ...gorev(`bugun${index}`, { created: -6, due: 0, assigneeIds: ['1'] }) }));
+  const { host } = mountPage(t, { tasks: [...TASKS, ...waiting] });
+  const plot = host.querySelector('.flow-plot');
+  act(() => plot.focus());
+  key('ArrowRight', plot);
+  key('ArrowLeft', plot);
+  const found = outlook([...TASKS, ...waiting]);
+  const done = found.recent.at(-1).done;
+  const today = found.open.filter((item) => item.due === 0).length;
+  assert.ok(done > 0 && today >= 3);
+  assert.ok(textOf(host.querySelector('.flow-chart [aria-live]')).includes(`Enter: Biten ${done}, bugün teslim edilecek ${today} işi aç`));
+  key('Enter', plot);
+  assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, done + today);
+  assert.ok(textOf(document.querySelector('.kpi-task-modal')).includes('biten ve bugün teslim edilecek işler'));
+});
+
+test('kesinleşen gecikme ile beklenen gecikme ayrı yazılır', () => {
+  const item = (due, finish = null) => ({ due, finish });
+  const lane = (items, risks) => deliveryLane({ outlook: { items, risks }, past: 4, horizon: 4, height: 60 });
+  const mixed = lane([item(-2, 1), item(-1, -1), item(0), item(0)], [{ item: item(0), risk: { probability: 0.5 } }, { item: item(0), risk: null }]);
+  assert.deepEqual(mixed.rows(0).map(([label, value]) => [label, value]), [['Termini gelen', 4], ['Geciken', 1], ['Ölçülenlerde beklenen gecikme', '0,5'], ['Ölçülemeyen', 1]]);
+  assert.deepEqual(lane([item(-2, 1)], []).rows(0).map(([label, value]) => [label, value]), [['Termini gelen', 1], ['Geciken', 1]]);
+  const later = lane([], [{ item: item(3), risk: null }]);
+  assert.deepEqual(later.rows(1).map(([label, value]) => [label, value]), [['Termini gelen', 1], ['Ölçülenlerde beklenen gecikme', '—'], ['Ölçülemeyen', 1]]);
+});
+
+test('olağan aralık hiçbir durumda ters yazılmaz', () => {
+  assert.equal(usualRange({ low: 0.3, high: 4.7 }), '1–4');
+  assert.equal(usualRange({ low: 1.2, high: 1.8 }), '1,2–1,8');
+  assert.equal(usualRange({ low: 2, high: 2 }), '2–2');
+});
+
+test('geçmişi yetmeyen kol tıkalı kolların önüne geçmez', (t) => {
+  const fresh = Array.from({ length: 9 }, (_, index) => ({ ...TASKS[0], ...gorev(`yeni${index}`, { created: -3 }), projectId: 'p3', assigneeIds: ['5'] }));
+  const { host } = mountPage(t, { view: 'defter', tasks: [...TASKS, ...fresh], state: { projects: [...PROJECTS, { id: 'p3', code: 'P-3', name: 'Doğu', accessLevel: 'FULL' }] }, intent: { question: 'pressure', focus: 'all' } });
+  assert.equal([...host.querySelectorAll('.pressure li .pressure-name')].at(-1).textContent, 'Doğu');
+});
+
+test('öngörü kısalıp uzayınca seçilen yokluk süresi korunur', (t) => {
+  const { host } = mountPage(t, { intent: { question: 'scenario', horizon: 12 } });
+  const group = () => host.querySelector('[aria-label="Yokluğu denenen kişiler"]');
+  const add = (name) => {
+    click(group().querySelector('[aria-label="Yokluğu denenecek kişi ekle"]'));
+    click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes(name)));
+  };
+  add('Bora Demir');
+  slide('Yokluk süresi', 10, group());
+  click(button('4 hafta', host));
+  add('Can Kaya');
+  add('Derya Şen');
+  click(button('Can Kaya: çıkar', group()));
+  click(button('12 hafta', host));
+  assert.ok(textOf(group().querySelector('output')).includes('10 hafta'), textOf(group()));
+});
+
+test('sınırlı güven, öngörünün tablosunda da yazar', (t) => {
+  const tasks = TASKS.filter((task) => !task.actualFinish || new Date(task.createdAt) > new Date(2026, 8, 25));
+  const { host } = mountPage(t, { Component: DashboardView, tasks, layout: 'team:outlook', focusPreference: 'team', onFocusChange() {}, onNavigate() {} });
+  const card = host.querySelector('[data-widget="outlook"]');
+  click(card.querySelector('[data-widget-enlarge]'));
+  const dialog = document.querySelector('[role="dialog"]');
+  click(dialog.querySelector('[aria-label$="tabloyu göster"]'));
+  assert.ok(dialog.querySelector('table') && textOf(dialog.querySelector('.forecast-limits')).includes('Sınırlı güven.'));
 });

@@ -30,7 +30,7 @@ export function balanceAnswer({ problem, options, plan, suggested, pending, pace
   if (!now && !plan.beyond.before) return 'Dağılım yeterli: işler sorumlusunun temposuna sığıyor';
   const today = delayText(now, plan.beyond.before);
   if (plan.beyond.before && options.length < 2) return `Kuyruk 26 haftayı aşıyor. Gecikme en az ${now} hafta`;
-  if (!suggested && options.length < 2) return `Beklenen gecikme ${today} hafta; tek başına yapılıp bunu azaltan bir devir yok`;
+  if (!suggested && options.length < 2) return `Beklenen gecikme ${today} hafta; tek tek yapılan devirlerle bunu azaltan bir plan bulunamadı`;
   if (!plan.moves.length) return `Taşıma seçilmedi. Beklenen gecikme ${today} hafta`;
   return `${plan.moves.length} taşımayla beklenen toplam gecikme ${today} haftadan ${delayText(plan.delay, plan.beyond.after)} haftaya iner`;
 }
@@ -49,7 +49,8 @@ export function BalancePart({ balance, children }) {
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [waiting, request]);
   if (!problem && !waiting) return <EmptyNote missing>{missingText(balance)}.</EmptyNote>;
-  return plan ? children : <p className="widget-empty" role="status">Öneri hesaplanıyor…</p>;
+  if (!plan) return <p className="widget-empty" role="status">Öneri hesaplanıyor…</p>;
+  return <>{balance.busy && <p className="activity-note" role="status">Öneri yeniden hesaplanıyor…</p>}{children}</>;
 }
 
 /** Verimli seçenekler: her nokta, o kadar taşımayla ulaşılabilen en az gecikmedir. */
@@ -161,7 +162,7 @@ export function MoveList({ balance }) {
               <span className="move-way"><Person person={giver.person} /><Icons.ArrowRight size={13} aria-label="kişisinden" /><Person person={taker.person} /></span>
               <small className="move-why">{giver.person.name} işlerini {queueTime(giver.before)}, {taker.person.name} {queueTime(taker.before)} bitiriyor{taker.projects.has(job.project) ? '; bu projede çalışmış' : ''}.</small>
               {allowed ? <span>
-                <button type="button" className="btn sm" disabled={quick.busy} aria-label={`${job.item.task.task}: ${taker.person.name} kişisine ${confirming ? 'devri onayla' : 'devret'}`}
+                <button type="button" className="btn sm" disabled={quick.busy || balance.busy} aria-label={`${job.item.task.task}: ${taker.person.name} kişisine ${confirming ? 'devri onayla' : 'devret'}`}
                   onClick={confirming ? transfer : () => setConfirmation(move)}>{confirming ? 'Devri onayla' : 'Devret'}</button>
                 {confirming && <button type="button" className="btn sm" onClick={() => setConfirmation(null)}>Vazgeç</button>}
               </span> : <small>Tek başına gecikmeyi azaltmıyor. Önce diğer devirlerle kuyruk değişmeli.</small>}

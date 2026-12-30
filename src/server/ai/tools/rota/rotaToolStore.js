@@ -83,7 +83,7 @@ export async function readTaskFacts(executor, scope, {
   projectId = null, projectIds = [], taskIds = [], wbsId = null, seriesId = null, recurringOnly = false, text = '',
   openOnly = false, completedSince = null, targetFrom = null, targetTo = null, createdByMe = false, hasDescription = false, includeUndated = false,
   statuses = [], priorities = [], milestone = null, deadline = null,
-  dateField = null, dateFrom = null, dateTo = null, today = null, cutOffUtc = null,
+  dateField = null, dateFrom = null, dateTo = null, today = null, cutOffUtc = null, createdAfterUtc = null,
   assigneeMode = 'any', personSicil = null, teamLevel = null, assigneeSicils = [], includeHasDescription = true,
   withAssignees = false, maxRows, rosterRows = 0
 }) {
@@ -107,6 +107,7 @@ export async function readTaskFacts(executor, scope, {
   request.input('dateTo', sql.Date, dateTo);
   request.input('today', sql.Date, today);
   request.input('cutOffUtc', sql.DateTime2, normalizedCutOff);
+  request.input('createdAfterUtc', sql.DateTime2, normalizeCutOffUtc(createdAfterUtc));
   request.input('hasDescription', sql.Bit, hasDescription ? 1 : 0);
   request.input('includeUndated', sql.Bit, includeUndated ? 1 : 0);
   request.input('createdByMe', sql.Bit, createdByMe ? 1 : 0);

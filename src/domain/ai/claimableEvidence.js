@@ -238,7 +238,9 @@ const REGISTRY_ENTRIES = Object.freeze({
 
 /** Aracın sonuç toplamının (`totalCount`) ölçüsü: her araç kendi nüfusunu sayar. */
 const TOTAL_COUNT = Object.freeze({
-  rota_task_search: TOTALS.total, rota_task_detail: TOTALS.total, rota_task_analytics: TOTALS.total, rota_data_quality: TOTALS.total, rota_work_forecast: TOTALS.total,
+  rota_task_search: TOTALS.total, rota_task_detail: TOTALS.total, rota_task_analytics: TOTALS.total, rota_data_quality: TOTALS.total,
+  // Öngörü bir yıldan eski bitişleri okumaz; sayısı kapsamın görev toplamı yerine geçmez.
+  rota_work_forecast: x('tasks'),
   rota_project_search: m('projects.total', 'projects'), rota_project_detail: m('projects.total', 'projects'), rota_portfolio_summary: m('projects.total', 'projects'),
   rota_person_search: m('people.total', 'people'), rota_workload_summary: m('people.total', 'people'), rota_wbs_inspect: m('wbs.nodes', 'wbs-nodes'),
   rota_baseline_compare: m('baseline.compared', 'tasks'), rota_dependency_inspect: m('dependencies.total', 'dependencies'),

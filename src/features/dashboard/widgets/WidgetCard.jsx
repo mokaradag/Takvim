@@ -8,12 +8,13 @@ import { useSelectedTask } from '../../../state/hooks/index.js';
 import { sizeOf } from '../widgetCatalog.js';
 import { HiddenRowsContext, Legend, SelectContext, drawnLegend, useHome } from './parts.jsx';
 
-/** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
-function ChartTable({ rows, columns, hiddenAssignedCount }) {
+/** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. `note`, sayılarla birlikte okunması gereken uyarıdır. */
+function ChartTable({ rows, columns, hiddenAssignedCount, note = null }) {
   const { today } = useHome();
   return (
     <div className="widget-scroll" role="region" tabIndex={0} aria-label="Tablo">
       {hiddenAssignedCount > 0 && <p className="activity-note">{hiddenAssignedCount} açık görevde yalnızca görünen sorumlular sayılır.</p>}
+      {note}
       <DataTable className="widget-table" rows={rows} columns={columns} referenceDay={today} />
     </div>
   );

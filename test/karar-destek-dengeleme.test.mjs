@@ -7,7 +7,7 @@ import { balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, week
 import { flowHistory } from '../src/scheduling/flow/history.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
 
-import { balanceProblem, improvesQueue, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
+import { balanceProblem, improvesQueue, solveInSlices, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
 
 const delayOf = (problem, moves) => [...queuesOf(problem, moves).values()].reduce((sum, queue) => sum + queue.delay, 0);
 
@@ -239,8 +239,48 @@ test('isteğe bağlı yüklenen eski kayıt tempoyu ve öneriyi değiştirmez', 
 });
 
 test('uzun süredir açık işi olan kişinin gözlem süresi bir hafta sayılmaz', () => {
-  const tasks = [gorev('acik', { created: -100, assigneeIds: ['1'] }), gorev('biten', { created: -1, finish: -1, assigneeIds: ['1'] })];
+  const tasks = [gorev('acik', { created: -100, status: 'in_progress', assigneeIds: ['1'] }), gorev('biten', { created: -1, finish: -1, assigneeIds: ['1'] })];
   assert.equal(observedPace(kayitlar(tasks), ['1']).get('1').pace, 1 / 12);
+});
+
+test('başlamamış işin devri kimsenin temposunu değiştirmez', () => {
+  const build = (owner) => observedPace(kayitlar([
+    ...['1', '2'].map((id) => gorev(`b${id}`, { created: -10, finish: -1, assigneeIds: [id] })), gorev('eski', { created: -80, due: 3, assigneeIds: [owner] })
+  ]), ['1', '2']);
+  assert.deepEqual([...build('1')], [...build('2')]);
+});
+
+test('bütün devirleri sırayla yapılamayan plan seçenek değildir', () => {
+  const random = createRandom(11);
+  let hidden = 0;
+  for (let round = 0; round < 400; round += 1) {
+    const problem = rastgeleSorun(random);
+    const shown = verifiedOptions(problem);
+    hidden += balanceWork(problem).length - shown.length;
+    for (const { moves, delay } of shown) {
+      let waiting = [...moves];
+      const done = [];
+      const delayNow = () => delayOf(problem, done);
+      while (waiting.length) {
+        const next = waiting.find((move) => delayOf(problem, [...done, move]) < delayNow());
+        assert.ok(next, 'gösterilen planın kalan devirlerinden biri her zaman yapılabilir');
+        done.push(next);
+        waiting = waiting.filter((move) => move !== next);
+      }
+      assert.equal(delayNow(), delay);
+    }
+  }
+  assert.ok(hidden > 0, 'örneklerde ulaşılamayan plan da vardır');
+});
+
+test('dilimlerle çözülen büyük sorun aynı seçenekleri verir; bırakılan çözüm sonuç yazmaz', async () => {
+  const problem = sorun(Array.from({ length: 60 }, (_, index) => gorev(`y${index}`, { created: -5, due: index % 20, assigneeIds: [1 + (index % 2)] })));
+  const found = await new Promise((resolve) => { solveInSlices(problem, resolve); });
+  assert.deepEqual(found, verifiedOptions(problem));
+  let late = false;
+  solveInSlices(problem, () => { late = true; })();
+  await new Promise((resolve) => { solveInSlices(problem, resolve); });
+  assert.equal(late, false);
 });
 
 test('hiçbir devri tek başına yapılamayan plan önerilmez', () => {

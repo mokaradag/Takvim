@@ -419,6 +419,7 @@ const TASK_ROW_FILTER = `(@wbsId IS NULL OR t.WbsId = @wbsId)
         WHEN 'actualFinish' THEN t.ActualFinish
         WHEN 'createdAt' THEN CONVERT(date, t.CreatedAt AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time') END IS NOT NULL))
     AND (@cutOffUtc IS NULL OR t.CreatedAt IS NULL OR t.CreatedAt <= @cutOffUtc)
+    AND (@createdAfterUtc IS NULL OR t.CreatedAt > @createdAfterUtc)
     AND (@hasDescription = 0 OR ${DESCRIPTION_PRESENT_SQL})
     AND (@createdByMe = 0 OR t.CreatedBySicil = @sicil)
     AND (LEN(@assigneeSicils) = 0 OR EXISTS (

@@ -114,7 +114,7 @@ export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
       <Layout
         {...board} data={data} catalog={catalog} areas={areas} area={areas.includes(wanted) ? wanted : 'forecast'}
         onArea={(id) => { setArrival(null); setQuestion(MAIN_QUESTIONS[id]); }}
-        question={question} onQuestion={setQuestion} arrival={arrival && applicable.has(arrival.id) ? arrival : null}
+        question={question} onQuestion={setQuestion} arrival={arrival && applicable.has(arrival.id) ? arrival : null} onArrivalClose={() => setArrival(null)}
       />
     </div>
   );

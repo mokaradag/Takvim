@@ -109,15 +109,17 @@ uzunu son haftada toplanır, gecikmesi alt sınır olduğu için `+` ile yazıl�
 - Yalnız termini sekiz hafta içinde, tek sorumlulu, başlamamış ve kullanıcının yeniden atayabildiği iş taşınır. Alıcılar, görev penceresindeki
   sorumlu seçicinin sunduğu kişilerdir. Ortak iş her sorumlusunun kuyruğunda yer tutar, taşınmaz.
 - Kişinin yükü ve temposu görünen **bütün** işlerinden çıkar; kapsam tek projeye daraltılınca kişi boş görünmez.
-- Tempo, son 12 haftanın bitişlerinden okunur. Kişinin kaydı daha yeniyse ilk işinin geldiği haftadan sayılır; açık işler de bu
-  başlangıcı belirler. Daha eski kayıtların yüklenmesi tempoyu değiştirmez.
+- Tempo, son 12 haftanın bitişlerinden okunur. Kişinin kaydı daha yeniyse ilk işinin geldiği haftadan sayılır; başlamış açık
+  işler de bu başlangıcı belirler. Başlamamış iş belirlemez, çünkü devredilince kimsenin temposu değişmemelidir. Daha eski kayıtların
+  yüklenmesi de tempoyu değiştirmez.
 - Yalnız adla kayıtlı eski iş, ad rehberde tekse sorumlusunun yükünde sayılır; kimliği eksik olduğu için taşınmaz.
 - Son 12 haftada bitirdiği iş olmayan kişinin temposu bilinmez; kullanıcı eklemedikçe iş almaz. Kullanıcı istediği kişiyi dışarıda bırakır.
 - Tempo müsaitlik demek değildir: izin, uzmanlık ve öncelik kayıtta yoktur. Sayfa bunu söyler.
 
 **Doğrulama.** Çözüm, düğüm gizilleriyle en iyi olduğu kanıtlandıysa ve kısıtlarla gecikme kişi kişi, çözücünün iç durumu kullanılmadan
-yeniden hesaplanıp tutuyorsa gösterilir. Kanıtlanamayan seçenek gösterilmez. Hiçbir devri tek başına gecikmeyi azaltmayan seçenek de
-gösterilmez, çünkü devirler tek tek onaylanır ve böyle bir dağılıma başlanamaz. "En iyi" sözü yalnız bu modelin içindedir.
+yeniden hesaplanıp tutuyorsa gösterilir. Kanıtlanamayan seçenek gösterilmez. Devirler tek tek onaylandığı için, her adımı gecikmeyi
+azaltan bir sırayla tamamlanamayan seçenek de gösterilmez. "En iyi" sözü yalnız bu modelin içindedir. Büyük ekipte hesap kısa dilimlere
+bölünür; yenisi hazır olana dek önceki öneri ekranda kalır ve devir kapalıdır.
 
 **Devret** tek başına gecikmeyi azaltan bir işi listede onay isteyerek devreder. Diğer öneriler kuyruk değişince yeniden değerlendirilir. Toplu uygulama ve kendiliğinden atama yoktur.
 
@@ -134,7 +136,7 @@ Kenar çubuğunda **İzle** grubundadır. Üç düzen Ayarlar › Düzen'den se�
 - Sıra her yerde aynıdır: soru, tek cümlelik yanıt, kanıt, gidilecek işler. Cümleleri kural kurar (`decisionText.js`), model yazmaz.
 - **Kapsam**: İşlerim, Ekibim, Tümü ve kurumsal süzgeç yalnız görünen işleri daraltır. Başka sayfadan gelen kurumsal kapsam yalnız bu
   sayfada geçerlidir, ortak süzgeci değiştirmez.
-- Hiçbir kola girmeyen açık işler (sorumlusu yok ya da görünmüyor) birikme cümlesinde sayısıyla söylenir.
+- Hiçbir kola girmeyen açık işler (sorumlusu yok, görünmüyor ya da o düzeyde bir kola bağlı değil) birikme cümlesinde sayısıyla söylenir.
 - Gözlenen çizgi dolu, öngörü kesikli ve aralığı açık zeminli, varsayım altın rengidir. Turuncu yalnız bugünü gösterir. Göstergede yalnız
   çizimde bulunan işaretler yer alır.
 

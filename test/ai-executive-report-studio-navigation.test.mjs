@@ -35,7 +35,7 @@ const { createReportSourceSession, uploadReportSource } = await import('../src/s
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_CANONICAL_NARRATIVE_SECTIONS } = await import('../src/domain/ai/report/reportStructure.js');
-const { studioSessionSelection, studioSourceRequest, sameStudioConfig, setStudioComponents, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
+const { studioSessionSelection, studioSourceRequest, sameStudioConfig, setStudioComponents, startingStudioModel, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
 const { addCustomStructureSection, removeCustomStructureSection, renameStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, structureSections, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
@@ -3144,6 +3144,64 @@ test('Yetki değişikliği önbellekteki seçenekleri kaldırır, geçici hata f
     studio.stage();
     await setImmediate();
     assert.equal(studio.find((node) => node.type === StudioConfigure), null);
+  });
+});
+
+test('Seçenekler yenilenince taslaktan gelen model korunur, artık sunulmayan model başlangıç modeline döner', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    let options = await loadStudioOptions({ deps });
+    const others = options.modeller.map(({ kimlik }) => kimlik).filter((kimlik) => kimlik !== startingStudioModel(options.modeller));
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: { ...REPORT_CONFIG, yazim: { ...REPORT_CONFIG.yazim, model: others[0] } } } });
+    let removed = false;
+    const studio = studioClient(t, 'taslaktan-gelen-model', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: removed ? [] : [{ kimlik: draft.kimlik }] });
+      return removed ? failureResponse('STUDIO_DRAFT_EXPIRED', 410) : Response.json({ taslak: draft });
+    });
+    await setImmediate();
+    studio.select('duzenle');
+    const { refreshRefinementQuota } = studio.get('refreshRefinementQuota');
+    removed = true;
+    await refreshRefinementQuota(draft.kimlik);
+    studio.select('yapilandir');
+    assert.equal(studio.get('onGenerate').config.yazim.model, others[0]);
+    const reload = async () => {
+      studio.get('onReloadStructure').onReloadStructure();
+      studio.stage();
+      await setImmediate();
+      return studio.get('onGenerate').config.yazim.model;
+    };
+    assert.equal(await reload(), others[0]);
+    options = { ...options, modeller: options.modeller.filter(({ kimlik }) => kimlik !== others[0]) };
+    assert.equal(await reload(), startingStudioModel(options.modeller));
+  });
+});
+
+test('Geciken kalan hak okuması hakkı azaltır, yenilenen kayıt durumunu geri almaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const gate = Promise.withResolvers();
+    let waiting = false;
+    const studio = studioClient(t, 'geciken-kalan-hak', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draft.kimlik }] });
+      return waiting ? gate.promise : Response.json({ taslak: { ...draft, kayitlarDegisti: null } });
+    });
+    await setImmediate();
+    studio.select('duzenle');
+    const shown = () => studio.get('refreshRefinementQuota').draft;
+    const { refreshRefinementQuota, onRefinementQuota } = studio.get('refreshRefinementQuota');
+    waiting = true;
+    const reading = refreshRefinementQuota(draft.kimlik);
+    onRefinementQuota(draft.kimlik, draft.model.kalanDuzeltme - 1, { taslakSurumu: draft.surum, kayitlarDegisti: true });
+    gate.resolve(Response.json({ taslak: { ...draft, kayitlarDegisti: null, model: { ...draft.model, kalanDuzeltme: draft.model.kalanDuzeltme - 2 } } }));
+    await reading;
+    assert.equal(shown().model.kalanDuzeltme, draft.model.kalanDuzeltme - 2);
+    assert.equal(shown().kayitlarDegisti, true);
+    onRefinementQuota(draft.kimlik, draft.model.kalanDuzeltme - 3, { taslakSurumu: draft.surum + 1, kayitlarDegisti: false });
+    assert.equal(shown().model.kalanDuzeltme, draft.model.kalanDuzeltme - 3, 'başka sürümün yanıtı da hakkı azaltır');
+    assert.equal(shown().kayitlarDegisti, true);
   });
 });
 

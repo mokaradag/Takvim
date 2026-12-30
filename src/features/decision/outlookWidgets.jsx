@@ -7,8 +7,13 @@ import { DECISION_VIEWS } from './decisionViews.jsx';
 
 const NO_TEAM = 'Ekip kapsamı belirlenemedi';
 
-/** Ana sayfada güven göstergesi yoktur; öngörünün sınırlı olduğu ve nedeni kartta yazılır. */
+/** Ana sayfada güven göstergesi yoktur; öngörünün sınırlı olduğu ve nedeni kartta, tablosunda da yazılır. */
 const limits = ({ forecast, readiness }) => (forecast && readiness.state === 'limited' ? readiness.reasons.map(reasonText) : []);
+
+function Limits({ outlook }) {
+  const reasons = limits(outlook);
+  return reasons.length > 0 && <p className="forecast-limits"><b>Sınırlı güven.</b> {reasons.join(' ')}</p>;
+}
 
 function fromHome(question, noted = false) {
   const view = DECISION_VIEWS[question];
@@ -17,9 +22,9 @@ function fromHome(question, noted = false) {
     ...view,
     View: function HomeForecast({ model, ...rest }) {
       if (model.unavailable) return <EmptyNote missing>{NO_TEAM}.</EmptyNote>;
-      const reasons = noted ? limits(model.outlook) : [];
-      return <><View model={model} {...rest} />{reasons.length > 0 && <p className="forecast-limits"><b>Sınırlı güven.</b> {reasons.join(' ')}</p>}</>;
+      return <><View model={model} {...rest} />{noted && <Limits outlook={model.outlook} />}</>;
     },
+    ...(noted ? { table: (model) => ({ ...view.table(model), note: <Limits outlook={model.outlook} /> }) } : {}),
     select: (home) => ({
       ...view.select({ ...home, outlook: sharedOutlook({ ...home, tasks: home.forecastTasks ?? [] }) }), unavailable: !home.forecastTasks
     }),

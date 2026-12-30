@@ -55,11 +55,11 @@ function finishedByPerson(items, past) {
   return rows;
 }
 
-/** Haftanın arkasındaki işler: geçmişte bitenler, ileride termini gelen açık işler. */
+/** Haftanın arkasındaki işler: geçmişte bitenler, ileride termini gelen açık işler. Bugün teslim edilecek iş, bugün biten haftadadır. */
 function weekTasks(items, problem) {
   const weeks = new Map();
   for (const { task, finish, due } of items) {
-    const offset = finish != null ? weekOffset(finish) : !problem && due > 0 ? weekOffset(due) : null;
+    const offset = finish != null ? weekOffset(finish) : !problem && due != null && due >= 0 ? weekOffset(due) : null;
     if (offset == null) continue;
     if (!weeks.has(offset)) weeks.set(offset, []);
     weeks.get(offset).push(task);
@@ -79,11 +79,22 @@ function weekTasks(items, problem) {
 function useWeeks(items, problem = null) {
   const { today, openDetail } = useHome();
   const weeks = useMemo(() => weekTasks(items, problem), [items, problem]);
-  const dueLabel = (offset) => problem && offset === 1 ? 'gecikenler ve ilk haftanın teslimleri' : 'termini gelen açık işler';
+  const kindOf = (offset) => {
+    if (offset > 0) return problem && offset === 1 ? 'gecikenler ve ilk haftanın teslimleri' : 'termini gelen açık işler';
+    const waiting = weeks.get(offset).filter((task) => task.status !== 'done').length;
+    if (!waiting) return 'biten işler';
+    return waiting === weeks.get(offset).length ? 'bugün teslim edilecek işler' : 'biten ve bugün teslim edilecek işler';
+  };
+  const noteOf = (offset, tasks) => {
+    if (offset > 0) return `Termini gelen ${tasks.length} işi aç`;
+    const waiting = tasks.filter((task) => task.status !== 'done').length;
+    const done = tasks.length - waiting;
+    return `${[done && `Biten ${done}`, waiting && `${done ? 'bugün' : 'Bugün'} teslim edilecek ${waiting}`].filter(Boolean).join(', ')} işi aç`;
+  };
   return {
-    note: (offset) => { const count = weeks.get(offset)?.length; return count ? `${offset > 0 ? 'Termini gelen' : 'Biten'} ${count} işi aç` : null; },
+    note: (offset) => (weeks.has(offset) ? noteOf(offset, weeks.get(offset)) : null),
     open: (offset, element) => openDetail(
-      `${weekLabel(today, offset * 7)}: ${offset > 0 ? dueLabel(offset) : 'biten işler'}`, weeks.get(offset), { current: element },
+      `${weekLabel(today, offset * 7)}: ${kindOf(offset)}`, weeks.get(offset), { current: element },
       (next) => {
         if (next.today.getTime() !== today.getTime()) return [];
         const source = problem ? next.balance : next.outlook;

@@ -614,5 +614,8 @@ test('hızlı ve dengeli rapor yazarı Bilgin modellerini izler, açık eşleme 
   assert.equal(partial('report.writer.balanced').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED);
   const explicit = resolve({ ...chat, ...writer, 'report.writer.fast': { model: 'derin', timeoutMs: 900000 }, 'report.writer.balanced': { model: 'derin', enabled: false } });
   assert.deepEqual([explicit('report.writer.fast').route.model, explicit('report.writer.fast').route.timeoutMs], ['derin', 900000]);
+  // Açık eşlemede yazılmayan sınırlar da yazarındır.
+  const bare = resolve({ ...chat, ...writer, 'report.writer.fast': { model: 'derin' } })('report.writer.fast').route;
+  assert.deepEqual([bare.model, bare.timeoutMs, bare.maxOutputTokens], ['derin', 700000, 65536]);
   assert.equal(explicit('report.writer.balanced').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_DISABLED);
 });

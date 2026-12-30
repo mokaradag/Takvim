@@ -17,13 +17,14 @@ import { HomeProvider } from './widgets/parts.jsx';
  * @param {object} props.catalog bkz. widgetCatalog.js
  * @param {string} props.page kataloğun sayfası; her sayfanın düzeni ayrı saklanır
  * @param {{id: string}|null} [props.arrival] başka sayfadan gelen kişiye büyütülmüş açılacak bileşen; her yeni nesne bir geliştir
+ * @param {() => void} [props.onArrivalClose] büyütülmüş bileşen kapatıldı; `arrival` artık yeniden açılmamalıdır
  * @param {React.ReactNode} props.head başlık ve sayfa seçimi; `useHome` ile aynı veriyi okuyabilir
  */
 export function WidgetPage(props) {
   return <WidgetScope key={useReportScopeKey()} {...props} />;
 }
 
-function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange, arrival = null }) {
+function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange, arrival = null, onArrivalClose = null }) {
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState(null);
   const revision = useReportDetailRevision(detail?.ids);
@@ -72,7 +73,7 @@ function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange,
           view={views[enlarged.id]}
           opener={enlarged.opener}
           blocked={Boolean(detail)}
-          onClose={() => setEnlarged(null)}
+          onClose={() => { setEnlarged(null); onArrivalClose?.(); }}
         />
       )}
       {detail && (

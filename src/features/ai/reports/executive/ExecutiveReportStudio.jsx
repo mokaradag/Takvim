@@ -453,6 +453,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     setDraft(next);
     if (next && next.durum !== 'onaylandi') setStage((current) => current === 'indir' ? 'incele' : current);
   }, []);
+  const modelStarted = useRef(false);
   const markInvalid = useCallback((next) => {
     if (next) draftLifecycle.current += 1;
     invalidRef.current = next;
@@ -577,7 +578,10 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         handleSourceFailure({ code: 'SOURCES_DISABLED' });
       }
       const { config: loaded, session } = configurationRef.current;
-      const model = !draftRef.current && !configChanges.current.get('yazim')?.has('model') && startingStudioModel(result.modeller);
+      // Başlangıç modeli bir kez uygulanır; seçenekler yeniden yüklenince seçilen ya da taslaktan gelen model, sunuldukça korunur.
+      const starting = !modelStarted.current || !result.modeller?.some(({ kimlik }) => kimlik === loaded.yazim.model);
+      const model = starting && !draftRef.current && !configChanges.current.get('yazim')?.has('model') && startingStudioModel(result.modeller);
+      modelStarted.current = true;
       const current = model && model !== loaded.yazim.model ? { ...loaded, yazim: { ...loaded.yazim, model } } : loaded;
       if (current !== loaded) installConfig(current, session);
       if (!current.istek.kapsam) {
@@ -1683,11 +1687,13 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     }
   }, [flushSave, handleFailure, isCurrent, reloadDraft, announce, setSaveState]);
 
+  // Kalan hak yalnız azalır, her yanıttan işlenir. Kayıt durumu ise yalnız ekrandaki sürüme aitse alınır.
   const updateRefinementQuota = useCallback((draftId, quota, status = {}) => {
     const current = draftRef.current;
-    if (!isCurrent(current) || current.kimlik !== draftId || (status.taslakSurumu && status.taslakSurumu !== current.surum)) return;
+    if (!isCurrent(current) || current.kimlik !== draftId) return;
+    const sameVersion = (status.taslakSurumu ?? status.surum) === current.surum;
     quota = Math.min(quota, current.model.kalanDuzeltme);
-    installDraft({ ...current, kayitlarDegisti: snapshotState(current, status), model: { ...current.model, kalanDuzeltme: quota, duzeltmeCagrisi: current.model.duzeltmeCagrisi + current.model.kalanDuzeltme - quota } });
+    installDraft({ ...current, kayitlarDegisti: sameVersion ? snapshotState(current, status) : current.kayitlarDegisti, model: { ...current.model, kalanDuzeltme: quota, duzeltmeCagrisi: current.model.duzeltmeCagrisi + current.model.kalanDuzeltme - quota } });
   }, [installDraft, isCurrent]);
 
   const refreshRefinementQuota = useCallback(async (id) => {
@@ -1695,7 +1701,8 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     if (!isCurrent(current) || current.kimlik !== id) return;
     const result = await loadStudioDraft(id);
     if (!isCurrent(current)) return;
-    if (result.ok) updateRefinementQuota(id, result.taslak.model.kalanDuzeltme, result.taslak);
+    // Beklerken taslağın durumu yenilendiyse bu okuma eskimiştir; yalnız kalan hakkı geçerlidir.
+    if (result.ok) updateRefinementQuota(id, result.taslak.model.kalanDuzeltme, draftRef.current === current ? result.taslak : {});
     else if (invalidFromFailure(result)) handleFailure(result);
   }, [handleFailure, isCurrent, updateRefinementQuota]);
 

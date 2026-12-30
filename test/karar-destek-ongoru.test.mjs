@@ -557,6 +557,18 @@ test('sorunun sorulduğu gün tatilse o gün açık olan işler sayılır', () =
   assert.deepEqual([saturday.size, saturday.late], [10, 10], 'cumartesi biten iş, pazar başında kapalıydı');
 });
 
+test('hafta sonunun o gününde daha gelmemiş iş karşılaştırmaya girmez', () => {
+  // Pazartesi teslim edilecek işler geçmişte yarı yarıya cumartesi ve pazar gelmiştir; ikisine de bir iş günü kalır.
+  const found = (today, shift) => {
+    const day = (value) => value - shift;
+    const past = (id, created, week) => gorev(`${id}${week}`, { created: day(-7 * week + created), due: day(-7 * week + 2), finish: day(-7 * week + 3) });
+    const tasks = Array.from({ length: 10 }, (_, index) => [past('cumartesi', 0, index + 1), past('pazar', 1, index + 1)]).flat();
+    const { risks } = flowOutlook({ tasks: [...tasks, gorev('acik', { created: day(-1), due: day(2) })], today, calendar: HOLIDAY_FREE });
+    return risks.find(({ item }) => item.task.id === 'acik').risk.size;
+  };
+  assert.deepEqual([found(new Date(2026, 11, 26), 3), found(new Date(2026, 11, 27), 3)], [10, 20]);
+});
+
 test('kalan sürenin tamamı tatilse zamanında biten işler dışlanmaz', () => {
   // 26 Aralık 2026 cumartesi açılıp pazar teslim edilecek iş.
   const saturday = new Date(2026, 11, 26);
@@ -591,6 +603,14 @@ test('gözlem desteği kopmuşsa iş yaşı için pay ve karşılaştırma söyl
     const items = kayitlar([...old, ...extra]);
     for (const row of workAging(items, openItems(items), workday).rows) assert.deepEqual([row.share, row.unusual, row.half, row.most], [null, false, null, null]);
   }
+});
+
+test('alışılmış süre, gözlem desteğinin bittiği yaştan sonrasından okunmaz', () => {
+  // Bugün gelen on iş yalnız ilk günü destekler; onuncu iş gününde biten tek iş o yaşta yalnızdır.
+  const items = kayitlar([...Array.from({ length: 10 }, (_, index) => gorev(`y${index}`, { created: 0 })), gorev('tek', { created: -14, finish: 0 })]);
+  const { rows } = workAging(items, openItems(items), workday);
+  assert.equal(rows.length, 10);
+  for (const row of rows) assert.deepEqual([row.half, row.most], [null, null]);
 });
 
 test('260 günden eski işin karşılaştırması da yapılır', () => {

@@ -37,7 +37,7 @@ function WeekTip({ active, today, rows, note, xEnd, width }) {
   return (
     <div className={`flow-tip${tipLeft ? ' is-left' : ''}`} style={tipLeft ? { right: width - xEnd(active - 1) + 10 } : { left: xEnd(active) + 10 }}>
       <b>{weekLabel(today, active * 7)}{active > 0 && <em>öngörü</em>}</b>
-      <dl>{rows.map(([name, value, key, id]) => <div key={id ?? name}><dt>{key && <i className={`viz-key ${key}`} />}{name}</dt><dd>{value}</dd></div>)}</dl>
+      <dl>{rows.map(([name, value, key, id], index) => <div key={id ?? index}><dt>{key && <i className={`viz-key ${key}`} />}{name}</dt><dd>{value}</dd></div>)}</dl>
       {note && <small>{note}</small>}
     </div>
   );

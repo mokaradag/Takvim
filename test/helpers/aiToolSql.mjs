@@ -326,6 +326,7 @@ function taskFacts(db, params) {
   };
   const filtered = [...scope.visible.values()].filter(({ task, IdentityBase }) => {
     if (cutOffMs != null && task.CreatedAt && new Date(task.CreatedAt).getTime() > cutOffMs) return false;
+    if (params.createdAfterUtc && !(task.CreatedAt && new Date(task.CreatedAt).getTime() > new Date(params.createdAfterUtc).getTime())) return false;
     if (params.wbsId && !same(task.WbsId, params.wbsId)) return false;
     if (params.seriesId && !same(task.TaskId, params.seriesId) && !same(task.RecurrenceParentTaskId, params.seriesId)) return false;
     if (params.recurringOnly && !task.RecurrenceRule && !task.RecurrenceParentTaskId) return false;

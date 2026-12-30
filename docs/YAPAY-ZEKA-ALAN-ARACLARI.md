@@ -958,7 +958,7 @@ biçimindedir. Kimlik alanları GUID'dir ve arama araçlarının sonucundan geli
 - **Girdiler:** `projectId`, `personSicil`, `assignee` (`me`, `team`), `teamLevel`, `dateTo` (öngörünün son günü; yoksa 8 hafta, en çok 12 hafta), `limit` (1–10 teslim).
 - **Yetki:** Yalnızca görünür görevler; kısmi projede proje bütününü temsil etmez ve bu, güven satırında yazılır. Sorumlu kimliği dönmez.
 - **Kaynak:** `AI_TOOL_TASK_FACTS_SQL` + `AI_TOOL_CALENDAR_SQL`; hesap `src/scheduling/flow/outlook.js` içindeki `flowOutlook`'tur. Karar Destek sayfası, Ana sayfa ve raporlar aynı işlevi kullanır; ikinci bir öngörü hesabı yoktur ([yöntem](KARAR-DESTEK.md)).
-- **Çıktı:** bugünkü açık iş, dönem sonundaki ortanca ve %80 aralık, haftada gelen ve biten iş, 14 gün içindeki teslimler, gecikebilecek teslim aralığı, olasılığı en yüksek teslimler (`atRisk[]`) ve öngörünün güveni. Geçmiş yetersizse öngörü alanları `null` döner ve nedeni `readiness` alanında yazar; sıfır yazılmaz.
+- **Çıktı:** bugünkü açık iş, dönem sonundaki ortanca ve %80 aralık, haftada gelen ve biten iş, 14 gün içindeki teslimler, gecikebilecek teslim aralığı, olasılığı en yüksek teslimler (`atRisk[]`) ve öngörünün güveni. Geçmiş yetersizse öngörü alanları `null` döner ve nedeni `readiness` alanında yazar; sıfır yazılmaz. `totalCount` öngörü için okunan kayıtları sayar (bir yıldan önce bitenler girmez); görev toplamı olarak kullanılmaz.
 - **Sınır:** Ekip sayısı, bütün araçlardaki gibi yöneticinin yalnızca kendisine ait işlerini saymaz. Neden, kesin tarih ya da senaryo sonucu vermez; senaryolar Karar Destek sayfasındadır.
 - **Örnek sorular:** "İşler birikecek mi?", "Hangi teslim gecikebilir?"
 

@@ -366,7 +366,7 @@ function validateProfiles(entries, models, add) {
 
 /**
  * Açıkça eşlenmeyen hızlı ve dengeli yazar profillerini Bilgin'in aynı andaki modellerine bağlar: kayıt tek yerde
- * değişir, rapor ile sohbet ayrışmaz. Süre sınırı ana yazar profilinden gelir. Çıktı sınırı modelin bağlam penceresinin
+ * değişir, rapor ile sohbet ayrışmaz. Yazılmayan süre ve çıktı sınırı ana yazar profilinden gelir. Çıktı sınırı modelin bağlam penceresinin
  * üçte birini aşmaz; pencerenin kalanı kanıt ve ek kaynak iletilerine ayrılır. `report.writer` eşlenmemişse hiçbiri açılmaz.
  */
 function followChatModels(profiles, models) {
@@ -377,12 +377,12 @@ function followChatModels(profiles, models) {
     const chat = explicit ?? profiles.get(chatProfileId);
     if (!chat) continue;
     const { contextTokens } = models.get(chat.model);
-    const limits = [explicit ? explicit.maxOutputTokens : writer.maxOutputTokens, contextTokens && Math.max(1, Math.floor(contextTokens / 3))].filter(Boolean);
+    const limits = [explicit?.maxOutputTokens ?? writer.maxOutputTokens, contextTokens && Math.max(1, Math.floor(contextTokens / 3))].filter(Boolean);
     profiles.set(profileId, Object.freeze({
       id: profileId,
       model: chat.model,
       maxOutputTokens: limits.length ? Math.min(...limits) : null,
-      timeoutMs: explicit ? explicit.timeoutMs : writer.timeoutMs,
+      timeoutMs: explicit?.timeoutMs ?? writer.timeoutMs,
       enabled: chat.enabled
     }));
   }

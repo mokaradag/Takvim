@@ -392,7 +392,7 @@ async function loadStudioScopes(sicil, deps, bounded) {
 
 // ------------------------------------------------------------------ kanıt ve yeniden doğrulama
 
-function evidenceRequest(entry, deps, signal) {
+function evidenceRequest(entry, deps, signal, { detectAdditions = false } = {}) {
   return deps.buildEvidence({
     request: entry.istekGirdisi,
     sicil: entry.sicil,
@@ -402,7 +402,8 @@ function evidenceRequest(entry, deps, signal) {
     ...deps.toolContext,
     studioTeamSelectors: true,
     // Grafik parçalarını dayandıran ölçüler yalnızca akıllı bileşenler açıkken pakete girer.
-    componentMeasures: entry.bilesenOlculeri === true
+    componentMeasures: entry.bilesenOlculeri === true,
+    ...(detectAdditions ? { detectAdditions } : {})
   });
 }
 
@@ -430,8 +431,8 @@ const SCOPE_LOSS_TOOL_CODES = new Set(['NOT_FOUND', 'UNSUPPORTED_SCOPE', 'INVALI
 const INCOMPLETE_COMPARISON_CODES = new Set([TOOL_ERROR_CODES.RESULT_TOO_LARGE, TOOL_ERROR_CODES.UNSUPPORTED_SCOPE]);
 
 /** Kanıtın hangi alanlarının farklı geldiğini yalnızca alan adıyla günlüğe yazar; kayıt içeriği, kimlik ya da kişi taşınmaz. */
-function logEvidenceChange(before, after) {
-  const parts = Object.keys({ ...before, ...after }).filter((key) => canonicalJson(before[key]) !== canonicalJson(after[key]));
+function logEvidenceChange(before, after, hasAdditions) {
+  const parts = hasAdditions ? ['yeniGorev'] : Object.keys({ ...before, ...after }).filter((key) => canonicalJson(before[key]) !== canonicalJson(after[key]));
   logEvent({
     severity: EVENT_SEVERITIES.WARNING,
     component: COMPONENTS.AI,
@@ -442,11 +443,11 @@ function logEvidenceChange(before, after) {
   });
 }
 
-/** Kanıt, kendi veri anıyla ve güncel yetkiyle yeniden toplandığında birebir aynı mı? */
+/** Kanıt, kendi veri anıyla ve güncel yetkiyle yeniden toplandığında birebir aynı mı ve rapordaki projelere yeni görev eklenmemiş mi? */
 async function evidenceUnchanged(entry, deps, signal) {
   let current;
   try {
-    current = await evidenceRequest(entry, deps, signal);
+    current = await evidenceRequest(entry, deps, signal, { detectAdditions: true });
   } catch (error) {
     // Toplama sürerken bir kayıt değişmiş, seçilen birimin adı değişmiş veya kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
     if (error instanceof ReportRequestError || (error instanceof ToolError && INCOMPLETE_COMPARISON_CODES.has(error.code))
@@ -457,9 +458,11 @@ async function evidenceUnchanged(entry, deps, signal) {
   if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar) {
     throw new ServerPersistenceError('FORBIDDEN', 'Kanıt başka bir kimlik ya da rıza için toplandı.');
   }
-  if (evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti) return true;
+  const hasAdditions = serverContext.hasAdditions === true;
+  const same = evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti;
+  if (same && !hasAdditions) return true;
   // Taslağın süresi karşılaştırma sürerken dolduysa ilk paket bırakılmıştır.
-  if (entry.evidencePackage) logEvidenceChange(entry.evidencePackage, evidencePackage);
+  if (entry.evidencePackage) logEvidenceChange(entry.evidencePackage, evidencePackage, same);
   return false;
 }
 
@@ -1799,6 +1802,9 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     } catch (error) {
       lookup(draftId, sicil, deps);
       if (invalidation) throw invalidated(entry, invalidation);
+      if (error instanceof AiError && error.details?.reason === 'PROVIDER_REJECTED_FIXED_REQUEST') {
+        throw new StudioError('STUDIO_MODEL_REJECTED', 'Seçilen model bu düzeltme isteğini kabul etmedi; içerik modele sığmamış olabilir. Daha kısa bir bölüm seçin ya da metni elle düzenleyin.');
+      }
       throw error;
     }
     requireValid(entry, postStatus, deps, refinementSignal);

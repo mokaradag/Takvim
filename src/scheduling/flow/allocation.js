@@ -22,14 +22,15 @@ export const QUEUE_WEEKS = 26;
 /**
  * Kişi başına haftalık tamamlanan iş; `items` ekibin geçmişidir. `known`, tempoyu
  * kişinin kendi bitirdiği bir işin desteklediğini söyler; yoksa değer yalnız ekip
- * ortalamasına yaslanır. Gözlem süresi, her yüklemede bulunan işlerden okunur: gelmiş
+ * ortalamasına yaslanır. Gözlem süresi, her yüklemede bulunan işlerden okunur: başlamış
  * açık işler ve geçmiş penceresinde bitenler. Sonradan yüklenen eski kayıt tempoyu değiştirmez.
+ * Başlamamış iş sayılmaz: devredilebilir ve devredildiği kişinin temposunu değiştirmemelidir.
  */
 export function observedPace(items, personIds, weeks = 12) {
   const since = 1 - weeks * 7;
   const people = new Map(personIds.map((id) => [id, { done: 0, first: 0 }]));
   for (const { task, arrival, finish } of items) {
-    if (finish == null ? arrival > 0 : finish < HISTORY_START) continue;
+    if (finish == null ? arrival > 0 || task.status !== 'in_progress' : finish < HISTORY_START) continue;
     for (const id of task.assigneeIds || []) {
       const person = people.get(String(id));
       if (!person) continue;
@@ -113,8 +114,9 @@ class FlowNetwork {
   /**
    * Kazançlı döngüler bitene kadar akışı iyileştirir. `potential` bir önceki
    * çözümden gelir; yalnız bozulan yerden başlandığı için küçük değişiklik ucuzdur.
+   * Her turun sonunda durur; çağıran, uzun çözümü ekranı bekletmeden bölebilir.
    */
-  improve(potential) {
+  *improve(potential) {
     const { from, to, capacity, cost, flow, start, leaving, nodes } = this;
     const through = new Int32Array(nodes).fill(-1);
     const waiting = new Uint8Array(nodes);
@@ -141,6 +143,7 @@ class FlowNetwork {
         left = nodes;
         this.cancel(through).forEach(wait);
       }
+      yield;
     }
   }
 
@@ -270,7 +273,15 @@ const totalDelay = (queues) => [...queues.values()].reduce((sum, queue) => sum +
  * @param {Array<{id, slots: number[], projects: Set}>} problem.people
  * @returns {Array<{threshold: number|null, moves: Array<{job, from, to}>, delay: number, proven: boolean}>}
  */
-export function balanceWork({ jobs, people }) {
+export function balanceWork(problem) {
+  const steps = balanceSteps(problem);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** `balanceWork` çözümünün kısa adımları; seçenekler son adımda döner. */
+export function* balanceSteps({ jobs, people }) {
   // Bir haftalık kazanç, bütün eşitlik bozucuların toplamından ağırdır: kazancı tam `threshold`
   // olan taşıma yapılır (2 indirim), aynı projede çalışmış kişi yeğlenir (ötekine 1 ek).
   const transfer = jobs.length + 1;
@@ -285,7 +296,7 @@ export function balanceWork({ jobs, people }) {
   for (let threshold = priced.length ? Math.max(...people.map((person) => person.slots.length)) : -1; threshold >= 0; threshold -= 1) {
     // Son çözümde bir haftalık kazanç tüm devirlerden, bir devir de tüm deneyim farklarından ağırdır.
     for (const group of priced) network.reprice(group.leave, threshold ? threshold * unit - 2 : transfer);
-    network.improve(potential);
+    yield* network.improve(potential);
     const moves = readMoves(state);
     if (moves.length === options.at(-1).moves.length) continue;
     const queues = queuesOf({ jobs, people }, moves);

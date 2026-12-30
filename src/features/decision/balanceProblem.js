@@ -1,28 +1,64 @@
-import { QUEUE_WEEKS, balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, weeklySlots } from '../../scheduling/flow/allocation.js';
+import { QUEUE_WEEKS, balanceSteps, balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, weeklySlots } from '../../scheduling/flow/allocation.js';
 import { openItems, plannedArrivals } from '../../scheduling/flow/history.js';
 
 const BALANCE_WEEKS = 8;
 
-/** Tek başına yapılınca toplam gecikmeyi azaltan devir; kişilerin `before` kuyruğu bugünkü dağılımdır. */
-export function improvesQueue(giver, taker, week) {
+/** Devirden sonraki iki kuyruk; devir toplam gecikmeyi azaltmıyorsa `null`. Kişilerin `before` kuyruğu devirden önceki dağılımdır. */
+function transferred(giver, taker, week) {
   const remaining = [...giver.before.dues];
   const index = remaining.indexOf(week);
-  if (index < 0) return false;
+  if (index < 0) return null;
   remaining.splice(index, 1);
+  const dues = [...taker.before.dues, week];
   const source = queueOf(remaining, giver.slots);
-  const target = queueOf([...taker.before.dues, week], taker.slots);
-  return !target.overflow && source.delay + target.delay < giver.before.delay + taker.before.delay;
+  const target = queueOf(dues, taker.slots);
+  return !target.overflow && source.delay + target.delay < giver.before.delay + taker.before.delay
+    ? [{ dues: remaining, ...source }, { dues, ...target }] : null;
 }
 
-/** Devirler tek tek onaylanır: hiçbir devri tek başına yapılamayan dağılıma başlanamaz. */
-function startable({ people }, queues) {
-  const rows = new Map(people.map((person) => [person.id, { slots: person.slots, before: queues.get(person.id) }]));
-  return ({ moves }) => !moves.length || moves.some(({ job, from, to }) => improvesQueue(rows.get(from), rows.get(to), job.week));
+/** Tek başına yapılınca toplam gecikmeyi azaltan devir. */
+export const improvesQueue = (giver, taker, week) => transferred(giver, taker, week) !== null;
+
+/** Devirler tek tek onaylanır: bütün devirleri sırayla yapılamayan dağılımın gecikmesine ulaşılamaz. */
+function reachable({ people }, queues) {
+  return ({ moves }) => {
+    const rows = new Map(people.map((person) => [person.id, { slots: person.slots, before: queues.get(person.id) }]));
+    let waiting = moves;
+    while (waiting.length) {
+      const blocked = waiting.filter(({ job, from, to }) => {
+        const [giver, taker] = [rows.get(from), rows.get(to)];
+        const next = transferred(giver, taker, job.week);
+        if (next) [giver.before, taker.before] = next;
+        return !next;
+      });
+      if (blocked.length === waiting.length) return false;
+      waiting = blocked;
+    }
+    return true;
+  };
 }
 
-/** Çözücünün seçeneklerinden yalnız en iyi olduğu kanıtlanan, bağımsız denetimden geçen ve başlanabilenler gösterilir. */
+/** Çözücünün seçeneklerinden yalnız en iyi olduğu kanıtlanan, bağımsız denetimden geçen ve adım adım ulaşılabilenler gösterilir. */
 export const verifiedOptions = (problem, solve = balanceWork) => solve(problem).filter((option) => option.proven && verifyPlan(problem, option).valid)
-  .filter(startable(problem, queuesOf(problem)));
+  .filter(reachable(problem, queuesOf(problem)));
+
+/** Ekranı bekletmeden bir seferde çalışılan süre (ms). */
+const SLICE = 12;
+
+/** Büyük sorunu kısa dilimlerle çözer; seçenekler `done` ile verilir. Dönen işlev çözümü bırakır. */
+export function solveInSlices(problem, done) {
+  const steps = balanceSteps(problem);
+  let timer = null;
+  const work = () => {
+    const end = performance.now() + SLICE;
+    let step = steps.next();
+    while (!step.done && performance.now() < end) step = steps.next();
+    if (step.done) done(verifiedOptions(problem, () => step.value));
+    else timer = setTimeout(work);
+  };
+  timer = setTimeout(work);
+  return () => clearTimeout(timer);
+}
 
 /**
  * Açılıştaki öneri: taşıma başına en az iki hafta kazandıran son seçenek. Daha

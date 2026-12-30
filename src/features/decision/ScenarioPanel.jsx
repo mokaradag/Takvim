@@ -54,7 +54,7 @@ function AwayPeople({ scenarios, horizon, people }) {
             return (
               <li key={id}>
                 <Avatar name={name} person={byId.get(id)} size="xs" /><span>{name}</span><small>{percentOf(shares.get(id) ?? 0)}</small>
-                <button type="button" className="icon-btn" aria-label={`${name}: çıkar`} onClick={() => change({ away: away.filter((entry) => entry !== id), awayWeeks: away.length > 1 ? awayWeeks : 0 })}><Icons.Close size={12} /></button>
+                <button type="button" className="icon-btn" aria-label={`${name}: çıkar`} onClick={() => change({ away: away.filter((entry) => entry !== id), ...(away.length > 1 ? {} : { awayWeeks: 0 }) })}><Icons.Close size={12} /></button>
               </li>
             );
           })}
@@ -62,7 +62,7 @@ function AwayPeople({ scenarios, horizon, people }) {
       )}
       {options.length > 0 && (
         <SearchableSelect value="" options={options} compact ariaLabel="Yokluğu denenecek kişi ekle" placeholder={away.length ? 'Kişi ekle' : 'Kişi seçin'} searchPlaceholder="Ad ya da sicil ile ara"
-          onChange={(id) => change({ away: [...away, id], awayWeeks: awayWeeks || Math.min(4, horizon) })} />
+          onChange={(id) => change({ away: [...away, id], ...(awayWeeks ? {} : { awayWeeks: Math.min(4, horizon) }) })} />
       )}
       {away.length > 0 && <>
         <RangeInput aria-label="Yokluk süresi" aria-valuetext={`${awayWeeks} hafta`} min={1} max={horizon} value={Math.min(horizon, awayWeeks)} onChange={(event) => change({ awayWeeks: Number(event.target.value) })} />

@@ -24,7 +24,10 @@ function durationCurve(items, workday) {
   // Eğri gözlenen en uzun yaşa kadar uzanır; iş günü sayacının aralığı onu kendiliğinden sınırlar.
   const points = survivalCurve(hazardTable(spells, 1, spells.reduce((longest, spell) => Math.max(longest, spell.exit), 1)));
   const gap = points.findIndex((point) => point.atRisk < MIN_AT_RISK);
-  return { supported: gap < 0 ? points.length : gap, size: spells.filter((spell) => spell.event).length, points, half: survivalDay(points, 0.5), most: survivalDay(points, 0.15) };
+  const supported = gap < 0 ? points.length : gap;
+  // Yarı ve %85 yaşları da yalnız desteklenen bölümden okunur; oraya kadar ulaşılmadıysa söylenmez.
+  const reliable = points.slice(0, supported);
+  return { supported, size: spells.filter((spell) => spell.event).length, points, half: survivalDay(reliable, 0.5), most: survivalDay(reliable, 0.15) };
 }
 
 export function workAging(items, open, workday) {
