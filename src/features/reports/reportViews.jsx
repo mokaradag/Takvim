@@ -387,6 +387,7 @@ function disambiguateUnitRows(rows) {
 }
 
 /** Açık görevlerin kapsadığı kısmi erişimli proje sayısını döndürür. */
+const UNFILTERED_OUTLOOK = decisionLink('outlook', 'Öngörü (rapor tarih süzgeci uygulanmaz)');
 const reused = (id, view) => ({ ...HOME_VIEWS[id], ...view });
 const FLOW_LEGEND = [...FLOW_BANDS].reverse().map((band) => [band.key, band.label]);
 
@@ -421,7 +422,7 @@ export const REPORT_VIEWS = Object.freeze({
   },
   flow: {
     View: FlowChart,
-    link: decisionLink('outlook', 'Öngörü (rapor tarih süzgeci uygulanmaz)'),
+    link: UNFILTERED_OUTLOOK,
     select: ({ tasks, today }) => ({ flow: cumulativeFlow(tasks, today) }),
     finding: ({ flow }) => {
       const last = flow.days.at(-1);
@@ -443,6 +444,7 @@ export const REPORT_VIEWS = Object.freeze({
   },
   curve: HOME_VIEWS.curve,
   trend: reused('trend', {
+    link: UNFILTERED_OUTLOOK,
     select: (home) => home.tasks.length ? HOME_VIEWS.trend.select(home) : { weeks: [], unknown: 0 },
     finding: ({ weeks }) => !weeks.length ? 'Bu kapsamda görev yok' : `Son 7 günde ${weeks.at(-1).done.length} iş bitti, son ${weeks.length} haftanın ortalaması ${weeklyAverage(weeks).toLocaleString('tr-TR')}`,
     about: ({ unknown, weeks }) => `Yedi günlük dönemlerde tamamlanan görevler (dar kartta son 7 hafta çizilir, ortalama ${weeks.length} haftadandır). Bir görev, gerçekleşen bitiş tarihinde sayılır.${unknown ? ` Bitiş tarihi girilmemiş ${unknown} tamamlanmış görev grafikte yer almaz.` : ''}`

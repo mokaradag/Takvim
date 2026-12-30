@@ -37,10 +37,10 @@ function presetsOf({ drivers }) {
 
 /** Yokluğu birlikte denenen kişiler; süre hepsi için ortaktır. Tempo, kişilerin biten işteki payı kadar düşer. */
 function AwayPeople({ scenarios, horizon, people }) {
-  const { shares, change, current: { assumption: { away, awayWeeks } } } = scenarios;
+  const { shares, names, change, current: { assumption: { away, awayWeeks } } } = scenarios;
   const byId = useMemo(() => new Map(people.map((person) => [String(person.id), person])), [people]);
   const options = useMemo(() => [...shares].filter(([id]) => byId.has(id) && !away.includes(id)).sort((left, right) => right[1] - left[1])
-    .map(([id, share]) => ({ value: id, label: byId.get(id).name, description: `Biten işin ${percentOf(share)} payı`, icon: <Icons.User size={13} /> })), [shares, byId, away]);
+    .map(([id, share]) => ({ value: id, label: names.get(id), keywords: [id, byId.get(id).employeeNo], description: `Biten işin ${percentOf(share)} payı`, icon: <Icons.User size={13} /> })), [shares, names, byId, away]);
   if (!options.length && !away.length) return null;
   const lost = Math.min(1, away.reduce((sum, id) => sum + (shares.get(id) ?? 0), 0));
   return (
@@ -50,7 +50,7 @@ function AwayPeople({ scenarios, horizon, people }) {
       {away.length > 0 && (
         <ul className="away-people">
           {away.map((id) => {
-            const name = byId.get(id)?.name ?? 'Kişi';
+            const name = names.get(id) ?? 'Kişi';
             return (
               <li key={id}>
                 <Avatar name={name} person={byId.get(id)} size="xs" /><span>{name}</span><small>{percentOf(shares.get(id) ?? 0)}</small>
@@ -61,7 +61,7 @@ function AwayPeople({ scenarios, horizon, people }) {
         </ul>
       )}
       {options.length > 0 && (
-        <SearchableSelect value="" options={options} compact ariaLabel="Yokluğu denenecek kişi ekle" placeholder={away.length ? 'Kişi ekle' : 'Kişi seçin'} searchPlaceholder="Ad ile ara"
+        <SearchableSelect value="" options={options} compact ariaLabel="Yokluğu denenecek kişi ekle" placeholder={away.length ? 'Kişi ekle' : 'Kişi seçin'} searchPlaceholder="Ad ya da sicil ile ara"
           onChange={(id) => change({ away: [...away, id], awayWeeks: awayWeeks || Math.min(4, horizon) })} />
       )}
       {away.length > 0 && <>
@@ -85,7 +85,7 @@ export function ScenarioLevers({ scenarios, horizon, people }) {
         {results.length < SCENARIO_LIMIT && <button type="button" onClick={scenarios.add} aria-label="Senaryo ekle" title="Senaryo ekle"><Icons.Plus size={14} /></button>}
       </div>
       <Lever icon="Inbox" label="Gelen iş" value={assumption.demand} min={Math.min(-50, assumption.demand)} max={Math.max(100, assumption.demand, ...presets.map(([, values]) => values.demand ?? 0))} step={1} origin={0} text={assumption.demand ? signedPercent(assumption.demand) : 'Bugünkü gibi'} onChange={(event) => change({ demand: Number(event.target.value) })} />
-      <Lever icon="Activity" label="Tempo" value={assumption.tempo} min={-100} max={Math.max(50, assumption.tempo)} step={1} origin={0} text={assumption.tempo ? signedPercent(assumption.tempo) : 'Bugünkü gibi'} onChange={(event) => change({ tempo: Number(event.target.value) })} />
+      <Lever icon="Activity" label="Tempo" value={assumption.tempo} min={-100} max={Math.max(100, assumption.tempo)} step={1} origin={0} text={assumption.tempo ? signedPercent(assumption.tempo) : 'Bugünkü gibi'} onChange={(event) => change({ tempo: Number(event.target.value) })} />
       <Lever icon="Layers" label="Tek seferlik ek iş" value={assumption.burst} min={0} max={Math.max(assumption.burst, burstLimit(scenarios.drivers))} step={1} text={assumption.burst ? `${assumption.burst} iş, ${assumption.burstWeek}. hafta` : 'Yok'} onChange={(event) => change({ burst: Number(event.target.value) })} />
       {assumption.burst > 0 && <Lever icon="Calendar" label="Ek işin haftası" value={Math.min(horizon, assumption.burstWeek)} min={1} max={horizon} text={`${assumption.burstWeek}. hafta`} onChange={(event) => change({ burstWeek: Number(event.target.value) })} />}
       <AwayPeople scenarios={scenarios} horizon={horizon} people={people} />
@@ -111,7 +111,7 @@ export function ScenarioTable({ outlook, scenarios, target }) {
     ['Açık iş (orta değer)', ({ forecast, base: first }) => [whole(forecast.at(-1).open[2]), first ? null : signed(whole(forecast.at(-1).open[2]) - whole(base))]],
     ['%80 aralık', ({ forecast }) => [range(forecast.at(-1).open)]],
     ['Haftalık biten iş', ({ forecast }) => [whole(forecast.at(-1).weeklyDone)]],
-    [`Hedefe (${target}) inme olasılığı`, ({ forecast }) => [chanceOf(recovery(forecast, target).probability)]]
+    [`Açık işin en çok ${target} olma olasılığı`, ({ forecast }) => [chanceOf(recovery(forecast, target).probability)]]
   ];
   return (
     <div className="scenario-table" role="region" tabIndex={0} aria-label="Senaryo karşılaştırması">
@@ -123,15 +123,15 @@ export function ScenarioTable({ outlook, scenarios, target }) {
   );
 }
 
-const goalRows = ({ target, chance, tempo }) => [
+const goalRows = ({ target, chance, tempo, reached }) => [
   ['Bugünkü gidişle', chance.probability, 'is-forecast'],
   ...(chance.probability < 0.8 && tempo ? [[`Tempo ${signedPercent(tempo.percent)} olursa`, tempo.probability, 'is-scenario']] : [])
-].map(([label, share, tone]) => ({ label, share, tone, text: `${label}, açık işin ${target} düzeyine inme olasılığı ${chanceOf(share)}` }));
+].map(([label, share, tone]) => ({ label, share, tone, text: `${label}, açık işin ${target} ${reached ? 'düzeyinde kalma' : 'düzeyine inme'} olasılığı ${chanceOf(share)}` }));
 
 /** Toparlanma: hedefe %80 olasılıkla inmek için gereken tempo. */
 export function RecoveryPlan({ outlook, goal }) {
   const id = useId();
-  const { target, setTarget, chance, tempo } = goal;
+  const { target, setTarget, chance, tempo, reached } = goal;
   return (
     <div className="recovery">
       <div className="recovery-goal">
@@ -147,7 +147,7 @@ export function RecoveryPlan({ outlook, goal }) {
         ))}
       </ul>
       <p>
-        {chance.week ? `Orta yol bu düzeye ${chance.week}. haftada iniyor. ` : ''}
+        {reached ? 'Açık iş bugün bu düzeyde; olasılık orada kalmanın olasılığıdır. ' : chance.week ? `Orta yol bu düzeye ${chance.week}. haftada iniyor. ` : ''}
         {chance.probability < 0.8 && !tempo ? 'Denenen tempo aralığında %80 olasılığa ulaşılamıyor; hedefi yükseltin ya da gelen işi azaltmayı deneyin.' : 'Dik çizgi %80 olasılığı gösterir.'}
       </p>
     </div>

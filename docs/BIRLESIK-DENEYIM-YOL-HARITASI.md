@@ -622,8 +622,6 @@ bilinmiyor; sayfa kendi verisinde aynı sınamayı yapar ve sonucunu gösterir.
 - Demo kayıtlarında oluşturulma günü yoktur; bu yüzden Demo Kipi öngörü yerine **Yetersiz veri** yazar.
 - Kayıtlarda emek, izin ve uzmanlık yoktur: iş yükü iş sayısıyla ölçülür, tempo müsaitlik demek değildir. Kapasite planlama yapılmaz.
 - Silinen görevler ve değiştirilen terminlerin ilk hâli kayıtta yoktur; öngörü bunları göremez.
-- KARAR BEKLİYOR: rapor yazılırken kapsamdaki bir kayıt **gerçekten** değişirse taslak bugün reddedilir. Seçenek, taslağı "şu saatteki kayıtlara
-  dayanır" uyarısıyla vermektir.
 - KARAR BEKLİYOR: kurulumun model kaydındaki `report.writer.timeoutMs` (üstteki not) ve model adlarının sunucudaki adlarla eşleşmesi.
 
 ### Bileşen dili

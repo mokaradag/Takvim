@@ -7,7 +7,7 @@ import { balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, week
 import { flowHistory } from '../src/scheduling/flow/history.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
 
-import { balanceProblem, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
+import { balanceProblem, improvesQueue, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
 
 const delayOf = (problem, moves) => [...queuesOf(problem, moves).values()].reduce((sum, queue) => sum + queue.delay, 0);
 
@@ -217,7 +217,7 @@ test('başlamış, ortak, terminsiz ya da yetkisiz iş taşınmaz; nedeni sayıl
   ];
   const problem = sorun(tasks, { canAssign: (task) => task.id !== 'yetkisiz' });
   assert.deepEqual(problem.jobs.filter((job) => job.candidates).map((job) => job.id), ['serbest']);
-  assert.deepEqual(problem.outside, { undated: 1, later: 1, fixed: 4 });
+  assert.deepEqual(problem.outside, { undated: 1, later: 1, fixed: 4, scoped: 0 });
   assert.deepEqual(problem.jobs.filter((job) => String(job.id).startsWith('ortak')).map((job) => [job.id, job.owner]), [['ortak/1', '1'], ['ortak/2', '2']], 'ortak iş her sorumlusunun yükündedir');
   assert.deepEqual([...problem.jobs[0].candidates].sort(), ['1', '2', '3'], 'yönetilmeyen kişi aday olamaz');
 });
@@ -228,6 +228,37 @@ test('kapsam yalnız taşınabilecek işi seçer; kişinin yükü bütün görü
   assert.equal(problem.jobs.length, 2);
   assert.deepEqual(problem.jobs.filter((job) => job.candidates).map((job) => job.id), ['icerde']);
   assert.deepEqual([...problem.people[0].projects].sort(), ['p1', 'p2']);
+  assert.deepEqual([problem.outside.fixed, problem.outside.scoped], [0, 1], 'kapsam dışı iş, yetki dışı sayılmaz');
+});
+
+test('isteğe bağlı yüklenen eski kayıt tempoyu ve öneriyi değiştirmez', () => {
+  const recent = ['1', '2'].flatMap((id) => [gorev(`b${id}`, { created: -2, finish: -1, assigneeIds: [id] }), gorev(`a${id}`, { created: -2, due: 1, assigneeIds: [id] })]);
+  const old = gorev('eski', { created: -510, finish: -500, assigneeIds: ['1'] });
+  const [before, after] = [recent, [...recent, old]].map((tasks) => observedPace(kayitlar(tasks), ['1', '2']));
+  assert.deepEqual([...after], [...before]);
+});
+
+test('uzun süredir açık işi olan kişinin gözlem süresi bir hafta sayılmaz', () => {
+  const tasks = [gorev('acik', { created: -100, assigneeIds: ['1'] }), gorev('biten', { created: -1, finish: -1, assigneeIds: ['1'] })];
+  assert.equal(observedPace(kayitlar(tasks), ['1']).get('1').pace, 1 / 12);
+});
+
+test('hiçbir devri tek başına yapılamayan plan önerilmez', () => {
+  const candidates = new Set(['a', 'b']);
+  const build = (paces, dues) => ({
+    people: Object.entries(paces).map(([id, pace]) => ({ id, projects: new Set(), slots: weeklySlots(pace, 26) })),
+    jobs: Object.entries(dues).flatMap(([owner, weeks]) => weeks.map((week, index) => ({ id: `${owner}${index}`, owner, week, due: week * 7, project: 'p', candidates })))
+  });
+  const problem = build({ a: 0.75, b: 0.25 }, { a: [1, 3, 0, 2, 7, 0], b: [4] });
+  const solved = balanceWork(problem);
+  const swap = solved.find((option) => option.moves.length === 2 && option.delay === 10);
+  assert.ok(swap, 'çözücü iki karşılıklı devirle kazanç bulur');
+  const shown = verifiedOptions(problem);
+  assert.ok(!shown.includes(swap), 'başlanamayan plan seçenek değildir');
+  const queues = queuesOf(problem);
+  const row = (id) => ({ slots: problem.people.find((person) => person.id === id).slots, before: queues.get(id) });
+  for (const option of shown) if (option.moves.length) assert.ok(option.moves.some((move) => improvesQueue(row(move.from), row(move.to), move.job.week)));
+  assert.equal(shown[0].moves.length, 0, 'bugünkü dağılım her zaman gösterilir');
 });
 
 test('dışarıda bırakılan kişi iş almaz ama kendi işi hesapta kalır', () => {

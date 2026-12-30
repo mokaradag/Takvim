@@ -8,7 +8,9 @@ import { createAiStack } from './helpers/aiStack.mjs';
 import { callRotaTool } from './helpers/aiToolFixtures.mjs';
 import { DECISION_PROFILES, decisionSupportSeed, decisionSupportSnapshot } from './helpers/decisionSupportSeed.mjs';
 import { phase4eConversation } from './helpers/phase4eScenario.mjs';
+import { verifyRequested } from './helpers/requestScenario.mjs';
 
+const { expandAnalysis } = await import('../src/server/ai/tools/analysisPlan.js');
 const { flowOutlook, reasonText } = await import('../src/scheduling/flow/outlook.js');
 const { flowPressure } = await import('../src/scheduling/flow/pressure.js');
 
@@ -117,7 +119,7 @@ const answerTo = async (t, sicil, analysis, language) => {
 test('yanıt aralığı söz gibi değil olasılık olarak söyler ve kesilen listeyi ölçüsüyle adlandırır', async (t) => {
   const { data } = await forecastFor(t, lead, { assignee: 'team' });
   const { answer } = await answerTo(t, lead, { scope: 'team', focus: ['forecast'] }, 'tr');
-  assert.ok(answer.includes(`Bugün ekibinizde **${data.openNow}** açık iş var; geçmişteki akış sürerse **8** hafta sonra açık iş sayısı büyük olasılıkla **${data.forecastOpenLow}** ile **${data.forecastOpenHigh}** arasında olur, orta tahmin **${data.forecastOpen}**. Yalnızca size ait işler bu sayılara girmez.`), answer);
+  assert.ok(answer.includes(`Bugün ekibinizde **${data.openNow}** açık iş var; geçmişteki akış sürerse **8** hafta sonra açık iş sayısı büyük olasılıkla **${data.forecastOpenLow}** ile **${data.forecastOpenHigh}** arasında olur, orta tahmin **${data.forecastOpen}**. Yalnızca size ait işler bu sayılara girmez. Kilometre taşları bu sayılara girmez.`), answer);
   assert.ok(answer.includes(`Toplam ${data.measuredDeliveries} görevden, gecikme olasılığı en yüksek olandan başlayarak ilk 5 tanesi aşağıda.`), answer);
   assert.ok(data.atRisk.every((row) => answer.includes(`%${row.lateProbabilityPercent.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`)));
   assert.ok(answer.includes('yalnızca bugünkü gidişi anlatır. Kişi sayısı, tempo ya da iş miktarı değişirse ne olacağını Karar Destek sayfasındaki Senaryolar bölümünde'), 'koşullu bir sorunun yanıtı sanılmaz');
@@ -135,7 +137,7 @@ test('İngilizce yanıtın öngörü cümlelerinde Türkçe metin kalmaz', async
 
 test('geçmiş yetersizken yanıt nedenini söyler, sayı uydurmaz', async (t) => {
   const { answer } = await answerTo(t, newcomer, { scope: 'self', focus: ['forecast'] }, 'tr');
-  assert.ok(answer.includes('Bugün sorumlusu olduğunuz açık iş yok; öngörü için geçmiş **yetersiz; kayıtlar 12 haftadan kısa**.'), answer);
+  assert.ok(answer.includes('Bugün sorumlusu olduğunuz kilometre taşları dışında açık iş yok; öngörü için geçmiş **yetersiz; kayıtlar 12 haftadan kısa**.'), answer);
   assert.ok(!answer.includes('orta tahmin') && !answer.includes('büyük olasılıkla'));
 });
 
@@ -186,4 +188,82 @@ test('tek ölçülebilir teslimde gecikme beklenmese de kalan dokuz teslimin bel
   const { data } = result.evidence.find((entry) => entry.data?.atRisk);
   assert.deepEqual([data.dueNext14Days, data.measuredDeliveries, data.expectedLateHigh], [10, 1, 0]);
   assert.ok(result.answer.content.includes('ölçülebilen **1** işte gecikme beklenmiyor. Kalan teslimler için gecikme tahmini yok.'), result.answer.content);
+});
+
+/* ── Seçilen ölçüler ve istenen dönem ────────────────────────── */
+
+const PATHS = { 'forecast.now': 'openNow', 'forecast.open': 'forecastOpen', 'forecast.low': 'forecastOpenLow', 'forecast.high': 'forecastOpenHigh', 'forecast.incoming': 'incomingPerWeek',
+  'forecast.completed': 'completedPerWeek', 'forecast.weeks': 'horizonWeeks', 'forecast.readiness': 'readiness', 'forecast.due14': 'dueNext14Days', 'forecast.measured': 'measuredDeliveries',
+  'forecast.lateLow': 'expectedLateLow', 'forecast.lateHigh': 'expectedLateHigh' };
+
+/** Yalnız seçilen ölçülerin sunucu cümlesi. */
+async function sentencesFor(t, sicil, args) {
+  const stack = createAiStack(t, { sicil, seed: decisionSupportSeed(TODAY) });
+  const { ledger, result } = await callRotaTool(stack, sicil, 'rota_work_forecast', args, { now: NOW });
+  assert.equal(result.ok, true);
+  return { data: result.data, say: (metrics, locale = 'tr') => {
+    const verdict = verifyRequested(ledger, metrics.map((metric) => `data.${PATHS[metric]}`), { operation: 'value', metrics, population: { tool: 'rota_work_forecast' }, filters: args }, { locale, today: TODAY });
+    assert.equal(verdict.ok, true, JSON.stringify(verdict.issues));
+    return verdict.normalized;
+  } };
+}
+
+test('tek başına istenen her öngörü ölçüsü adı, değeri ve kapsamıyla yazılır', async (t) => {
+  const { data, say } = await sentencesFor(t, member, { assignee: 'me' });
+  for (const [metric, path] of Object.entries(PATHS)) {
+    const text = say([metric]);
+    assert.ok(text.includes('sorumlusu olduğunuz') || text.includes('Sorumlusu olduğunuz'), `${metric}: ${text}`);
+    if (Number.isFinite(data[path]) && data[path] !== 0) assert.ok(text.includes(`**${data[path].toLocaleString('tr-TR')}**`), `${metric}: ${text}`);
+    assert.ok(say([metric], 'en'), metric);
+  }
+});
+
+test('seçilmeyen gecikme sınırı geçmiş eksikliği, seçilmeyen ölçülen sayı genel aralık diye yazılmaz', async (t) => {
+  const { data, say } = await sentencesFor(t, lead, { assignee: 'team' });
+  assert.ok(data.measuredDeliveries > 0 && data.expectedLateHigh > 0);
+  const counts = say(['forecast.due14', 'forecast.measured']);
+  assert.ok(!counts.includes('karşılaştırılacak geçmiş iş yok') && counts.includes(`**${data.measuredDeliveries}**`), counts);
+  const range = say(['forecast.due14', 'forecast.lateLow', 'forecast.lateHigh']);
+  assert.ok(range.includes('karşılaştırılabilir geçmişi olanlardan geciken sayısı') && !range.includes('bunlardan'), range);
+  assert.ok(say(['forecast.lateLow', 'forecast.lateHigh']).includes(`**${data.expectedLateHigh}**`));
+});
+
+test('hafta sayısı seçilmeyen öngörü bitiş gününü yazar', async (t) => {
+  const texts = [];
+  for (const dateTo of ['2026-11-25', '2027-01-13']) {
+    const { data, say } = await sentencesFor(t, lead, { assignee: 'team', dateTo });
+    texts.push(say(['forecast.low', 'forecast.high']));
+    assert.equal(data.horizonEnd, dateTo);
+  }
+  assert.ok(texts[0].includes('25 Kasım 2026 sonunda') && texts[1].includes('13 Ocak 2027 sonunda'), texts.join('\n'));
+});
+
+test('öngörü satırlarının ölçütü istenen bitişi değil yakın teslim aralığını yazar', async (t) => {
+  const { answer, data } = await answerTo(t, lead, { scope: 'team', focus: ['forecast'], dateFrom: TODAY, dateTo: '2026-11-25' }, 'tr');
+  assert.ok(data.atRisk.some((row) => row.targetFinish > '2026-11-25'), 'liste istenen bitişten sonraki teslimleri de taşır');
+  assert.ok(!answer.includes('25 Kasım 2026 ve öncesinde') && answer.includes('önümüzdeki 14 gün'), answer);
+  assert.ok(answer.includes('Kilometre taşları bu sayılara girmez.'));
+});
+
+test('öngörünün süresi yanındaki durum okumalarını daraltmaz, onlarla birlikte de korunur', () => {
+  const forecastOf = (parts) => parts.filter((part) => part.population.tool === 'rota_work_forecast');
+  const plan = (analysis) => [...expandAnalysis(analysis, { today: TODAY })];
+  const window = { dateFrom: TODAY, dateTo: '2026-12-02' };
+  for (const analysis of [{ focus: ['forecast', 'overview'] }, { focus: ['forecast', 'status', 'workload'] }, { focus: ['forecast', 'status'], compare: 'previous' }]) {
+    const parts = plan({ scope: 'team', ...window, ...analysis });
+    assert.ok(forecastOf(parts).length === 3 && forecastOf(parts).every((part) => part.filters.dateTo === '2026-12-02'), JSON.stringify(parts));
+    const rest = parts.filter((part) => part.population.tool !== 'rota_work_forecast');
+    assert.ok(rest.length && rest.every((part) => !part.filters.dateFrom && !part.filters.dateTo), JSON.stringify(rest));
+  }
+  const upcoming = plan({ scope: 'team', ...window, focus: ['forecast', 'upcoming'] });
+  assert.ok(upcoming.some((part) => part.population.tool !== 'rota_work_forecast' && part.filters.dateTo === '2026-12-02'), 'dönemi kendisi isteyen yön süzgecini korur');
+});
+
+test('geçmiş dönem yalnız bütün çözümleme öngörüyse reddedilir', () => {
+  const layered = { scope: 'self', focus: ['completed'], relativeWindow: 'last_month', also: [{ scope: 'team', focus: ['forecast'] }] };
+  const parts = [...expandAnalysis(layered, { today: TODAY })];
+  assert.ok(parts.filter((part) => part.population.tool === 'rota_work_forecast').every((part) => !part.filters.dateTo));
+  for (const analysis of [{ scope: 'self', focus: ['forecast'], dateTo: '2026-10-31' }, { scope: 'self', focus: ['forecast'], relativeWindow: 'last_month', also: [{ scope: 'team', focus: ['forecast'] }] }]) {
+    assert.throws(() => expandAnalysis(analysis, { today: TODAY }), (error) => JSON.stringify(error.details ?? error).includes('dateTo:futureWindow'));
+  }
 });

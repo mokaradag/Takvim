@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { Icons } from '../../components/icons.jsx';
 import { matchesOrgFilter } from '../../domain/organization/organizationHierarchy.js';
+import { createTaskAssigneeOrganizationIndex } from '../../domain/organization/taskOrganizationFilter.js';
 import { useTaskOrganizationSelection } from '../tasks/TaskOrganizationFilterContext.jsx';
 import { useAppState } from '../../state/AppStateProvider';
 import {
@@ -19,6 +20,7 @@ import { WidgetPage } from './WidgetPage.jsx';
 import { HOME_FOCUSES, focusTasks, homeHeadline, homeTeamIds, resolveHomeFocus } from './homeFocus.js';
 import { HOME_CATALOG } from './homeLayout.js';
 import { useBoardData } from './useBoardData.js';
+import { withAssigneeIds } from '../decision/decisionScope.js';
 import { OUTLOOK_WIDGETS } from '../decision/outlookWidgets.jsx';
 import { HOME_VIEWS } from './widgets/index.jsx';
 
@@ -70,6 +72,14 @@ export function DashboardView({
     [allTasks, organizationTaskIds]
   );
 
+  // Öngörü, bağlantısının açtığı Karar Destek ile aynı işleri sayar; belirlenemeyen ekip yerine bütün işler gösterilmez.
+  const forecastTasks = useMemo(
+    () => (focus === 'team' && !teamIds ? null : filterTasksByDateRange(
+      focusTasks(withAssigneeIds(workspaceTasks, createTaskAssigneeOrganizationIndex(people)), focus, { currentUserId, teamIds }), { organizationTaskIds }
+    )),
+    [workspaceTasks, people, focus, currentUserId, teamIds, organizationTaskIds]
+  );
+
   const selection = useTaskOrganizationSelection();
   const availableTeam = useMemo(() => new Set(people.filter((person) =>
     (!teamIds || teamIds.has(String(person.id))) && (!selection || matchesOrgFilter(person, selection))).map((person) => String(person.id))), [people, selection, teamIds]);
@@ -77,9 +87,9 @@ export function DashboardView({
 
   const headline = useMemo(() => homeHeadline(focus, horizonTasks, today_), [focus, horizonTasks, today_]);
   const home = useMemo(() => ({
-    ...source, tasks, horizonTasks, teamIds, availableTeam, shift, setShift, focus, navigate: onNavigate,
+    ...source, tasks, horizonTasks, forecastTasks, teamIds, availableTeam, shift, setShift, focus, navigate: onNavigate,
     requests: { scheduleRequests, assignmentCoordinations, scheduleSummary, notificationSummary, connected: dataMode === 'actual' }
-  }), [source, tasks, horizonTasks, teamIds, availableTeam, shift, focus, onNavigate,
+  }), [source, tasks, horizonTasks, forecastTasks, teamIds, availableTeam, shift, focus, onNavigate,
     scheduleRequests, assignmentCoordinations, scheduleSummary, notificationSummary, dataMode]);
 
   return (

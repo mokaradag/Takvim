@@ -1519,6 +1519,7 @@ const HANDLERS = Object.freeze({
   'task-notes': (db, params) => [[...scopeOf(db, params).visible.values()].filter(({ task }) => String(task.Description ?? '').trim())
     .map(({ task }) => ({ TaskId: upper(task.TaskId), Description: Array.from(String(task.Description).replace(/^\s+/u, '')).slice(0, 401).join('') }))],
   'report-hidden-tasks': reportHiddenTasks,
+  'report-closed-projects': (db, params) => [[{ ClosedCount: String(params.projectIds).split(',').filter((id) => !projectRow(db, id)?.IsActive).length }]],
   'report-task-notes': reportTaskNotes,
   'report-note-audit': reportNoteAudit,
   'report-scope-roster': reportScopeRoster,

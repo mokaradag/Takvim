@@ -915,10 +915,7 @@ function focusRequest(focus, analysis, base, today = null) {
       // Öngörü her zaman bugünden başlar; dönemin yalnızca bitişi okunur ve aracın en uzun süresini aşmaz. Birikim, yakın teslimler
       // ve gecikebilecek işler aynı araç çağrısının üç yüzüdür.
       const { dateFrom: _from, dateTo: _to, dateField: _field, ...filters } = base.filters;
-      if (today && analysis.dateTo && analysis.dateTo <= today && analysis.focus.every((item) => item === 'forecast')) {
-        throw invalidArguments(['$.analysis.dateTo:futureWindow']);
-      }
-      const last = today && analysis.dateTo > today ? [analysis.dateTo, addDays(today, FORECAST_WEEKS * 7)].sort()[0] : null;
+      const last = analysis.forecastEnd ? [analysis.forecastEnd, addDays(today, FORECAST_WEEKS * 7)].sort()[0] : null;
       const read = { ...(base.entities.length ? { entities: base.entities } : {}), filters: { ...filters, ...(last ? { dateTo: last } : {}) } };
       return [
         request({ operation: 'value', metrics: [...FORECAST_METRICS], population: { tool: 'rota_work_forecast' }, ...read }),
@@ -987,9 +984,15 @@ export function expandAnalysis(analysis, { previous = null, today = null, detail
   // ikinci dönemin durumu yeniden kurulamaz ve bugünkü durum dönem süzgeci olmadan okunur (yanıt sınırı adıyla söyler). Dönem bu
   // okumalara termin süzgeci olarak uygulanmaz: "geçen haftaya göre gecikmeler" sorusu bu haftanın terminlerini sormaz.
   const stateComparison = Boolean(windows.compare) && ![analysis, ...(analysis.also || [])].some((layer) => (layer.focus || []).some((focus) => TEMPORAL_FOCUS.includes(focus)));
+  // Öngörünün süresi istenen dönemin bitişidir ve öteki okumaların termin süzgecinden ayrı taşınır. Dönemi kendisi isteyen başka
+  // bir yön yoksa tarih öngörünün süresidir; bugünkü durumun okumalarını daraltmaz.
+  const asked = [analysis, ...(analysis.also || [])].flatMap((layer) => layer.focus || []);
+  const forecastEnd = asked.includes('forecast') && today && !windows.defaulted && !windows.inferredEnd ? windows.range?.dateTo : null;
+  if (forecastEnd && forecastEnd <= today && asked.every((focus) => focus === 'forecast')) throw invalidArguments(['$.analysis.dateTo:futureWindow']);
+  const forecastOnly = forecastEnd > today && !asked.some((focus) => ['upcoming', 'schedule', ...TEMPORAL_FOCUS].includes(focus));
   // Örtük geçmiş kapanışı yalnızca olay okumalarına uygulanır. Termin okumaları bildirilen uçları taşır.
-  const deadlineRange = stateComparison || windows.defaulted ? {} : windows.inferredEnd ? { dateFrom: windows.range.dateFrom } : windows.range;
-  analysis = { ...undated, charts: requestedCharts, ...deadlineRange, ...(windows.range ? { historyRange: windows.range } : {}), ...(windows.compare ? { compareRange: windows.compare } : {}), ...(stateComparison ? { stateComparison: true } : {}) };
+  const deadlineRange = stateComparison || forecastOnly || windows.defaulted ? {} : windows.inferredEnd ? { dateFrom: windows.range.dateFrom } : windows.range;
+  analysis = { ...undated, charts: requestedCharts, ...deadlineRange, ...(forecastEnd > today ? { forecastEnd } : {}), ...(windows.range ? { historyRange: windows.range } : {}), ...(windows.compare ? { compareRange: windows.compare } : {}), ...(stateComparison ? { stateComparison: true } : {}) };
   // Takip: önceki öznenin kapsamı; yön, ufuk ve görselleştirme yeni sorunundur (model yeniden bildirir). `within` kapsamı
   // DARALTIR (kesişim): kapsam zaten bir projeyle sınırlıysa ikinci proje onun yerine geçmez, plan reddedilir.
   const narrowed = (base) => {

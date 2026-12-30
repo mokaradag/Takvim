@@ -44,6 +44,7 @@ import {
   useWbs,
   useWorkspace
 } from '../../state/hooks';
+import { createEmptyOrgFilter } from '../../domain/organization/organizationHierarchy.js';
 import { projectTypeMeta, visibleProjects, isArchivedProject } from '../../domain/projectTypes';
 import { useAppState } from '../../state/AppStateProvider';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
@@ -246,12 +247,20 @@ export default function AppShell() {
     if (narrowSidebar) setSidebarKeyboardOpen(false);
     if (intent) keepFocus();
   }, [docks, closeTask, confirmTaskLeave, keepFocus, narrowSidebar, taskDocked]);
+  // Listenin sorumlu süzgeci; yalnız kullanıcının işleri listeleniyorsa öngörü de onları sorar.
+  const listedAssignees = useRef([]);
+  const keepListedAssignees = useCallback((ids) => { listedAssignees.current = ids; }, []);
+  const openPlanOutlook = () => {
+    const [id, ...others] = view === 'veri' ? listedAssignees.current : [];
+    const mine = id != null && !others.length && id === String(currentUser?.id);
+    navigate(DECISION_VIEW, { question: 'outlook', focus: mine ? 'mine' : 'all' });
+  };
   /** Raporun kapsamından Karar Destek'e geçiş; tek projenin raporu o projenin çalışma alanını açar. */
   const openReportOutlook = useCallback(({ projectId, focus }) => {
     const selected = projects.find((project) => sameActualId(project.id, projectId));
     if (projectId != null && !selected) return;
     selectWorkspace(selected?.id ?? null);
-    navigate(DECISION_VIEW, { question: 'outlook', focus });
+    navigate(DECISION_VIEW, { question: 'outlook', focus, organization: createEmptyOrgFilter() });
   }, [navigate, projects, selectWorkspace]);
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
@@ -515,6 +524,7 @@ export default function AppShell() {
           newTask={newTask}
           compact={taskDocked || assistantDocked}
           sequence={taskSequence}
+          onAssigneesChange={keepListedAssignees}
         />
       );
       case 'wbs': return <ProjectWorkspaceView key="wbs" {...projectList} onNavigate={navigate} />;
@@ -554,7 +564,7 @@ export default function AppShell() {
           onAsk={assistantEnabled && session?.dataMode === 'actual' ? openAssistant : null}
         />
       );
-      case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} onBalance={() => navigate(DECISION_VIEW, { question: 'balance', focus: 'team' })} />;
+      case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} onBalance={(organization) => navigate(DECISION_VIEW, { question: 'balance', focus: 'team', organization })} />;
       case 'yardim': return <HelpView topics={topics} layout={guideLayout === 'sorular' ? 'sorular' : 'konular'} target={guideTarget} onTarget={setGuideTarget} actions={guideActions} />;
       case 'ayarlar': return (
         <SettingsView
@@ -853,7 +863,7 @@ export default function AppShell() {
           <button type="button" onClick={() => screen.enter('odak')}>Odak görünümünü aç</button>
           <button type="button" onClick={() => { screen.dismiss(); keepFocus(); }}>Kapat</button>
         </div>}
-        {!stage && !assistantPage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} onOutlook={() => navigate(DECISION_VIEW, { question: 'outlook', focus: 'all' })} />}
+        {!stage && !assistantPage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} onOutlook={openPlanOutlook} />}
         {!stage && <OldTasksNotice view={assistantPage ? null : view} />}
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
             değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}

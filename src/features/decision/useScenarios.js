@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { forecastFlow, tempoSamples } from '../../scheduling/flow/forecast.js';
 import { NEUTRAL, completionShares, recovery, requiredTempo, scenarioInputs, sensitivity } from '../../scheduling/flow/scenario.js';
+import { personLabels } from './decisionScope.js';
 
 export const SCENARIO_LIMIT = 3;
 /** Kişinin payı son on iki haftadan okunur. */
@@ -15,7 +16,7 @@ export function useScenarios({ outlook, people }) {
   const [list, setList] = useState(() => [{ ...NEUTRAL }]);
   const [selected, setSelected] = useState(0);
   const shares = useMemo(() => completionShares(outlook.items, SHARE_WINDOW), [outlook]);
-  const names = useMemo(() => new Map(people.map((person) => [String(person.id), person.name])), [people]);
+  const names = useMemo(() => personLabels(people), [people]);
   const results = useMemo(() => list.map((chosen, index) => {
     const { horizon, fit, options } = outlook;
     // Öngörü süresi kısaltılınca varsayım son haftaya çekilir; seçilen değer saklı kalır.
@@ -45,10 +46,11 @@ export function useGoal(outlook) {
     return levels[levels.length >> 1] ?? 0;
   }, [recent]);
   const target = Math.min(chosen ?? usual, open.length);
+  const reached = target >= open.length;
   const samples = useMemo(() => (forecast ? tempoSamples(fit, options) : null), [fit, options, forecast]);
   return useMemo(() => {
-    if (!forecast) return { target, setTarget, chance: null, tempo: null };
+    if (!forecast) return { target, setTarget, reached, chance: null, tempo: null };
     const chance = recovery(forecast, target);
-    return { target, setTarget, chance, tempo: chance.probability >= 0.8 ? null : requiredTempo(fit, options, { target, samples }) };
-  }, [fit, options, forecast, target, samples]);
+    return { target, setTarget, reached, chance, tempo: chance.probability >= 0.8 ? null : requiredTempo(fit, options, { target, samples }) };
+  }, [fit, options, forecast, target, reached, samples]);
 }

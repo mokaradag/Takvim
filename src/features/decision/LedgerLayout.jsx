@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { removeWidget } from '../dashboard/widgetCatalog.js';
@@ -43,8 +43,11 @@ function Evidence({ id, view, model }) {
   return <div className="stage-body"><View model={model} large /></div>;
 }
 
-function Stage({ id, onOpen, available }) {
+function Stage({ id, onOpen, available, focused }) {
   const home = useHome();
+  const heading = useRef(null);
+  // Bölüm her soruda yeniden kurulur; geçişi yapan düğme söküldüğü için odak yeni sorunun başlığına geçer.
+  useEffect(() => { if (focused) heading.current.focus(); }, [focused]);
   const view = DECISION_VIEWS[id];
   const model = view.select(home);
   const [table, setTable] = useState(false);
@@ -54,7 +57,7 @@ function Stage({ id, onOpen, available }) {
   return (
     <section className={`stage-question is-${id}`} aria-labelledby="karar-soru">
       <header>
-        <div><h2 id="karar-soru">{view.question}</h2><p>{view.finding(model, home)}</p></div>
+        <div><h2 id="karar-soru" ref={heading} tabIndex={-1}>{view.question}</h2><p>{view.finding(model, home)}</p></div>
         {view.table && <button type="button" className="btn ghost sm" aria-pressed={table} onClick={() => setTable(!table)}>{table ? <Icons.Chart size={14} /> : <Icons.Table size={14} />}{table ? 'Grafik' : 'Tablo'}</button>}
       </header>
       <SelectContext.Provider value={view.select}>
@@ -74,6 +77,7 @@ function Stage({ id, onOpen, available }) {
 /** Soru defteri: solda sorular ve o anki yanıtları, sağda seçilen sorunun kanıtı. */
 export function LedgerLayout({ data, question, onQuestion, catalog, layout, onLayoutChange }) {
   const [editing, setEditing] = useState(false);
+  const [stepped, setStepped] = useState(null);
   const available = (id) => Boolean(id) && catalog.available(catalog.widgetById(id), PAGE);
   const items = catalog.layoutFor(layout, PAGE);
   const chosen = items.map((item) => item.id).filter(available);
@@ -94,7 +98,7 @@ export function LedgerLayout({ data, question, onQuestion, catalog, layout, onLa
                   const Icon = Icons[view.icon];
                   return (
                     <div key={id} className={`ledger-row${active === id ? ' is-active' : ''}`}>
-                      <button type="button" aria-current={active === id ? 'true' : undefined} onClick={() => onQuestion(id)}><Icon size={16} aria-hidden="true" /><span><b>{view.question}</b><small>{view.finding(view.select(data), data)}</small></span></button>
+                      <button type="button" aria-current={active === id ? 'true' : undefined} onClick={() => { setStepped(null); onQuestion(id); }}><Icon size={16} aria-hidden="true" /><span><b>{view.question}</b><small>{view.finding(view.select(data), data)}</small></span></button>
                       {editing && <button type="button" className="icon-btn" aria-pressed={chosen.includes(id)} aria-label={`${view.question} listede dursun`} onClick={() => toggle(id)}>{chosen.includes(id) ? <Icons.Check size={14} /> : <Icons.Plus size={14} />}</button>}
                     </div>
                   );
@@ -107,7 +111,7 @@ export function LedgerLayout({ data, question, onQuestion, catalog, layout, onLa
             {editing && !catalog.matchReadyLayout(items, PAGE) && <button type="button" className="btn ghost sm" onClick={() => onLayoutChange(catalog.storeLayout(layout, PAGE, catalog.readyLayout(PAGE)))}><Icons.Undo size={13} aria-hidden="true" />Önerilene dön</button>}
           </div>
         </nav>
-        <Stage key={active} id={active} onOpen={onQuestion} available={available} />
+        <Stage key={active} id={active} onOpen={(id) => { setStepped(id); onQuestion(id); }} available={available} focused={stepped === active} />
       </div>
     </DecisionHost>
   );

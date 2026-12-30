@@ -39,7 +39,7 @@ Bilgin'in `rota_work_forecast` aracı. Tarayıcıda aynı görev kümesi, gün, 
 | Geliş | Oluşturma günü | Yinelenen işin her tekrarı kendi günü geldiğinde gelmiş sayılır. İş, bittiği günden sonra gelmiş sayılmaz |
 | Bitiş | Gerçekleşen bitiş | Yazılmamışsa iş haftaya yerleştirilemez ve "bitiş günü yazılı değil" diye sayılır |
 | Termin | Planlanan bitiş | Termini olmayan işin gecikme riski söylenmez |
-| Hafta | Bugün biten yedi gün | Kayıtların başladığı haftadan öncesi "sıfır iş" değil "kayıt yok" demektir, hesaba girmez |
+| Hafta | Bugün biten yedi gün | Kayıtların başladığı haftadan öncesi "sıfır iş" değil "kayıt yok" demektir, hesaba girmez. Başlangıç, hâlâ açık olan en eski işin gelişi de olabilir |
 | Süre | Kurum takviminin iş günü | Kalan ve geçen süre iş günüyle ölçülür |
 
 Kayıtların anlatamadıkları: silinen görev yüklemede yoktur; yeniden açılan görevin eski bitişi ve değiştirilen terminin ilk hâli
@@ -50,7 +50,7 @@ tutulmaz; bir işin kaç saat istediği kayıtlı değildir. Bu yüzden **birim 
 | Koşul | Sonuç |
 | --- | --- |
 | 12 haftadan kısa kayıt ya da bitiş günü bilinen 20'den az iş | Öngörü, senaryo ve duyarlılık çizilmez; **Yetersiz veri** ve neyin eksik olduğu yazar |
-| 26 haftadan kısa kayıt; geçmişte tabandan iyi çıkmayan öngörü; geçmişte %65'in altında tutan aralık; tarihsiz işlerin %10'u aşması; kısmi erişimli proje | Öngörü verilir, **Sınırlı güven** ve nedeni yazar |
+| 26 haftadan kısa kayıt; geçmiş haftalarla sınanamayan öngörü; geçmişte tabandan iyi çıkmayan öngörü; geçmişte %65'in altında tutan aralık; tarihsiz işlerin %10'u aşması; kısmi erişimli proje | Öngörü verilir, **Sınırlı güven** ve nedeni yazar |
 | Hiçbiri | **Yeterli veri** |
 
 ## 3. Öngörü (7A)
@@ -67,14 +67,16 @@ gerçekleşeni tutma payı. Kazanç, ortanca öngörünün ortalama mutlak hatas
 Taban hatası sıfırsa göreli kazanç tanımsızdır. Geliş günü bilinmeyen işler geçmiş sınamaya alınmaz. Geçmiş atamalar saklanmadığından kişi kapsamı bugünkü atamalara dayanır.
 
 **Termin riski.** "Terminine şu kadar iş günü kala hâlâ açık olan benzer işlerin kaçı gecikti?" sorusunun yanıtıdır. Benzer iş, aynı
-türden (tek seferlik ya da yinelenen) ve tanınan süresi iki katı içinde kalan iştir. Az örnekte genel pay dört gözlem ağırlığıyla
+türden (tek seferlik ya da yinelenen) ve tanınan süresi iki katı içinde kalan iştir. Kalan iş günü
+eşitse termine kadarki tatil günleri de karşılaştırılır; iş günü kalmayan iş, yalnız termini tatile düşen işlerle karşılaştırılır. Az örnekte genel pay dört gözlem ağırlığıyla
 eklenir. Benzer iş yoksa olasılık hesaplanmaz. Toplam gecikme aralığı yalnızca ölçülebilen teslimleri kapsar.
 Düzeltilmiş pay için Wilson %80 aralığı kullanılır. Termini açıkken geçmiş iş gecikmiş sayılır, dışarıda bırakılmaz. Ekranda olasılığın yanında
 kaç benzer işin kaçının geciktiği durur ve o işler açılabilir. Önümüzdeki 14 günün toplamı, eşit olmayan olasılıkların dağılımından
 (Poisson-binom) okunur. Yöntem son 26 haftada, her işe aynı genel payı söyleyen tabanla Brier puanı üzerinden karşılaştırılır.
 
 **İş yaşı.** Açık işler Kaplan–Meier ile hesaba katılır: yalnız bitenlerin ortalaması en uzun sürenleri dışarıda bırakırdı. Bir iş, benzer
-işlerin en çok onda birinin ulaştığı yaştaysa olağandan uzun sürüyordur; en az 10 benzer iş gerekir.
+işlerin en çok onda birinin ulaştığı yaştaysa olağandan uzun sürüyordur; en az 10 benzer iş gerekir. Eğri, o yaşta hâlâ gözlenen
+iş sayısının bu sınırın altına düştüğü yerde biter; daha yaşlı iş için karşılaştırma yapılmaz.
 
 **Olağandışı hafta.** Süreç denetim çizgesi (XmR), haftalık değişimin ortancasıyla kurulur. Sınır dışı tek hafta ya da ortanın aynı
 yanında sekiz hafta işaretlenir. Haftalarının yarısı boş geçen seride olağan aralık söylenmez.
@@ -88,9 +90,9 @@ Varsayımlar: gelen iş ve tempo (yüzde), tek seferlik ek iş ve haftası, bir 
 etkisi, son 12 haftada bitirilen işlerdeki payıdır. Atanmayan iş de paydaya girer. Gizli ortakların payı görünür kişilere aktarılmaz.
 
 - Bütün senaryolar temel öngörüyle **aynı rastgele haftaları** yaşar; aradaki fark şans değil varsayımdır.
-- **Hedef**: verilen açık iş sayısına dönem sonunda inme olasılığı ve bunun %80 olması için gereken tempo değişimi. Yük ile tempo birbirini etkilediğinden −%100 ile +%100 arasındaki her tam yüzde aynı benzetim yollarında sınanır.
-- **Duyarlılık**: her varsayım tek başına, geçmişte gerçekten görülen dört haftalık ortalamaların %10–%90 aralığına çekilir.
-  Çubukların boyu bu yüzden birbiriyle karşılaştırılabilir.
+- **Hedef**: verilen açık iş sayısına dönem sonunda inme (açık iş zaten o düzeydeyse orada kalma) olasılığı ve bunun %80 olması için gereken tempo değişimi. Yük ile tempo birbirini etkilediğinden −%100 ile +%100 arasındaki her tam yüzde aynı benzetim yollarında sınanır.
+- **Duyarlılık**: her varsayım tek başına denenir. Gelen iş ve tempo, geçmişte görülen dört haftalık ortalamaların %10–%90 aralığına
+  çekilir; ek iş tek haftada görülen en büyük fazlalık, yokluk ise varsayımsal dört haftadır.
 - En çok üç senaryo yan yana durur. Senaryolar yalnız açık sayfada, bellekte yaşar; saklanmaz ve kayda yazılmaz. Ekranda varsayım altın
   rengi ve "Senaryo" yazısıyla temel öngörüden ayrılır.
 
@@ -107,11 +109,15 @@ uzunu son haftada toplanır, gecikmesi alt sınır olduğu için `+` ile yazıl�
 - Yalnız termini sekiz hafta içinde, tek sorumlulu, başlamamış ve kullanıcının yeniden atayabildiği iş taşınır. Alıcılar, görev penceresindeki
   sorumlu seçicinin sunduğu kişilerdir. Ortak iş her sorumlusunun kuyruğunda yer tutar, taşınmaz.
 - Kişinin yükü ve temposu görünen **bütün** işlerinden çıkar; kapsam tek projeye daraltılınca kişi boş görünmez.
+- Tempo, son 12 haftanın bitişlerinden okunur. Kişinin kaydı daha yeniyse ilk işinin geldiği haftadan sayılır; açık işler de bu
+  başlangıcı belirler. Daha eski kayıtların yüklenmesi tempoyu değiştirmez.
+- Yalnız adla kayıtlı eski iş, ad rehberde tekse sorumlusunun yükünde sayılır; kimliği eksik olduğu için taşınmaz.
 - Son 12 haftada bitirdiği iş olmayan kişinin temposu bilinmez; kullanıcı eklemedikçe iş almaz. Kullanıcı istediği kişiyi dışarıda bırakır.
 - Tempo müsaitlik demek değildir: izin, uzmanlık ve öncelik kayıtta yoktur. Sayfa bunu söyler.
 
 **Doğrulama.** Çözüm, düğüm gizilleriyle en iyi olduğu kanıtlandıysa ve kısıtlarla gecikme kişi kişi, çözücünün iç durumu kullanılmadan
-yeniden hesaplanıp tutuyorsa gösterilir. Kanıtlanamayan seçenek gösterilmez. "En iyi" sözü yalnız bu modelin içindedir.
+yeniden hesaplanıp tutuyorsa gösterilir. Kanıtlanamayan seçenek gösterilmez. Hiçbir devri tek başına gecikmeyi azaltmayan seçenek de
+gösterilmez, çünkü devirler tek tek onaylanır ve böyle bir dağılıma başlanamaz. "En iyi" sözü yalnız bu modelin içindedir.
 
 **Devret** tek başına gecikmeyi azaltan bir işi listede onay isteyerek devreder. Diğer öneriler kuyruk değişince yeniden değerlendirilir. Toplu uygulama ve kendiliğinden atama yoktur.
 
@@ -126,7 +132,9 @@ Kenar çubuğunda **İzle** grubundadır. Üç düzen Ayarlar › Düzen'den se�
 | **Pano** | Öngörü, Senaryolar ve Dengeleme sekmeleri; Ana sayfadaki bileşen düzeneği |
 
 - Sıra her yerde aynıdır: soru, tek cümlelik yanıt, kanıt, gidilecek işler. Cümleleri kural kurar (`decisionText.js`), model yazmaz.
-- **Kapsam**: İşlerim, Ekibim, Tümü ve kurumsal süzgeç yalnız görünen işleri daraltır.
+- **Kapsam**: İşlerim, Ekibim, Tümü ve kurumsal süzgeç yalnız görünen işleri daraltır. Başka sayfadan gelen kurumsal kapsam yalnız bu
+  sayfada geçerlidir, ortak süzgeci değiştirmez.
+- Hiçbir kola girmeyen açık işler (sorumlusu yok ya da görünmüyor) birikme cümlesinde sayısıyla söylenir.
 - Gözlenen çizgi dolu, öngörü kesikli ve aralığı açık zeminli, varsayım altın rengidir. Turuncu yalnız bugünü gösterir. Göstergede yalnız
   çizimde bulunan işaretler yer alır.
 
@@ -146,7 +154,8 @@ kendi düzeni, görevi değişince de korunur.
 | Yüzey | Ne gösterir |
 | --- | --- |
 | Ana sayfa | **Açık iş öngörüsü** ekip lideri ve üstünün Standart düzenindedir; **Gecikme olasılığı** katalogdadır. Değiştirilmiş düzenlere eklenmez |
-| Ekip | **Dağılımı dengele**, Dengeleme bölümünü açar |
+| Ekip | **Dağılımı dengele**, Dengeleme bölümünü o sayfadaki birim seçimiyle açar |
+| Plan görünümleri | Öngörü düğmesi çalışma alanının öngörüsünü açar; plan süzgeçleri uygulanmaz. Yalnız kendi işlerinizi listeliyorsanız **İşlerim** açılır |
 | Projeler · Özet, Raporlar | Temsil edilebilir kapsamla geçiş yapılır. Rapor tarih süzgeci öngörünün gözlem penceresini değiştirmez. |
 | Bilgin | `rota_work_forecast` ([Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) §10.20). Sayfa, soruyu Bilgin'in yazma alanına koyar; gönderen kullanıcıdır |
 | Yönetici Raporu | Yapılandırmada geçiş. Kanıt paketi değişmedi: öngörü ve senaryo sayıları rapora girmez |

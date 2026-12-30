@@ -427,6 +427,7 @@ export function normalizeStudioFailure(error) {
 
 const AUTH_CHANGE_CODES = new Set(['AUTHORIZATION_CHANGED', 'UNAUTHORIZED', 'FORBIDDEN', 'SESSION_REQUIRED']);
 const SCOPE_LOSS_TOOL_CODES = new Set(['NOT_FOUND', 'UNSUPPORTED_SCOPE', 'INVALID_ARGUMENTS']);
+const INCOMPLETE_COMPARISON_CODES = new Set([TOOL_ERROR_CODES.RESULT_TOO_LARGE, TOOL_ERROR_CODES.UNSUPPORTED_SCOPE]);
 
 /** Kanıtın hangi alanlarının farklı geldiğini yalnızca alan adıyla günlüğe yazar; kayıt içeriği, kimlik ya da kişi taşınmaz. */
 function logEvidenceChange(before, after) {
@@ -447,8 +448,9 @@ async function evidenceUnchanged(entry, deps, signal) {
   try {
     current = await evidenceRequest(entry, deps, signal);
   } catch (error) {
-    // Toplama sürerken bir atama ya da kayıt değişmiş veya kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
-    if (error instanceof ReportRequestError || (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE)) return null;
+    // Toplama sürerken bir kayıt değişmiş, seçilen birimin adı değişmiş veya kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
+    if (error instanceof ReportRequestError || (error instanceof ToolError && INCOMPLETE_COMPARISON_CODES.has(error.code))
+      || (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED')) return null;
     throw error;
   }
   const { evidencePackage, serverContext } = current;
@@ -456,7 +458,8 @@ async function evidenceUnchanged(entry, deps, signal) {
     throw new ServerPersistenceError('FORBIDDEN', 'Kanıt başka bir kimlik ya da rıza için toplandı.');
   }
   if (evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti) return true;
-  logEvidenceChange(entry.evidencePackage, evidencePackage);
+  // Taslağın süresi karşılaştırma sürerken dolduysa ilk paket bırakılmıştır.
+  if (entry.evidencePackage) logEvidenceChange(entry.evidencePackage, evidencePackage);
   return false;
 }
 
@@ -1275,10 +1278,11 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       throw mapGenerationError(error);
     }
   }
-  const choices = await modelChoices(config, deps);
-  if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {
+  const requireModel = async () => {
+    if ((await modelChoices(config, deps)).some(({ kimlik }) => kimlik === studio.yazim.model)) return;
     throw new StudioError('STUDIO_MODEL_UNAVAILABLE', `${STUDIO_LABELS.model[studio.yazim.model]} model kullanılamıyor. Başka bir model seçin.`, { model: studio.yazim.model });
-  }
+  };
+  await requireModel();
   const assets = structureAssets ?? await requireStudioAssets(deps);
   if (studio.yapi) requireStructuredStudioTemplate(assets, {
     narrativeSections: (studio.yapi.bolumler?.length ?? REPORT_CANONICAL_NARRATIVE_SECTIONS.length) - studio.yazim.kapali_bolumler.length
@@ -1337,7 +1341,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       if (status !== 'ok') return false;
       (revalidationSignal ?? signal)?.throwIfAborted();
       validatePlacement(deps.now().getTime());
-      return (await modelChoices(config, deps)).some(({ kimlik }) => kimlik === studio.yazim.model);
+      await requireModel();
+      return true;
     };
     const written = await deps.writeDraft({
       evidencePackage,

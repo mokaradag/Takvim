@@ -22,9 +22,22 @@ const Z80 = 1.2816;
 const measurable = (item) => item.due != null && item.arrival != null && item.arrival > COUNTED_FROM && item.arrival <= item.due;
 const missed = (item) => item.finish == null || item.finish > item.due;
 
+const isRestDay = (workday, day) => workday(day) === workday(day - 1);
+
+/**
+ * Günün, termine kadar olan tatil dizisindeki yeri: ilk iş gününe kaç tatil günü var? İş gününde sıfırdır.
+ * İş günü sayısı cumartesi ile pazarı ayıramaz; pazar günü sorulan soru cumartesi biteni açık saymamalıdır.
+ */
+function restDays(workday, day, due) {
+  let next = day;
+  while (next <= due && isRestDay(workday, next)) next += 1;
+  return next - day;
+}
+
 /**
  * Sonucu `asOf` gününün sonunda belli olan işler; sonrasının bilgisi modele sızmaz.
- * `lead` işe tanınan, `spare` iş bittiğinde termine kalan iş günüdür.
+ * `lead` işe tanınan süredir; benzerlik ölçüsü olarak en az bir gündür, `given` ise ham iş günü
+ * sayısıdır. `spare` ve `idle`, iş bittiğinde termine kalan yerdir (bkz. `restDays`).
  *
  * `tables`, aynı kalan süre için yapılan sayımları saklar: binlerce açık iş yalnız
  * birkaç yüz farklı soru sorar.
@@ -36,24 +49,29 @@ export function deadlineHistory(items, workday, asOf = -1) {
     if (!measurable(item) || item.due > asOf || item.due < HISTORY_START || (item.created != null && item.created > asOf)) continue;
     // Pencereden önce bitmiş iş her yüklemede bulunmaz; kayıt ne kadar eskiye gidiyorsa sonuç ona göre değişmemelidir.
     if (item.finish != null && item.finish < HISTORY_START) continue;
+    const given = workdaysBetween(workday, item.arrival, item.due);
+    const late = missed(item);
     rows.push({
-      item, lead: Math.max(1, workdaysBetween(workday, item.arrival, item.due)), late: missed(item),
-      spare: item.finish == null || item.finish > asOf ? -Infinity
-        : workdaysBetween(workday, item.finish, item.due) + Number(workday(item.finish) === workday(item.finish - 1) && item.finish < item.due)
+      item, late, given, lead: Math.max(1, given), restDue: isRestDay(workday, item.due),
+      spare: late ? -Infinity : workdaysBetween(workday, item.finish, item.due), idle: late ? 0 : restDays(workday, item.finish, item.due)
     });
   }
   return { rows, tables: new Map() };
 }
 
-/** O gün henüz gelmemiş ya da zaten bitmiş iş, "bu kadar gün kala açık" sorusunun konusu değildir. */
-const comparable = (row, planned, left) => row.item.planned === planned && row.lead >= left && row.spare <= left;
+/**
+ * O gün henüz gelmemiş ya da zaten bitmiş iş, "bu kadar gün kala açık" sorusunun konusu değildir.
+ * Termini iş gününde olan işin, terminine sıfır iş günü kalan bir günü yoktur.
+ */
+const comparable = (row, planned, { left, rest }) => row.item.planned === planned && (left ? row.given >= left : row.restDue)
+  && (row.spare < left || (row.spare === left && row.idle <= rest));
 
-/** Termine `left` iş günü kala açık olan işlerin, tanınan süreye göre birikimli sayıları. */
-function leadTable(history, planned, left) {
-  const key = `${planned ? 't' : 'i'}${left}`;
+/** Termine aynı yerde açık olan işlerin, tanınan süreye göre birikimli sayıları. */
+function leadTable(history, planned, at) {
+  const key = `${planned ? 't' : 'i'}${at.left}:${at.rest}`;
   let table = history.tables.get(key);
   if (table) return table;
-  const rows = history.rows.filter((row) => comparable(row, planned, left));
+  const rows = history.rows.filter((row) => comparable(row, planned, at));
   const size = rows.reduce((longest, row) => Math.max(longest, row.lead), 0) + 1;
   table = { all: new Int32Array(size), late: new Int32Array(size) };
   for (const row of rows) {
@@ -81,11 +99,12 @@ const leadRange = (lead) => [Math.ceil(lead / LEAD_RATIO), lead * LEAD_RATIO];
  */
 export function lateRisk(history, item, workday, from = 0) {
   if (!measurable(item)) return null;
-  if (item.due < from) return { probability: 1, low: 1, high: 1, left: 0, lead: 0, late: 0, size: 0 };
+  if (item.due < from) return { probability: 1, low: 1, high: 1, left: 0, rest: 0, lead: 0, late: 0, size: 0 };
   // Günü gelmemiş tekrar ancak geldiği gün başlayabilir.
-  const left = workdaysBetween(workday, Math.max(from, item.arrival), item.due);
+  const start = Math.max(from, item.arrival);
+  const at = { left: workdaysBetween(workday, start, item.due), rest: restDays(workday, start, item.due) };
   const lead = Math.max(1, workdaysBetween(workday, item.arrival, item.due));
-  const table = leadTable(history, item.planned, left);
+  const table = leadTable(history, item.planned, at);
   const last = table.all.length - 1;
   const total = table.all[last];
   if (!total) return null;
@@ -96,13 +115,13 @@ export function lateRisk(history, item, workday, from = 0) {
   const general = (table.late[last] + 1) / (total + 2);
   const weight = size + PRIOR_WEIGHT;
   const probability = (late + PRIOR_WEIGHT * general) / weight;
-  return { probability, ...wilson(probability, weight), left, lead, late, size };
+  return { probability, ...wilson(probability, weight), ...at, lead, late, size };
 }
 
 /** Olasılığın dayandığı benzer işler; kanıt istendiğinde aynı ölçütle okunur. */
-export function similarItems(history, item, { left, lead }) {
+export function similarItems(history, item, { left, rest, lead }) {
   const [shortest, longest] = leadRange(lead);
-  return history.rows.filter((row) => comparable(row, item.planned, left) && row.lead >= shortest && row.lead <= longest).map((row) => row.item);
+  return history.rows.filter((row) => comparable(row, item.planned, { left, rest }) && row.lead >= shortest && row.lead <= longest).map((row) => row.item);
 }
 
 /** Payın %80 güven aralığı (Wilson); küçük örnekte sıfıra ya da bire yapışmaz. */

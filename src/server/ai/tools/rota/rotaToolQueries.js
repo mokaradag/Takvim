@@ -1592,6 +1592,18 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   DROP TABLE #AiScopeProjects;`;
 
 /**
+ * Verilen projelerden kullanıcının kapsamında bulunmayan ve kapatılmış ya da silinmiş olanların sayısı. Gizli görev sayımı gibi
+ * yalnızca sayı döner; proje adı, kodu ya da kimliği açıklanmaz.
+ */
+export const AI_TOOL_REPORT_CLOSED_PROJECTS_SQL = `/* rota-ai-tool:report-closed-projects */
+${REPORT_SCOPE_PROJECTS_UNBOUNDED}
+  SELECT COUNT(*) AS ClosedCount
+  FROM STRING_SPLIT(@projectIds, ',') requested
+  WHERE NOT EXISTS (SELECT 1 FROM #AiScopeProjects v WHERE v.ProjectId = TRY_CONVERT(uniqueidentifier, requested.value))
+    AND NOT EXISTS (SELECT 1 FROM dbo.MR_Projects p WHERE p.ProjectId = TRY_CONVERT(uniqueidentifier, requested.value) AND p.IsActive = 1);
+  DROP TABLE #AiScopeProjects;`;
+
+/**
  * Aşama 4I-A — Çok projeli rapor seçicilerini (1–25 proje: GUID, kod veya ad) tek sorguda çözer.
  * Proje analiz sınırından (`@analysisMaxRows`) önce seçicileri uygular; yetkisiz veya pasif projeler
  * `#AiScopeProjects` üzerinden dışlanır.

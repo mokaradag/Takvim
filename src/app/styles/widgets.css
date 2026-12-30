@@ -1682,6 +1682,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   outline: none;
   background: var(--bg-elev);
   box-shadow: 0 0 0 1px var(--border), var(--shadow-lg);
+  container: widget / inline-size;
 }
 
 /* Liste ve tablo içeriği kadar yer tutar; grafik ise verilen yüksekliği doldurur. */

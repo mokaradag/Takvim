@@ -1,3 +1,5 @@
+import { HISTORY_START } from './history.js';
+
 /**
  * İş yükü dengeleme: hangi işler kime geçerse beklenen gecikme en çok azalır?
  *
@@ -20,18 +22,19 @@ export const QUEUE_WEEKS = 26;
 /**
  * Kişi başına haftalık tamamlanan iş; `items` ekibin geçmişidir. `known`, tempoyu
  * kişinin kendi bitirdiği bir işin desteklediğini söyler; yoksa değer yalnız ekip
- * ortalamasına yaslanır.
+ * ortalamasına yaslanır. Gözlem süresi, her yüklemede bulunan işlerden okunur: gelmiş
+ * açık işler ve geçmiş penceresinde bitenler. Sonradan yüklenen eski kayıt tempoyu değiştirmez.
  */
 export function observedPace(items, personIds, weeks = 12) {
   const since = 1 - weeks * 7;
   const people = new Map(personIds.map((id) => [id, { done: 0, first: 0 }]));
   for (const { task, arrival, finish } of items) {
-    if (finish == null) continue;
+    if (finish == null ? arrival > 0 : finish < HISTORY_START) continue;
     for (const id of task.assigneeIds || []) {
       const person = people.get(String(id));
       if (!person) continue;
       person.first = Math.min(person.first, arrival ?? since);
-      if (finish >= since) person.done += 1;
+      if (finish != null && finish >= since) person.done += 1;
     }
   }
   const seen = (person) => Math.min(weeks, Math.ceil((1 - person.first) / 7));

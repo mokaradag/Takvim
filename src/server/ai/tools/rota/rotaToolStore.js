@@ -20,6 +20,7 @@ import {
   AI_TOOL_REPORT_TASK_NOTES_SQL,
   AI_TOOL_REPORT_NOTE_AUDIT_SQL,
   AI_TOOL_REPORT_SCOPE_ROSTER_SQL,
+  AI_TOOL_REPORT_CLOSED_PROJECTS_SQL,
   AI_TOOL_REPORT_HIDDEN_TASKS_SQL,
   AI_TOOL_REPORT_PROJECT_OPTIONS_SQL,
   AI_TOOL_REPORT_PROJECT_SELECTORS_SQL,
@@ -556,6 +557,18 @@ export async function readReportProjectOptions(executor, scope, { maxRows = 300 
   const [[count] = [], rows = []] = recordsets(await request.query(AI_TOOL_REPORT_PROJECT_OPTIONS_SQL));
   const total = Number(count?.Total || 0);
   return { total, truncated: total > rows.length, rows };
+}
+
+/** Verilen projelerden artık etkin olmayanların sayısı; kullanıcıya açık olmayan proje de sayılır, adı dönmez. */
+export async function readClosedProjectCount(executor, scope, projectIds) {
+  if (!projectIds.length) return 0;
+  const request = executor.request();
+  request.input('sicil', sql.Int, scope.sicil);
+  request.input('isAdmin', sql.Bit, scope.isAdmin ? 1 : 0);
+  request.input('scopeProjects', sql.NVarChar(sql.MAX), scope.projectTokens);
+  request.input('projectIds', sql.NVarChar(sql.MAX), projectIds.join(','));
+  const [[row]] = recordsets(await request.query(AI_TOOL_REPORT_CLOSED_PROJECTS_SQL));
+  return Number(row.ClosedCount);
 }
 
 /**

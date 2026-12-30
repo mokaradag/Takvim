@@ -58,11 +58,12 @@ export function agingAnswer({ aging, open }) {
   return aging.rows.some((row) => row.share != null) ? `Olağandan uzun süren iş yok${note}` : 'Süreleri karşılaştıracak kadar biten iş yok';
 }
 
-export function pressureAnswer(groups, noun) {
+export function pressureAnswer(groups, noun, ungrouped = 0) {
   const growing = groups.filter((group) => group.state === 'growing');
-  if (!groups.some((group) => group.state !== 'unknown')) return 'Karşılaştırma için yeterli geçmiş yok';
   const missing = groups.filter((group) => group.state === 'unknown').length;
-  const note = missing ? `. ${missing} ${noun} için geçmiş yetersiz` : '';
+  const outside = ungrouped ? `. ${ungrouped} açık iş, sorumlusu olmadığı ya da görünmediği için karşılaştırmaya girmedi` : '';
+  if (missing === groups.length) return `Karşılaştırma için yeterli geçmiş yok${outside}`;
+  const note = `${missing ? `. ${missing} ${noun} için geçmiş yetersiz` : ''}${outside}`;
   if (!growing.length) return `Belirgin biçimde iş biriken ${noun} yok${note}`;
   const first = growing.reduce((fastest, group) => (group.net > fastest.net ? group : fastest));
   return growing.length === 1
@@ -92,9 +93,13 @@ export function changeAnswer(outlook, today) {
     : `${week} haftasıyla biten sekiz haftada ${signal.label} ortanın ${signal.side > 0 ? 'üstünde' : 'altında'} kaldı`;
 }
 
-/** Hedefe %80 olasılıkla inmek için ne gerekir? */
-export function goalAnswer({ forecast, readiness }, { target, chance, tempo }) {
+/** Hedefe %80 olasılıkla inmek için ne gerekir? Açık iş zaten o düzeydeyse soru inmek değil, orada kalmaktır. */
+export function goalAnswer({ forecast, readiness }, { target, chance, tempo, reached }) {
   if (!forecast) return reasonText(readiness.reasons[0]);
+  if (reached) {
+    if (chance.probability >= 0.8) return `Bugünkü gidişle açık iş ${forecast.length} hafta sonra da ${target} düzeyini aşmayabilir`;
+    return tempo ? `Açık işin ${forecast.length} hafta sonra da ${target} düzeyini aşmaması için tempo değişimi ${signedPercent(tempo.percent)} olmalı` : `Açık işin ${forecast.length} hafta sonra da ${target} düzeyini aşmaması için tempoyu iki katına çıkarmak yetmiyor`;
+  }
   if (chance.probability >= 0.8) return `Bugünkü gidişle ${forecast.length} haftada ${target} açık işe inilebilir`;
   return tempo ? `${forecast.length} haftada ${target} açık işe inmek için tempo değişimi ${signedPercent(tempo.percent)} olmalı` : `${forecast.length} haftada ${target} açık işe inmek için tempoyu iki katına çıkarmak da yetmiyor`;
 }

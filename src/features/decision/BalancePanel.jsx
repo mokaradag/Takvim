@@ -5,24 +5,32 @@ import { RangeInput } from '../../components/RangeInput.jsx';
 import { Avatar } from '../../components/ui.jsx';
 import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { fmt } from '../../scheduling/dates/index.js';
-import { QUEUE_WEEKS, queueOf } from '../../scheduling/flow/allocation.js';
+import { QUEUE_WEEKS } from '../../scheduling/flow/allocation.js';
 import { EmptyNote, useHome, useSize } from '../dashboard/widgets/parts.jsx';
+import { improvesQueue } from './balanceProblem.js';
 import { decimal } from './decisionText.js';
 import { niceTicks } from './TimeChart.jsx';
 
 /** Kuyruk sayılan haftalara sığmıyorsa gecikme en az bu kadardır. */
 const delayText = (delay, beyond) => `${delay}${beyond ? '+' : ''}`;
 
-export function balanceAnswer({ problem, options, plan, suggested, pending }) {
+/** Sorun kurulamadıysa nedeni: yetki var ama hiç kimsenin temposu bilinmiyorsa eksik olan kişi değil geçmiştir. */
+const missingText = ({ paceless }) => (paceless ? 'Ekibinizde son 12 haftada biten iş yok; tempo bilinmediği için taşıma önerisi hesaplanamıyor'
+  : 'Taşıma önerisi, atama yetkiniz olan en az iki kişi arasında hazırlanır');
+
+/** Kazandıran seçenekler varken taşımasız seçenek kullanıcının kendi seçimidir. */
+export const movesDeclined = ({ options, plan }) => !plan.moves.length && options.length > 1;
+
+export function balanceAnswer({ problem, options, plan, suggested, pending, paceless }) {
   if (pending) return 'Öneriyi görmek için açın';
-  if (!problem) return 'Taşıma önerisi, atama yetkiniz olan en az iki kişi arasında hazırlanır';
+  if (!problem) return missingText({ paceless });
   if (!problem.jobs.length) return 'Kuyruk hesabına giren iş yok';
   if (!plan) return 'Öneriyi görmek için açın';
   const now = options[0].delay;
   if (!now && !plan.beyond.before) return 'Dağılım yeterli: işler sorumlusunun temposuna sığıyor';
   const today = delayText(now, plan.beyond.before);
   if (plan.beyond.before && options.length < 2) return `Kuyruk 26 haftayı aşıyor. Gecikme en az ${now} hafta`;
-  if (!suggested && options.length < 2) return `Beklenen gecikme ${today} hafta; taşımak bunu azaltmıyor`;
+  if (!suggested && options.length < 2) return `Beklenen gecikme ${today} hafta; tek başına yapılıp bunu azaltan bir devir yok`;
   if (!plan.moves.length) return `Taşıma seçilmedi. Beklenen gecikme ${today} hafta`;
   return `${plan.moves.length} taşımayla beklenen toplam gecikme ${today} haftadan ${delayText(plan.delay, plan.beyond.after)} haftaya iner`;
 }
@@ -40,7 +48,7 @@ export function BalancePart({ balance, children }) {
     const frame = requestAnimationFrame(() => { timer = setTimeout(request); });
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [waiting, request]);
-  if (!problem && !waiting) return <EmptyNote missing>Taşıma önerisi, atama yetkiniz olan en az iki kişi arasında hesaplanır.</EmptyNote>;
+  if (!problem && !waiting) return <EmptyNote missing>{missingText(balance)}.</EmptyNote>;
   return plan ? children : <p className="widget-empty" role="status">Öneri hesaplanıyor…</p>;
 }
 
@@ -72,7 +80,7 @@ export function Frontier({ balance }) {
           </svg>
         )}
       </div>
-      <RangeInput aria-label="Taşıma seçeneği" min={0} max={options.length - 1} value={step} disabled={options.length < 2} aria-valuetext={`${moves.length} taşıma, ${delay} hafta gecikme`} onChange={(event) => choose(Number(event.target.value))} />
+      <RangeInput aria-label="Taşıma seçeneği" min={0} max={options.length - 1} value={step} disabled={options.length < 2} aria-valuetext={`${moves.length} taşıma, ${plan.beyond.after ? 'en az ' : ''}${delay} hafta gecikme`} onChange={(event) => choose(Number(event.target.value))} />
     </div>
   );
 }
@@ -88,6 +96,7 @@ export function limitsText({ problem, plan }) {
   return [
     parts.length > 0 && `${parts.join(', ')}; bunlar hesaba girmez.`,
     outside.fixed > 0 && `${outside.fixed} iş başlamış, ortak ya da atama yetkinizin dışında; yerinde kalır.`,
+    outside.scoped > 0 && `${outside.scoped} iş seçili kapsamın dışında; yerinde kalır.`,
     plan?.beyond.before > 0 && `${plan.beyond.before} kişinin işi ${QUEUE_WEEKS} haftaya sığmıyor; + işaretli gecikme en az o kadardır.`
   ].filter(Boolean).join(' ');
 }
@@ -126,16 +135,6 @@ const queueTime = ({ weeks, overflow }) => (overflow ? `${QUEUE_WEEKS} haftadan 
 
 const Person = ({ person }) => <span className="move-person"><Avatar name={person.name} person={person} size="xs" />{person.name}</span>;
 
-function improvesQueue(giver, taker, week) {
-  const remaining = [...giver.before.dues];
-  const index = remaining.indexOf(week);
-  if (index < 0 || !taker.receives) return false;
-  remaining.splice(index, 1);
-  const source = queueOf(remaining, giver.slots);
-  const target = queueOf([...taker.before.dues, week], taker.slots);
-  return !target.overflow && source.delay + target.delay < giver.before.delay + taker.before.delay;
-}
-
 export function MoveList({ balance }) {
   const { openTask } = useHome();
   const { plan, quick } = balance;
@@ -145,7 +144,7 @@ export function MoveList({ balance }) {
   return (
     <div className="move-list">
       <ActionNotice notice={quick.notice} onDismiss={quick.dismiss} />
-      {!plan.moves.length && <EmptyNote>Taşınacak iş yok.</EmptyNote>}
+      {!plan.moves.length && <EmptyNote>{movesDeclined(balance) ? 'Taşıma seçilmedi.' : 'Taşınacak iş yok.'}</EmptyNote>}
       <ul>
         {plan.moves.slice(0, limit).map((move) => {
           const { job, from, to } = move;

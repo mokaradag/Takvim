@@ -5,7 +5,7 @@ import { count, share, text } from '../dashboard/widgets/index.jsx';
 import { BREAKDOWNS } from './decisionScope.js';
 import { agingAnswer, chanceOf, changeAnswer, flowAnswer, goalAnswer, outlookAnswer, pressureAnswer, riskAnswer, whole } from './decisionText.js';
 import { AgingList, ChangeChart, DriversChart, Insufficient, OutlookChart, PressureList, RatesChart, RiskList } from './outlookViews.jsx';
-import { BalancePart, BalanceRows, Frontier, MoveList, balanceAnswer, limitsText } from './BalancePanel.jsx';
+import { BalancePart, BalanceRows, Frontier, MoveList, balanceAnswer, limitsText, movesDeclined } from './BalancePanel.jsx';
 import { RecoveryPlan, ScenarioTable } from './ScenarioPanel.jsx';
 
 const weekRow = (today) => ({ key: 'week', label: 'Hafta sonu', type: 'number', value: (row) => row.end, render: (row) => fmtAxisDate(addDays(today, row.end)) });
@@ -41,7 +41,8 @@ export const DECISION_VIEWS = Object.freeze({
     select: ({ outlook, today }) => ({ outlook, today }), finding: ({ outlook }) => outlookAnswer(outlook),
     legend: [['is-open', 'Gözlenen', recorded], ['is-forecast', 'Öngörü', forecasted], ['is-band', '%50 ve %80 aralık', forecasted]],
     about: 'Son 26 haftada gelen ve biten iş ile eldeki işin tempoya etkisi okunur; gözlenen haftalar 2.000 kez yeniden örneklenerek gelecek kurulur. Bilinen tekrarlar kendi haftasında eklenir.',
-    table: ({ outlook, today }) => ({ rows: (outlook.forecast ?? []).map((week, index) => ({ end: (index + 1) * 7, week })), columns: [weekRow(today), count('mid', 'Orta değer', ({ week }) => whole(week.open[2])), count('low', '%80 alt', ({ week }) => whole(week.open[0])), count('high', '%80 üst', ({ week }) => whole(week.open[4]))] })
+    // Öngörü yoksa tablo, çizimdeki gözlenen haftaları yazar; "Kayıt yok" yalnız gerçekten kayıt yokken okunur.
+    table: ({ outlook, today }) => (!outlook.forecast ? { rows: [...outlook.recent].reverse(), columns: [weekRow(today), count('open', 'Açık iş', (week) => week.open)] } : { rows: outlook.forecast.map((week, index) => ({ end: (index + 1) * 7, week })), columns: [weekRow(today), count('mid', 'Orta değer', ({ week }) => whole(week.open[2])), count('low', '%80 alt', ({ week }) => whole(week.open[0])), count('high', '%80 üst', ({ week }) => whole(week.open[4]))] })
   },
   rates: {
     View: RatesChart, question: 'Gelen işi karşılayabiliyor muyuz?', area: 'forecast', icon: 'Activity',
@@ -65,7 +66,7 @@ export const DECISION_VIEWS = Object.freeze({
   },
   pressure: {
     View: PressureList, fluid: true, question: 'İş nerede birikiyor?', area: 'forecast', icon: 'Hierarchy',
-    select: ({ groups, breakdown, breakdowns, setBreakdown }) => ({ groups, breakdown, breakdowns, setBreakdown, noun: BREAKDOWNS[breakdown]?.noun ?? 'kol' }), finding: ({ groups, noun }) => pressureAnswer(groups, noun),
+    select: ({ groups, ungrouped, breakdown, breakdowns, setBreakdown }) => ({ groups, ungrouped, breakdown, breakdowns, setBreakdown, noun: BREAKDOWNS[breakdown]?.noun ?? 'kol' }), finding: ({ groups, noun, ungrouped }) => pressureAnswer(groups, noun, ungrouped),
     legend: [['is-load', 'Kaç haftalık iş'], ['is-net', 'Net akış ve %80 aralığı']],
     about: 'Son 12 haftanın net akışı sıfırın bütünüyle üstünde kalan kol “birikiyor” sayılır. Ortak iş, sorumlularının her kolunda sayılır.',
     table: ({ groups }) => ({ rows: groups, columns: [text('name', 'Kol', (group) => group.name), count('open', 'Açık iş', (group) => group.open), count('weeks', 'Kaç haftalık', (group) => (group.weeksOfWork == null ? null : Math.round(group.weeksOfWork * 10) / 10)), count('net', 'Net akış', (group) => (group.net == null ? null : Math.round(group.net * 10) / 10))] })
@@ -101,8 +102,8 @@ export const DECISION_VIEWS = Object.freeze({
       const labels = { demand: 'gelen işe', tempo: 'tamamlama temposuna', burst: 'ek işe', away: 'kişilerin varlığına' };
       return `En çok ${labels[first.id]} bağlı`;
     },
-    legend: [['is-driver', 'Geçmişte görülen aralık', ({ drivers }) => drivers.length > 0], ['is-base', 'Bugünkü gidiş', ({ drivers }) => drivers.length > 0]],
-    about: 'Her varsayım tek başına, dört haftalık ortalamalarının geçmişteki %10 ve %90 ucuna çekilir.'
+    legend: [['is-driver', 'Denenen aralık', ({ drivers }) => drivers.length > 0], ['is-base', 'Bugünkü gidiş', ({ drivers }) => drivers.length > 0]],
+    about: 'Her varsayım tek başına denenir. Gelen iş ve tempo, dört haftalık ortalamalarının geçmişteki %10 ve %90 ucuna çekilir. Ek iş, tek haftada görülen en büyük fazlalıktır. Yokluk, en çok iş bitiren kişinin dört hafta olmadığını varsayar.'
   },
   recovery: {
     View: Recovery, question: 'Hedefe inmek için ne gerekir?', area: 'scenario', icon: 'Target',
@@ -124,7 +125,7 @@ export const DECISION_VIEWS = Object.freeze({
   },
   moves: {
     View: withPlan(MoveList), fluid: true, question: 'Hangi işler kime geçmeli?', area: 'balance', icon: 'ArrowRight',
-    select: ({ balance }) => ({ balance }), finding: ({ balance }) => (!balance.plan ? balanceAnswer(balance) : balance.plan.moves.length ? `${balance.plan.moves.length} iş için öneri; hiçbiri siz onaylamadan değişmez` : 'Taşınması gereken iş yok')
+    select: ({ balance }) => ({ balance }), finding: ({ balance }) => (!balance.plan ? balanceAnswer(balance) : balance.plan.moves.length ? `${balance.plan.moves.length} iş için öneri; hiçbiri siz onaylamadan değişmez` : movesDeclined(balance) ? 'Taşıma seçilmedi' : 'Taşınması gereken iş yok')
   }
 });
 
@@ -135,7 +136,7 @@ export function applicableQuestions({ outlook, groups, balance }) {
     ...(outlook.control ? ['change'] : []),
     ...(outlook.forecast ? ['scenario', 'comparison', 'drivers', 'recovery'] : []),
     ...(groups.length > 1 ? ['pressure'] : []),
-    ...(balance.problem || balance.pending ? ['balance', 'frontier', 'moves'] : [])
+    ...(balance.problem || balance.pending ? ['balance', 'frontier', 'moves'] : balance.paceless ? ['balance'] : [])
   ]);
 }
 

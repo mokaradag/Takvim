@@ -10,10 +10,9 @@ import { hazardTable, survivalCurve, survivalDay } from './survival.js';
  * sekizi bu kadar uzun sürdü" demektir.
  */
 
-const MAX_AGE = 260;
 /** Bu paya eşit veya daha düşük payla ulaşılan yaş olağandışıdır. */
 export const UNUSUAL_SHARE = 0.1;
-/** Eğrinin o yaşta en az bu kadar işe dayanması gerekir; altında sonuç söylenmez. */
+/** Eğrinin ilk günden o yaşa kadar her gün en az bu kadar işe dayanması gerekir; destek koparsa sonrası için sonuç söylenmez. */
 export const MIN_AT_RISK = 10;
 
 function durationCurve(items, workday) {
@@ -22,8 +21,10 @@ function durationCurve(items, workday) {
     // Hafta sonu gelip aynı gün biten iş de bir gün sürmüş sayılır.
     exit: Math.max(1, workdaysBetween(workday, arrival, finish ?? 0)), event: finish != null
   }));
-  const points = survivalCurve(hazardTable(spells, 1, MAX_AGE));
-  return { size: spells.filter((spell) => spell.event).length, points, half: survivalDay(points, 0.5), most: survivalDay(points, 0.15) };
+  // Eğri gözlenen en uzun yaşa kadar uzanır; iş günü sayacının aralığı onu kendiliğinden sınırlar.
+  const points = survivalCurve(hazardTable(spells, 1, spells.reduce((longest, spell) => Math.max(longest, spell.exit), 1)));
+  const gap = points.findIndex((point) => point.atRisk < MIN_AT_RISK);
+  return { supported: gap < 0 ? points.length : gap, size: spells.filter((spell) => spell.event).length, points, half: survivalDay(points, 0.5), most: survivalDay(points, 0.15) };
 }
 
 export function workAging(items, open, workday) {
@@ -33,7 +34,7 @@ export function workAging(items, open, workday) {
     const age = Math.max(1, workdaysBetween(workday, item.arrival, 0));
     // `age` gününe açık ulaşan işlerin payı, bir önceki günün sonundaki paydır.
     const lowerBound = item.arrival <= COUNTED_FROM;
-    const enough = !lowerBound && curve.points[age - 1]?.atRisk >= MIN_AT_RISK;
+    const enough = !lowerBound && age <= curve.supported;
     const share = enough ? (age === 1 ? 1 : curve.points[age - 2].survival) : null;
     return {
       item, age, lowerBound, share, unusual: share != null && share <= UNUSUAL_SHARE + Number.EPSILON,

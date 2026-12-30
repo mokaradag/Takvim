@@ -104,6 +104,7 @@ export function factPresentation(fact, locale = 'tr') {
     assignment: { visible: ['Görünür sorumlusu var', 'Has a visible assignee'], unassigned: ['Sorumlusuz', 'Unassigned'],
       unresolved: ['Sorumlu kaydı çözülemiyor', 'Assignee record unresolved'], undisclosed: ['Sorumlu bilgisi gösterilemiyor', 'Assignee not disclosed'] },
     readiness: { ready: ['Yeterli geçmiş var', 'Enough history'], short: ['Sınırlı; kayıtlar altı aydan kısa', 'Limited; the records cover less than six months'],
+      untested: ['Sınırlı; geçmiş haftalarla sınanamadı', 'Limited; it could not be tested against past weeks'],
       skill: ['Sınırlı; geçmişte bugünkü düzeyin süreceğini varsaymaktan daha isabetli olmadı', 'Limited; in the past it was no more accurate than assuming today’s level continues'],
       coverage: ['Sınırlı; geçmişte aralık gerçekleşene göre dar kaldı', 'Limited; past ranges were too narrow'], undated: ['Sınırlı; bazı işlerin geliş ya da bitiş günü yazılı değil', 'Limited; some tasks have no arrival or completion date'],
       partial: ['Sınırlı; bazı projelerin yalnızca görebildiğiniz işleri sayılıyor', 'Limited; in some projects only the tasks you can see are counted'],

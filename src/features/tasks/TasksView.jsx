@@ -42,7 +42,7 @@ import { useTaskTableSelection } from './useTaskTableSelection.js';
  * Liste: görev tablosunu hızlı süzgeçler, sıralama ve sütun filtreleriyle gösterir.
  * Sorumlular Sicile göre sayısal sıralanır; filtre seçeneklerinin sırası korunur.
  */
-export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false, bulkPlacement }) {
+export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false, bulkPlacement, onAssigneesChange }) {
   const tasks = useTasks();
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const projects = useProjects();
@@ -57,6 +57,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
     sorumlu: assigneeId == null ? [] : [String(assigneeId)]
   });
   useTaskAssigneeIntent(assigneeId, setColFilter);
+  useEffect(() => { onAssigneesChange?.(colFilter.sorumlu); }, [colFilter.sorumlu, onAssigneesChange]);
   const organization = useTaskOrganizationFilter(
     tasks,
     people,

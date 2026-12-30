@@ -47,7 +47,7 @@ export function PlanViewTabs({ active, onSelect, focusActive, onOutlook }) {
           </button>
         );
       })}
-      <button type="button" className="plan-view plan-outlook" title="Bu plandaki işlerin öngörüsü" onClick={onOutlook}><Icons.Compass size={15} aria-hidden="true" /> Öngörü</button>
+      <button type="button" className="plan-view plan-outlook" title="Çalışma alanının öngörüsü (plan süzgeçleri uygulanmaz)" onClick={onOutlook}><Icons.Compass size={15} aria-hidden="true" /> Öngörü</button>
     </nav>
   );
 }

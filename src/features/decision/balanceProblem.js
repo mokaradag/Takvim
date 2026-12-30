@@ -1,10 +1,28 @@
-import { QUEUE_WEEKS, balanceWork, dueWeek, observedPace, verifyPlan, weeklySlots } from '../../scheduling/flow/allocation.js';
+import { QUEUE_WEEKS, balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, weeklySlots } from '../../scheduling/flow/allocation.js';
 import { openItems, plannedArrivals } from '../../scheduling/flow/history.js';
 
 const BALANCE_WEEKS = 8;
 
-/** Çözücünün seçeneklerinden yalnız en iyi olduğu kanıtlanan ve bağımsız denetimden geçenler gösterilir. */
-export const verifiedOptions = (problem, solve = balanceWork) => solve(problem).filter((option) => option.proven && verifyPlan(problem, option).valid);
+/** Tek başına yapılınca toplam gecikmeyi azaltan devir; kişilerin `before` kuyruğu bugünkü dağılımdır. */
+export function improvesQueue(giver, taker, week) {
+  const remaining = [...giver.before.dues];
+  const index = remaining.indexOf(week);
+  if (index < 0) return false;
+  remaining.splice(index, 1);
+  const source = queueOf(remaining, giver.slots);
+  const target = queueOf([...taker.before.dues, week], taker.slots);
+  return !target.overflow && source.delay + target.delay < giver.before.delay + taker.before.delay;
+}
+
+/** Devirler tek tek onaylanır: hiçbir devri tek başına yapılamayan dağılıma başlanamaz. */
+function startable({ people }, queues) {
+  const rows = new Map(people.map((person) => [person.id, { slots: person.slots, before: queues.get(person.id) }]));
+  return ({ moves }) => !moves.length || moves.some(({ job, from, to }) => improvesQueue(rows.get(from), rows.get(to), job.week));
+}
+
+/** Çözücünün seçeneklerinden yalnız en iyi olduğu kanıtlanan, bağımsız denetimden geçen ve başlanabilenler gösterilir. */
+export const verifiedOptions = (problem, solve = balanceWork) => solve(problem).filter((option) => option.proven && verifyPlan(problem, option).valid)
+  .filter(startable(problem, queuesOf(problem)));
 
 /**
  * Açılıştaki öneri: taşıma başına en az iki hafta kazandıran son seçenek. Daha
@@ -56,7 +74,7 @@ export function balanceProblem({ items, members, scope, toggled, canAssign, cand
     return classes.get(options);
   };
   const jobs = [];
-  const outside = { undated: 0, later: 0, fixed: 0 };
+  const outside = { undated: 0, later: 0, fixed: 0, scoped: 0 };
   for (const item of openItems(items)) {
     const { task, due } = item;
     const owners = ownersOf(task);
@@ -64,8 +82,10 @@ export function balanceProblem({ items, members, scope, toggled, canAssign, cand
     const week = dueWeek(due);
     if (week >= BALANCE_WEEKS) { outside.later += 1; continue; }
     const alone = owners.length === 1 && !(Number(task.assigneeCount) > 1);
-    const movable = alone && scope.has(String(task.id)) && task.status !== 'in_progress' && canAssign(task);
-    if (!movable) outside.fixed += 1;
+    const free = alone && task.status !== 'in_progress' && canAssign(task);
+    const movable = free && scope.has(String(task.id));
+    if (!free) outside.fixed += 1;
+    else if (!movable) outside.scoped += 1;
     const candidates = movable ? candidatesOf(task) : null;
     // Ortak iş, sorumlularının her birinin kuyruğunda yer tutar.
     for (const owner of owners) if (known.has(owner)) jobs.push({ id: alone ? task.id : `${task.id}/${owner}`, item, owner, week, due, project: String(task.projectId), candidates: candidates?.size ? candidates : null });

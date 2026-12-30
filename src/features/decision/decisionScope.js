@@ -1,3 +1,4 @@
+import { taskAssigneeOrganizationPeople } from '../../domain/organization/taskOrganizationFilter.js';
 import { directorateKey, departmentKey, orgKeyLabel, orgKeyParentLabel, unitKey } from '../../domain/organization/organizationHierarchy.js';
 
 /**
@@ -26,10 +27,33 @@ export const BREAKDOWNS = Object.freeze({
 
 const FIRST_BREAKDOWN = Object.freeze({ member: 'project', lead: 'project', manager: 'unit', director: 'department', sector: 'directorate' });
 
+/** Yalnız adla kayıtlı eski görevin sorumlusu, ad rehberde tekse kimliğiyle okunur; öteki görevler olduğu gibi kalır. */
+export const withAssigneeIds = (tasks, index) => tasks.map((task) => (task.assigneeIds?.length || !task.sorumlu?.length ? task
+  : { ...task, assigneeIds: taskAssigneeOrganizationPeople(task, index).map((person) => person.id) }));
+
+const repeated = (names) => {
+  const seen = new Set();
+  return new Set(names.filter((name) => seen.has(name) || !seen.add(name)));
+};
+
+/** Kişilerin yazılacak adı; adaşlar sicilleriyle ayrılır. */
+export function personLabels(people) {
+  const shared = repeated(people.map((person) => person.name));
+  return new Map(people.map((person) => [String(person.id), shared.has(person.name) ? `${person.name} (${person.employeeNo ?? person.id})` : person.name]));
+}
+
+/** Projelerin yazılacak adı; aynı adlılar koduyla, kod da ayırmıyorsa kimliğiyle ayrılır. */
+function projectLabels(projects) {
+  const shared = repeated(projects.map((project) => project.name));
+  const coded = projects.map((project) => (shared.has(project.name) && project.code ? `${project.name} · ${project.code}` : project.name));
+  const unresolved = repeated(coded);
+  return new Map(projects.map((project, index) => [String(project.id), unresolved.has(coded[index]) ? `${coded[index]} · ${project.id}` : coded[index]]));
+}
+
 /** Kollara göre işler; ortak iş sorumlularının her kolunda sayılır. Tek kollu kırılım karşılaştırma değildir. */
 export function breakdownsOf(items, people, projects) {
   const byId = new Map(people.map((person) => [String(person.id), person]));
-  const names = new Map(projects.map((project) => [String(project.id), project.name]));
+  const names = projectLabels(projects);
   const result = {};
   for (const [level, { keyOf }] of Object.entries(BREAKDOWNS)) {
     const groups = new Map();

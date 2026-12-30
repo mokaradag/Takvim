@@ -4,6 +4,7 @@ import { Icons } from '../../components/icons.jsx';
 import { InfoButton } from '../../components/ui-extras.jsx';
 import { Segmented } from '../../components/Segmented.jsx';
 import { reasonText } from '../../scheduling/flow/outlook.js';
+import { useAppState } from '../../state/AppStateProvider';
 import { useAllPeople, useTasks } from '../../state/hooks';
 import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterControls.jsx';
 import { useSharedTaskOrganizationFilter } from '../tasks/TaskOrganizationFilterContext.jsx';
@@ -40,11 +41,11 @@ function Trust({ outlook }) {
   );
 }
 
-function Scope({ outlook, focus, onFocus, horizon, onHorizon }) {
+function Scope({ outlook, focus, onFocus, horizon, onHorizon, override, onOverride }) {
   const tasks = useTasks();
   const people = useAllPeople();
   const { selection, setSelection } = useSharedTaskOrganizationFilter();
-  const organization = useTaskOrganizationFilter(tasks, people, selection, setSelection);
+  const organization = useTaskOrganizationFilter(tasks, people, override ?? selection, override ? onOverride : setSelection, people);
   return (
     <div className="decision-scope">
       <Segmented label="Kapsam" value={focus} onChange={onFocus} options={DECISION_FOCUSES.map(({ id, label, icon }) => [id, label, Icons[icon]])} />
@@ -66,7 +67,8 @@ const known = (question) => (Object.hasOwn(DECISION_VIEWS, question ?? '') ? que
  * @param {string} props.view düzen tercihi (bkz. decisionLayouts.js)
  * @param {string} props.layout seçilen bileşenler; bütün düzenler tek kayıtta
  * @param {string} props.lanes Ufuk çiziminin katmanları
- * @param {{question?: string, focus?: string, horizon?: number}|null} props.intent başka sayfadan gelen soru ve kapsam
+ * @param {{question?: string, focus?: string, horizon?: number, organization?: object}|null} props.intent başka sayfadan gelen soru ve kapsam;
+ *   `organization` yalnız bu sayfada geçerli kurumsal kapsamdır, sayfaların ortak süzgecine yazılmaz
  * @param {((draft: string) => void)|null} props.onAsk Bilgin'i hazır soruyla açar; soruyu kullanıcı gönderir
  */
 export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
@@ -76,8 +78,10 @@ export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
   const [horizon, setHorizon] = useState(8);
   const [question, setQuestion] = useState(null);
   const [arrival, setArrival] = useState(null);
+  const [organization, setOrganization] = useState(null);
   if (intent !== seen) {
     setSeen(intent);
+    if (intent) setOrganization(intent.organization ?? null);
     const asked = known(intent?.question);
     if (asked) {
       setQuestion(asked);
@@ -86,7 +90,7 @@ export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
     if (DECISION_FOCUSES.some(({ id }) => id === intent?.focus)) setFocus(intent.focus);
     if (HORIZONS.includes(intent?.horizon)) setHorizon(intent.horizon);
   }
-  const source = useDecisionData({ focusPreference, breakdownPreference, horizon });
+  const source = useDecisionData({ focusPreference, breakdownPreference, horizon, organization });
   const scenarios = useScenarios(source);
   const balance = useBalance(source);
   const goal = useGoal(source.outlook);
@@ -95,16 +99,17 @@ export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
     const base = decisionCatalog(source.level);
     return { ...base, available: (item, page) => applicable.has(item.id) && base.available(item, page) };
   }, [source.level, applicable]);
-  const data = useMemo(() => ({
-    ...source, scenarios, balance, goal, setBreakdown, onAsk: source.insidePeople || source.selectedProject || source.teamUnavailable ? null : onAsk
-  }), [source, scenarios, balance, goal, onAsk]);
+  const { isExecutive } = useAppState();
+  // Bilgin ekip sorusunu yalnız yönetim kapsamı olana yanıtlar; kendi birimine bakan çalışana önerilmez.
+  const askable = !source.insidePeople && !source.selectedProject && !source.teamUnavailable && (source.focus !== 'team' || isExecutive);
+  const data = useMemo(() => ({ ...source, scenarios, balance, goal, setBreakdown, onAsk: askable ? onAsk : null }), [source, scenarios, balance, goal, askable, onAsk]);
   const areas = AREAS.map(([id]) => id).filter((id) => applicable.has(MAIN_QUESTIONS[id]));
   const wanted = DECISION_VIEWS[question]?.area ?? 'forecast';
   const layout = resolveDecisionLayout(view);
   const Layout = LAYOUTS[layout];
   return (
     <div className="decision-page">
-      <Scope outlook={source.outlook} focus={source.focus} onFocus={setFocus} horizon={horizon} onHorizon={setHorizon} />
+      <Scope outlook={source.outlook} focus={source.focus} onFocus={setFocus} horizon={horizon} onHorizon={setHorizon} override={organization} onOverride={setOrganization} />
       {source.teamUnavailable && <p role="status">Ekip kapsamı belirlenemedi.</p>}
       <Layout
         {...board} data={data} catalog={catalog} areas={areas} area={areas.includes(wanted) ? wanted : 'forecast'}

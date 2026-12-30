@@ -10,12 +10,13 @@ import { readZipEntries } from './helpers/docxPackage.mjs';
 import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { executiveStudioSeed, STUDIO_SEED_USERS } from './helpers/executiveStudioSeed.mjs';
-import { REPORT_BENCH_PROJECTS, REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+import { executiveReportBenchmarkSeed, REPORT_BENCH_PROJECTS, REPORT_BENCH_TASKS, REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { WEEKLY_TEAM_LEADER, WEEKLY_TEAM_NOW, weeklyTeamReportSeed } from './helpers/weeklyTeamReportScenario.mjs';
 import { AI_ERROR_CODES } from '../src/domain/ai/aiErrorCatalog.js';
 import { validateModelRegistry } from '../src/domain/ai/aiModelRegistry.js';
 import { REPORT_EVIDENCE_TIMEOUT_MS } from '../src/domain/ai/report/reportRequest.js';
 
+const { getSqlPool } = await import('../src/server/db/pool.js');
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
 const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
@@ -341,6 +342,106 @@ test('yeniden doğrulama: rapordaki görev kullanıcıya kapanırsa taslak yetki
       assert.equal(studioStoreStatus().drafts, 0, label);
     });
   }
+});
+
+/** Kısmi projede kanıta giren tek görev kalır; öteki görünen görevler hiç kaydedilmemiştir. */
+function singleTaskSeed() {
+  const seed = executiveReportBenchmarkSeed();
+  const { UFK_VISIBLE_DONE_1: kept } = REPORT_BENCH_TASKS;
+  const gone = new Set(seed.tasks.filter(({ TaskId, ProjectId }) => ProjectId === REPORT_BENCH_PROJECTS.UFUK && TaskId !== kept).map(({ TaskId }) => TaskId));
+  const remains = ({ TaskId, EntityId }) => !gone.has(TaskId ?? EntityId);
+  return { ...seed, tasks: seed.tasks.filter(remains), taskAssignees: seed.taskAssignees.filter(remains), auditLog: seed.auditLog.filter(remains) };
+}
+
+test('yeniden doğrulama: kısmi projede görünen son görev silinir ya da taşınırsa taslak kalır, kapsam dışına devredilirse silinir', async () => {
+  const { UFUK, KUZEY } = REPORT_BENCH_PROJECTS;
+  const cases = {
+    'silindi': [(db, task) => { db.tasks.splice(db.tasks.indexOf(task), 1); }, true],
+    'taşındı': [(db, task) => { task.ProjectId = KUZEY; }, true],
+    'kapsam dışına devredildi': [(db, task) => handOver(db, task), false],
+    'silindi ve proje kapatıldı': [(db, task) => { db.tasks.splice(db.tasks.indexOf(task), 1); db.projects.find(({ ProjectId }) => ProjectId === UFUK).IsActive = 0; }, false]
+  };
+  for (const [label, [change, kept]] of Object.entries(cases)) await withStudioStack({ seed: singleTaskSeed() }, async ({ deps, stack }) => {
+    const { view } = await generate(deps);
+    change(stack.db, reportedTask(stack, view, (row) => row.ProjectId === UFUK));
+    const read = svc.readStudioDraft({ draftId: view.kimlik, deps });
+    if (kept) assert.equal((await read).kayitlarDegisti, true, label);
+    else await assert.rejects(read, (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki', label);
+  });
+});
+
+test('erişilemeyen projede silinmiş görev raporu düşürmez; o proje kapatılırsa taslak geçersiz olur', async () => {
+  const { CAN } = REPORT_BENCH_USERS;
+  for (const kapsam of [CONFIG.istek.kapsam, { tur: 'kisi', kimlikler: [String(CAN)] }]) {
+    const seed = executiveReportBenchmarkSeed();
+    const entry = seed.auditLog.find(({ EntityId }) => EntityId === REPORT_BENCH_TASKS.DELETED_UNAUTHORIZED);
+    entry.BeforeJson = JSON.stringify({ ...JSON.parse(entry.BeforeJson), assigneeIds: [CAN] });
+    await withStudioStack({ seed }, async ({ deps, stack }) => {
+      const { view } = await generate(deps, withConfig({ istek: { kapsam } }));
+      assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kayitlarDegisti, false);
+      const closed = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry.gorunurluk.projects.filter(({ rank }) => rank === 0);
+      assert.deepEqual(closed.map(({ projectId }) => projectId), [REPORT_BENCH_PROJECTS.ATLAS], 'silinmiş görevin projesi kanıttadır');
+      stack.db.projects.find(({ ProjectId }) => ProjectId === REPORT_BENCH_PROJECTS.ATLAS).IsActive = 0;
+      await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), (error) => error.code === 'STUDIO_DRAFT_INVALIDATED');
+    });
+  }
+});
+
+test('yeniden doğrulama: karşılaştırma sürerken görev silinir ya da ekip yeniden adlandırılırsa taslak kalır', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const { view } = await generate(deps);
+    const task = reportedTask(stack, view);
+    // Görev, olguları okunduktan sonra ve bağının son denetiminden önce silinir.
+    const getPool = async () => {
+      const pool = await getSqlPool();
+      return { request() {
+        const request = pool.request();
+        const query = request.query.bind(request);
+        request.query = async (text) => {
+          if (String(text).includes('rota-ai-tool:task-visibility') && stack.db.tasks.includes(task)) stack.db.tasks.splice(stack.db.tasks.indexOf(task), 1);
+          return query(text);
+        };
+        return request;
+      } };
+    };
+    let failure = null;
+    const racing = { ...deps, buildEvidence: (options) => buildExecutiveReportEvidence({ ...options, getPool }).catch((error) => { failure = error.code; throw error; }) };
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: racing })).kayitlarDegisti, null);
+    assert.equal(failure, 'AUTHORIZATION_CHANGED');
+    assert.equal(studioStoreStatus().drafts, 1);
+  });
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const team = 'ekip:Veri Akışı Ekibi';
+    const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'ekip', kimlikler: [team] } } }));
+    for (const person of stack.db.people) if (`ekip:${person.Team}` === team) person.Team = 'Akış Ekibi';
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kayitlarDegisti, null);
+  });
+});
+
+test('yeniden doğrulama: taslağın süresi karşılaştırma sürerken dolarsa süre sonu bildirilir', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const { view } = await generate(deps);
+    reportedTask(stack, view).Priority = 'low';
+    const expiring = { ...deps, async buildEvidence(options) {
+      const result = await buildExecutiveReportEvidence(options);
+      removeStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, 'suresi_doldu');
+      return result;
+    } };
+    await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps: expiring }), 'STUDIO_DRAFT_EXPIRED');
+  });
+});
+
+test('üretim: model yazım sırasında kapatılırsa yetki kaybı değil model hatası bildirilir', async () => {
+  const { validateModelRegistry } = await import('../src/domain/ai/aiModelRegistry.js');
+  const { registry } = validateModelRegistry({ version: 1, models: [{ id: 'yazar-model', capabilities: ['chat'] }], profiles: { 'report.writer': { model: 'yazar-model' } } });
+  let closed = false;
+  const gateway = studioGateway((options) => { closed = true; return { text: writerResponseFor(options.messages) }; });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { loadRegistry } = deps;
+    await rejects(generate({ ...deps, loadRegistry: async () => (closed ? registry : loadRegistry()) }), 'STUDIO_MODEL_UNAVAILABLE');
+    assert.equal(gateway.calls.length, 1);
+    assert.equal(studioStoreStatus().drafts, 0);
+  });
 });
 
 test('yeniden doğrulama: ekibe başka projede yeni görev verilmesi taslağı ne siler ne işaretler', async () => {

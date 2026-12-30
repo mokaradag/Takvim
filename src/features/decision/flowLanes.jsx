@@ -235,7 +235,7 @@ export function groupLane({ group, forecast, past, height = 26 }) {
     id: `group-${group.id}`, title: group.name, height,
     rows: (offset) => {
       const open = at(offset);
-      return [[group.name, open == null ? 'Kayıt yok' : `${whole(open)} iş${pace ? `, ${decimal(open / pace)} haftalık` : ''}`]];
+      return [[group.name, open == null ? 'Kayıt yok' : `${whole(open)} iş${pace ? `, ${decimal(open / pace)} haftalık` : ''}`, null, group.id]];
     },
     draw: ({ xEnd, step, height: size }) => (
       <>

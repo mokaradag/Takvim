@@ -37,7 +37,7 @@ function WeekTip({ active, today, rows, note, xEnd, width }) {
   return (
     <div className={`flow-tip${tipLeft ? ' is-left' : ''}`} style={tipLeft ? { right: width - xEnd(active - 1) + 10 } : { left: xEnd(active) + 10 }}>
       <b>{weekLabel(today, active * 7)}{active > 0 && <em>öngörü</em>}</b>
-      <dl>{rows.map(([name, value, key]) => <div key={name}><dt>{key && <i className={`viz-key ${key}`} />}{name}</dt><dd>{value}</dd></div>)}</dl>
+      <dl>{rows.map(([name, value, key, id]) => <div key={id ?? name}><dt>{key && <i className={`viz-key ${key}`} />}{name}</dt><dd>{value}</dd></div>)}</dl>
       {note && <small>{note}</small>}
     </div>
   );
@@ -59,7 +59,9 @@ function WeekTip({ active, today, rows, note, xEnd, width }) {
  */
 export function TimeChart({ lanes, past, horizon, today, label, week = null, fill = true, gap = 18, left = 34, names = null }) {
   const [ref, width, height] = useSize();
-  const [active, setActive] = useState(null);
+  const [chosen, setActive] = useState(null);
+  // Çizilen aralık daralınca dışarıda kalan hafta seçili sayılmaz.
+  const active = chosen != null && chosen > -past && chosen <= horizon ? chosen : null;
   const clip = useId();
   const box = useRef(null);
   const armed = useRef(true);
@@ -73,7 +75,8 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
   const pick = (clientX) => {
     const bounds = box.current.getBoundingClientRect();
     const x = (clientX - bounds.left) * (width / bounds.width);
-    const offset = Math.min(horizon, Math.max(1 - past, Math.ceil((x - left) / step) - past));
+    // Şerit adlarının ve kenar boşluğunun altında hafta yoktur.
+    const offset = x < left || x > width - right ? null : Math.min(horizon, Math.max(1 - past, Math.ceil((x - left) / step) - past));
     setActive(offset);
     return offset;
   };
@@ -84,7 +87,7 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openWeek(event.currentTarget); return; }
     if (!move) return;
     event.preventDefault();
-    setActive((current) => Math.min(horizon, Math.max(1 - past, (current ?? 0) + move)));
+    setActive(Math.min(horizon, Math.max(1 - past, (active ?? 0) + move)));
   };
   const labelStep = Math.max(1, Math.ceil(58 / Math.max(1, step)));
   const labels = [];

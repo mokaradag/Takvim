@@ -3125,6 +3125,10 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   };
 
   // Kaynak notu son gövde paragrafıyla aynı sayfada kalır; tek başına yeni bir sayfa açmaz.
+  const writeRecordsNotice = () => {
+    if (options.kayitlarDegisti === false) return;
+    out.push(`<w:p><w:pPr><w:pStyle w:val="Caption"/><w:keepNext/></w:pPr>${textRun(reportRecordsChangedNote(formatInstant(pkg.veri_ani), options.kayitlarDegisti), '<w:rPr><w:u w:val="single"/></w:rPr>')}</w:p>`);
+  };
   const keepLastParagraphWithNext = () => {
     const index = out.findLastIndex(Boolean);
     const last = index < 0 ? undefined : topLevelBlocks(out[index]).at(-1);
@@ -3172,6 +3176,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       out.push(planned && !group.ozel ? replaceHeading(group.heading, planned.baslik) : group.heading);
       renderedSections.push(group.id);
     }
+    // Yer tutucusuz kaynak notu şablondan olduğu gibi geçer; değişen kayıt uyarısı onun önüne yazılır.
+    if (group.id === 'kaynak_ve_yontem' && !group.blocks.some((block) => placeholdersOf(block).length)) writeRecordsNotice();
     let droppedTable = false;
     for (const block of group.blocks) {
       const names = placeholdersOf(block);
@@ -3294,9 +3300,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           // Kısa kaynak notu son gövde paragrafıyla aynı sayfada kalır; tek sayfaya sığmayacak uzun not serbestçe bölünür.
           const longNote = noteText.length > 700;
           if (!longNote) keepLastParagraphWithNext();
-          if (options.kayitlarDegisti !== false) {
-            out.push(`<w:p><w:pPr><w:pStyle w:val="Caption"/><w:keepNext/></w:pPr>${textRun(reportRecordsChangedNote(formatInstant(pkg.veri_ani), options.kayitlarDegisti), '<w:rPr><w:u w:val="single"/></w:rPr>')}</w:p>`);
-          }
+          writeRecordsNotice();
           const noteBlock = longNote ? allowLineBreaks(block, documentNamespaces) : block;
           out.push(fill(noteBlock, name, noteText));
           renderedSections.push('kaynak_ve_yontem');

@@ -156,7 +156,7 @@ export function PressureList({ model, large = false }) {
           const Icon = Icons[icon];
           return (
             <li key={group.id} className={`is-${group.state}`}>
-              <TaskMark title={group.name} items={group.base.open.map((item) => item.task)} label={`${group.name}: ${group.open} açık iş${group.weeksOfWork == null ? '' : `, ${decimal(group.weeksOfWork)} haftalık`}; ${word}${group.net == null ? '' : `, haftada ${signed(group.net)}`}`}
+              <TaskMark title={group.name} items={group.base.open.map((item) => item.task)} find={(current) => current.groups.find((entry) => entry.id === group.id)?.base.open.map((item) => item.task) ?? []} label={`${group.name}: ${group.open} açık iş${group.weeksOfWork == null ? '' : `, ${decimal(group.weeksOfWork)} haftalık`}; ${word}${group.net == null ? '' : `, haftada ${signed(group.net)}`}`}
                 summary={group.net == null ? <p>Son on iki haftanın tamamında kayıt yok.</p> : <p>Haftada {decimal(group.incoming)} iş geldi, {decimal(group.done)} iş bitti. Net akış {signed(group.net)} ({signed(group.low)} ile {signed(group.high)} arası).</p>}>
                 <span className="pressure-name">{group.name}</span>
                 <span className="pressure-load"><i style={{ '--share': (group.weeksOfWork ?? 0) / longest }} /><em>{group.weeksOfWork == null ? '—' : `${decimal(group.weeksOfWork)} hafta`}</em></span>

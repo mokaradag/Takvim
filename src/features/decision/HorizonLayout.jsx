@@ -144,7 +144,7 @@ function answersOf(data, mode) {
   const upper = ['manager', 'director', 'sector'].includes(data.level);
   return [
     ['TrendUp', outlookAnswer(data.outlook)], ['Alert', riskAnswer(data.outlook)],
-    upper && data.groups.length > 1 && ['Hierarchy', pressureAnswer(data.groups, BREAKDOWNS[data.breakdown].noun)],
+    upper && data.groups.length > 1 && ['Hierarchy', pressureAnswer(data.groups, BREAKDOWNS[data.breakdown].noun, data.ungrouped)],
     !upper && changeSignals(data.outlook).length > 0 && ['Points', changeAnswer(data.outlook, data.today)]
   ].filter(Boolean);
 }

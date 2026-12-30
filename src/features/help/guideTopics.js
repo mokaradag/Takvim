@@ -309,7 +309,7 @@ export const GUIDE_TOPICS = Object.freeze([
       { title: 'Öngörüyü okuma', question: 'Önümüzdeki haftalarda iş birikip birikmeyeceğini nasıl görürüm?', steps: [
         '**Öngörü** bölümünde kapsamı (**İşlerim**, **Ekibim**, **Tümü**) ve süreyi seçin; başlıktaki cümle yanıttır.',
         'Kesik çizgi orta tahmindir; koyu alan %50, açık alan %80 olasılıklı aralıktır. Çizimin üzerinde ok tuşlarıyla haftaları gezebilirsiniz.',
-        '**Kanıtlar** altında geciken teslim olasılıkları, uzun süren işler ve işin biriktiği kollar bulunur. Bir satıra basınca dayandığı görevler açılır.'
+        '**Kanıtlar** altında geciken teslim olasılıkları, uzun süren işler ve işin biriktiği kollar bulunur. Teslim ve uzun süren iş satırı görevin kendisini, teslimin yanındaki olasılık dayandığı benzer işleri, kol satırı ise o kolun açık işlerini açar.'
       ], go: { label: 'Karar Destek’i aç', view: DECISION_VIEW } },
       { title: 'Varsayım deneme', question: 'Gelen iş artarsa ya da birkaç kişi birden yokken ne olur?', steps: [
         '**Senaryolar** bölümünde gelen işi, tempoyu, tek seferlik ek işi ya da yokluğu denenecek kişileri değiştirin.',
@@ -318,7 +318,7 @@ export const GUIDE_TOPICS = Object.freeze([
       ] },
       { title: 'İşi dengeleme', question: 'İşi ekipte daha iyi nasıl dağıtırım?', steps: [
         '**Dengeleme** bölümünde kaç iş taşınınca gecikmenin ne kadar azalacağını görün; sürgüyle başka bir seçeneğe geçin.',
-        'İş alamayacak kişiyi yanındaki düğmeyle dışarıda bırakın; öneri yeniden hesaplanır.',
+        'İş alamayacak kişiyi **İş daha iyi dağıtılabilir mi?** bileşeninde, adının yanındaki düğmeyle dışarıda bırakın; öneri yeniden hesaplanır. Bileşen sayfanızda yoksa önce **Düzenle** ile ekleyin.',
         'Uygun bulduğunuz işi **Devret** ile tek tek aktarın. Atama yetkiniz ve bildirimler her zamanki gibi işler.'
       ] }
     ],

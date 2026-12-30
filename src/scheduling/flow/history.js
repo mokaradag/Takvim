@@ -154,7 +154,8 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
   }
   let open = before + undated;
   weeks.forEach((week, index) => { open += changes[index]; week.open = open; });
-  return { weeks, firstWeek: before > 0 ? 0 : first };
+  // Pencereden önce gelmiş iş yalnız açılış stokudur; kayıtların başladığı haftayı öne çekmez.
+  return { weeks, firstWeek: first };
 }
 
 /** Önümüzdeki haftalarda günü gelecek, bugünden bilinen tekrarlar. İlk hafta yarın başlar. */

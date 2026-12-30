@@ -371,7 +371,6 @@ export const HOME_VIEWS = Object.freeze({
   },
   aging: {
     View: AgingColumns,
-    link: decisionLink('risk', 'Gecikme olasılığı'),
     select: ({ tasks, today }) => ({ aging: selectOverdueAging(tasks, today) }),
     finding: ({ aging }) => (aging.total ? `${aging.total} iş gecikmiş, en eskisi ${aging.worstDays} gün` : 'Geciken iş yok'),
     about: 'Geciken görevler, terminin üzerinden geçen gün sayısına göre gruplanır.',

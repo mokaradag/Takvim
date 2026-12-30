@@ -32,6 +32,7 @@ function readiness({ weeks, finished, quality, partial, backtest }) {
   const undated = quality.undatedFinish + quality.undatedArrival;
   const reasons = [
     weeks < FULL_WEEKS && { id: 'short', value: weeks, needed: FULL_WEEKS },
+    backtest?.origins === 0 && { id: 'untested' },
     backtest?.origins > 0 && (backtest.skill == null || backtest.skill <= 0) && { id: 'skill' },
     backtest?.origins > 0 && backtest.coverage < MIN_COVERAGE && { id: 'coverage', value: backtest.coverage },
     undated > quality.total * MAX_UNDATED && { id: 'undated', value: undated },
@@ -45,6 +46,7 @@ const REASONS = new Map(Object.entries({
   weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Günü bilinen geçmiş iş kaydı yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
+  untested: () => 'Öngörü geçmiş haftalarla sınanamadı; ne kadar tuttuğu bilinmiyor.',
   skill: () => 'Geçmişte “bugünkü düzey sürer” demekten daha isabetli olmadı.',
   coverage: ({ value }) => `Geçmişte %80 aralığın gerçekleşeni tutma payı %${Math.round(value * 100)} oldu; aralık dar kalabilir.`,
   undated: ({ value }) => `${value} işin geliş ya da bitiş günü yazılı değil.`,

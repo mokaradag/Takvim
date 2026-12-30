@@ -37,6 +37,7 @@ import { describeTaskScope, projectAccess } from '../tools/rota/rotaScope.js';
 import {
   readReportActivitySummary,
   readReportDependencies,
+  readClosedProjectCount,
   readHiddenTaskCount,
   readReportProjectsBySelectors,
   readReportScopeRoster,
@@ -2158,7 +2159,8 @@ function projectRank(scope, projectId) {
 /**
  * Daha önce toplanmış kanıtın tamamı güncel yetkiyle hâlâ görülebilir mi? Kayıtların değişmesi ya da silinmesi ve
  * yetkinin genişlemesi yanıtı etkilemez. Yönetim kadrosu değiştiyse, kanıttaki bir projenin erişim düzeyi düştüyse,
- * seçili bir proje kapandıysa ya da kanıttaki bir görev artık görünmüyorsa `false` döner.
+ * bir proje kapandıysa ya da kanıttaki bir görev artık görünmüyorsa `false` döner. Kısmi erişim yalnızca görünen
+ * görevlerden doğar ve silinmiş görevin projesi hiç açık olmayabilir: bu projelerde kararı görevlerin görünürlüğü verir.
  *
  * @param {object} input
  * @param {object} input.disclosure - `buildExecutiveReportEvidence` sunucu bağlamındaki `disclosure`.
@@ -2181,8 +2183,13 @@ export async function isReportEvidenceVisible({
       const { auth, scope } = await turn.revalidateAuthorization(deadline.signal);
       const epoch = turn.authorizationEpoch();
       if (peopleFingerprint(auth, scope) !== disclosure.people
-        || disclosure.projects.some(({ projectId, rank }) => projectRank(scope, projectId) < rank)) return false;
-      const projects = [...new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)])];
+        || disclosure.projects.some(({ projectId, rank }) => rank > PROJECT_ACCESS_RANK.PARTIAL && projectRank(scope, projectId) < rank)) return false;
+      const byTasks = disclosure.projects.filter(({ rank }) => rank <= PROJECT_ACCESS_RANK.PARTIAL).map(({ projectId }) => projectId);
+      const projects = [...new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)])].filter((projectId) => !byTasks.includes(projectId));
+      for (let start = 0; start < byTasks.length; start += VISIBILITY_CHUNK) {
+        const ids = byTasks.slice(start, start + VISIBILITY_CHUNK);
+        if (await turn.sql(deadline.signal, (executor) => readClosedProjectCount(executor, scope, ids))) return false;
+      }
       for (let start = 0; start < projects.length; start += VISIBILITY_CHUNK) {
         const ids = projects.slice(start, start + VISIBILITY_CHUNK);
         const rows = await turn.sql(deadline.signal, (executor) => readReportProjectsBySelectors(executor, scope, ids));
