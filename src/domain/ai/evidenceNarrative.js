@@ -336,9 +336,9 @@ function forecastSentences({ entries, used }, { scope, locale, qualifiers, filte
       if (none) spend(measured, lateLow, lateHigh);
     }
   }
-  const lates = [lateLow, lateHigh].filter((fact) => known(fact));
-  if (!due && lates.length) {
-    // Termin sayısı seçilmediyse sayının hangi teslimleri kapsadığı cümlede söylenir.
+  const lates = ['expectedLateLow', 'expectedLateHigh'].map(find).filter((fact) => known(fact));
+  if (lates.length) {
+    // Teslim cümlesine girmeyen gecikme sayısının hangi teslimleri kapsadığı ayrıca söylenir.
     const head = en ? 'among measured deliveries due in the next 14 days' : 'önümüzdeki 14 günün ölçülebilen teslimlerinde';
     say('', lates.length < 2 ? `${head} ${labelOf(lates[0], locale)}: ${shown(lates[0])}`
       : lateHigh.value === 0 ? (en ? `${head}, a delay is unlikely` : `${head} gecikme beklenmiyor`)

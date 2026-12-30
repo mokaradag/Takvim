@@ -240,10 +240,11 @@ test('hafta sayısı seçilmeyen öngörü bitiş gününü yazar', async (t) =>
   assert.ok(texts[0].includes('25 Kasım 2026 sonunda') && texts[1].includes('13 Ocak 2027 sonunda'), texts.join('\n'));
 });
 
-test('termin sayısı seçilmeyen gecikme aralığı 14 gününü ve ölçülebilenlerle sınırlı olduğunu yazar', async (t) => {
+test('teslim cümlesine girmeyen gecikme sayısı 14 gününü ve ölçülebilenlerle sınırlı olduğunu yazar', async (t) => {
   const { data, say } = await sentencesFor(t, lead, { assignee: 'team' });
   assert.ok(data.expectedLateHigh > 0);
-  for (const metrics of [['forecast.lateLow', 'forecast.lateHigh'], ['forecast.lateLow'], ['forecast.lateHigh'], ['forecast.measured', 'forecast.lateLow', 'forecast.lateHigh']]) {
+  for (const metrics of [['forecast.lateLow', 'forecast.lateHigh'], ['forecast.lateLow'], ['forecast.lateHigh'], ['forecast.measured', 'forecast.lateLow', 'forecast.lateHigh'],
+    ['forecast.due14', 'forecast.lateLow'], ['forecast.due14', 'forecast.lateHigh'], ['forecast.due14', 'forecast.measured', 'forecast.lateHigh']]) {
     const [turkish, english] = [say(metrics), say(metrics, 'en')];
     assert.ok(turkish.toLocaleLowerCase('tr-TR').includes('önümüzdeki 14 günün ölçülebilen teslimlerinde'), turkish);
     assert.ok(english.toLowerCase().includes('among measured deliveries due in the next 14 days'), english);
