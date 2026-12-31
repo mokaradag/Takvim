@@ -98,10 +98,13 @@ const REPORT_TYPE_LABELS = Object.freeze({ haftalik: 'Haftalık Faaliyet Raporu'
 const STATUS_LABELS = Object.freeze({
   tamamlandi: 'Tamamlandı', devam_ediyor: 'Devam ediyor', baslamadi: 'Başlamadı', beklemede: 'Beklemede', engelli: 'Engelli', acik: 'Açık'
 });
-/** Ek görev tablosunda durumun yanındaki simge: biçim, renk görülmeden de durumu ayırır. Renkler kurumsal paletten gelir. */
+/**
+ * Ek görev tablosunda durumun yanındaki simge: biçim, renk görülmeden de durumu ayırır. Renkler kurumsal paletten gelir.
+ * Emoji karşılığı olan im seçilmez: simge yazı tipi bulunmayan bilgisayarda renkli ve iri emojiye dönüşür.
+ */
 const STATUS_MARKS = Object.freeze({
-  tamamlandi: ['✔', 'camgobegi'], devam_ediyor: ['◐', 'ana_lacivert'], baslamadi: ['○', 'ikincil_metin'],
-  beklemede: ['‖', 'ikincil_metin'], engelli: ['✖', 'gecikme'], acik: ['○', 'ikincil_metin']
+  tamamlandi: ['✓', 'camgobegi'], devam_ediyor: ['◐', 'ana_lacivert'], baslamadi: ['○', 'ikincil_metin'],
+  beklemede: ['‖', 'ikincil_metin'], engelli: ['✕', 'gecikme'], acik: ['○', 'ikincil_metin']
 });
 /** Gövde yazı tipinde bulunmayan simgeler Word'ün sistem simge yazı tipiyle yazılır. */
 const MARK_FONT = 'Segoe UI Symbol';
