@@ -6,6 +6,7 @@ import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformFreeChars, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { compactRichTextBlocks, hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { isTrendMeasure } from '../../../../domain/ai/report/reportRequest.js';
 import { reportApprovalNote, reportRecordsChangedNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { captionNumberFor, ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
 import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
@@ -1079,6 +1080,8 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
                   setEditorNotice('');
                 } else setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı.');
               }} />}
+            {/* Kartlar Word şablonundaki gibi öne çıkan tespitten sonra, anlatıdan önce gelir. */}
+            {section.kimlik === 'yonetici_degerlendirmesi' && <KpiCards cards={draft.sunum.kartlar} />}
             <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
               flags={claimIssueFlags(issuesBySection.get(section.kimlik))}
               onBlocks={(blocks, placements) => {
@@ -1106,7 +1109,6 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {(meta?.zorunlu ? !hasRichTextBody(section) : !section.bloklar.length) && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz. Kaydetmeden önce başlık dışında gövde metni ekleyin.' : 'Boş isteğe bağlı bölüm, başlığı ve varsa üretilen bileşenleriyle birlikte belgeden kaldırılır.'}</p>}
             {!editing.enabled && <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />}
-            {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} number={captionNumberFor(draft.kompozisyon, captions, 'sekil_1', 1)} />}
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
@@ -1324,7 +1326,8 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
 function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, components, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
   const retained = new Set(components.flatMap((block) => block.kaynaklar));
-  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak' || retained.has(item.kimlik)));
+  // Zaman grafiğinin günlük değerleri grafiğin ekseninde ve imleç bilgisindedir; kanıt listesini uzatmaz.
+  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && !isTrendMeasure(item.olcu) && (!pending || item.tur !== 'kaynak' || retained.has(item.kimlik)));
   const candidates = claimEvidenceCandidates(issues, items.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">

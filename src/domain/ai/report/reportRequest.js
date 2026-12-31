@@ -762,6 +762,19 @@ const ALLOWED_SOURCES_BY_TYPE = Object.freeze({
   belge: new Set(['gecici_yukleme'])
 });
 const PERIOD_MEASURE_NAMES = new Set(['tamamlanan', 'hareket']);
+/**
+ * Zaman grafiklerini dayandıran ölçüler: gün sonundaki geciken ve gecikmeyen açık görevler ile dönem başından o güne
+ * termini gelen ve tamamlanan görevler. Ayrı ad taşıdıkları için veri anı sayımını ya da dönem toplamını arayan hiçbir
+ * tüketici bunları toplam sanmaz. Grafiği sunucu kurar; yazara gönderilmezler.
+ */
+export const REPORT_TREND_MEASURES = Object.freeze({
+  geciken: 'geciken_gun_sonu', gecikmeyen: 'gecikmeyen_gun_sonu', termin: 'termini_gelen_birikimli', tamamlanan: 'tamamlanan_birikimli'
+});
+const DAY_END_MEASURES = new Set([REPORT_TREND_MEASURES.geciken, REPORT_TREND_MEASURES.gecikmeyen]);
+const TREND_MEASURE_NAMES = new Set(Object.values(REPORT_TREND_MEASURES));
+export const isTrendMeasure = (name) => TREND_MEASURE_NAMES.has(name);
+/** Bir eğrinin en çok gün sayısı. */
+export const REPORT_TREND_MAX_DAYS = 10;
 // Son kabul kapısı: `acik_diger` gecikmemiş ve 7 gün içinde terminli olmayan açık görevlerdir (terminsiz dâhil); açık
 // görevlerin termin durumu bölüntüsünü tamamlar.
 const SNAPSHOT_MEASURE_NAMES = new Set(['acik', 'geciken', 'yaklasan_7_gun', 'acik_diger', 'history.undatedDone']);
@@ -780,6 +793,11 @@ export function isSnapshotProjectRow(item, pkg) {
     && sameSnapshotInstant(other.veri_ani, item.veri_ani) && !(Array.isArray(other.kapsam) && other.kapsam.length === 1)
     && (!Array.isArray(other.kapsam) || other.kapsam.includes(item.kapsam[0]))
     && SCOPE_QUALIFIER_FIELDS.every((field) => (other[field] ?? null) === (item[field] ?? null)));
+}
+
+/** Yalnızca grafik seçeneklerini zenginleştiren ölçü: bölüm odağındaki görev ve notların yerini almaz. */
+export function isChartOnlyMeasure(item, pkg) {
+  return item?.olcu === 'acik_diger' || isTrendMeasure(item?.olcu) || isSnapshotProjectRow(item, pkg);
 }
 
 // Aynı kesit anı farklı saat dilimi gösterimleriyle yazılabilir; karşılaştırma ana göre yapılır.
@@ -1136,6 +1154,13 @@ export function validateEvidencePackageContract(pkg) {
         if (hasVeriAni || !matchesAllowedPeriod(item.donem)) {
           problems.push(`olcu:donem_gecersiz:${item.id}`);
         }
+      } else if (isTrendMeasure(item.olcu)) {
+        const { baslangic, bitis } = isPlainObject(item.donem) ? item.donem : {};
+        if (hasVeriAni || !reportPeriod || !isIsoDay(baslangic) || !isIsoDay(bitis) || baslangic > bitis
+          || baslangic !== (DAY_END_MEASURES.has(item.olcu) ? bitis : reportPeriod.baslangic)
+          || baslangic < reportPeriod.baslangic || bitis > reportPeriod.bitis) {
+          problems.push(`olcu:donem_gecersiz:${item.id}`);
+        }
       } else if (SNAPSHOT_MEASURE_NAMES.has(item.olcu)) {
         const snapNanos = parseIsoTimestampNanos(item.veri_ani);
         if (hasDonem || snapNanos === null || (validVeriAni && snapNanos !== cutOffNanos)) {
@@ -1244,7 +1269,9 @@ export function validateEvidencePackageContract(pkg) {
     }
   }
 
-  if ((kanitlar || []).length > maxItems) problems.push('sinir:kanit_sayisi_asildi');
+  // Kanıt sayısı sınırı yazar iletisini korur; yazara gitmeyen zaman grafiği ölçülerinin kendi sınırı vardır.
+  const trendCount = (kanitlar || []).filter((item) => isTrendMeasure(item?.olcu)).length;
+  if ((kanitlar || []).length - trendCount > maxItems || trendCount > TREND_MEASURE_NAMES.size * REPORT_TREND_MAX_DAYS) problems.push('sinir:kanit_sayisi_asildi');
   let serializedChars = 0;
   let serializable = !tooDeep;
   if (!tooDeep) {

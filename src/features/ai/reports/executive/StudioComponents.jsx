@@ -14,7 +14,7 @@ import {
   reportChartPresentation, reportChartLayout,
   reportChartPartTones,
   formatReportShare, reportChartShares,
-  reportLineChartLabelled, reserveLineLabel,
+  reportLinePointLabelled, reportTimeAxisLabels, reportValueAxis, reserveLineLabel,
   reportMeasureChange,
   reportMeasureChangeText,
   reportShareParts,
@@ -34,7 +34,7 @@ import {
 
 const SERIES_COLOURS = Object.freeze(['var(--ers-heading)', 'var(--ers-teal-ink)', 'var(--ers-orange-ink)', 'var(--ers-warning)']);
 // Son kabul kapısı: dilim sırası ve parça–bütün tonları (Word ile aynı anlamsal kural; renkler tema belirteçlerinden).
-const SLICE_COLOURS = Object.freeze(['var(--ers-heading)', 'var(--ers-teal-ink)', 'var(--ers-chart-3)', 'var(--ers-chart-4)', 'var(--ers-chart-5)', 'var(--ers-chart-6)']);
+const SLICE_COLOURS = Object.freeze(['var(--ers-heading)', 'var(--ers-chart-2)', 'var(--ers-chart-3)', 'var(--ers-chart-4)', 'var(--ers-chart-5)', 'var(--ers-chart-6)']);
 const TONE_COLOURS = Object.freeze({ dikkat: 'var(--ers-attention)', yaklasan: 'var(--ers-teal-ink)', diger: 'var(--ers-heading)' });
 const NO_LOOKUP = Object.freeze({ nameOf: () => null, valueOf: () => null });
 export const MeasureLookup = React.createContext(NO_LOOKUP);
@@ -162,7 +162,10 @@ function chartMaximum(chart) {
 /** Serinin rengi: yığında parça tonu (geciken dikkat, yaklaşan camgöbeği, diğer lacivert), yoksa sıradaki seri rengi. */
 function seriesColour(chart, index, nameOf) {
   if (!REPORT_CHART_SHAPES[chart.cizim]?.yigin) return SERIES_COLOURS[index];
-  return TONE_COLOURS[reportChartPartTones(chart, nameOf)?.[index]] ?? SERIES_COLOURS[index];
+  const tone = reportChartPartTones(chart, nameOf)?.[index];
+  // Alanın geniş nötr katmanı aynı tonun açığıdır (Word ile aynı).
+  if (tone === 'diger' && REPORT_CHART_SHAPES[chart.cizim].zaman) return 'color-mix(in oklab, var(--ers-heading) 45%, var(--ers-paper))';
+  return TONE_COLOURS[tone] ?? SERIES_COLOURS[index];
 }
 
 /** Dilim rengi: dilimler farklı anlamsal parçalarsa tonu, proje kırılımı gibi aynı ölçünün parçalarıysa palet sırası. */
@@ -316,15 +319,54 @@ function observeChartSize(node, measure, child = null) {
   return () => observer.disconnect();
 }
 
-function LineChart({ chart, max }) {
+/** Zaman grafiğinin ortak alanı: sıfırdan başlayan değer ekseni, ince kılavuz çizgileri ve kısa tarih etiketleri (Word ile aynı ölçek). */
+function TimePlot({ chart, area, children }) {
+  const { valueOf } = React.useContext(MeasureLookup);
+  const labels = reportTimeAxisLabels(chart);
+  const { adim, en_fazla: top, baslik } = reportValueAxis(chart);
+  const ticks = Array.from({ length: Math.floor(top / adim + 1e-9) + 1 }, (_, index) => index * adim);
+  return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length }}>
+    {baslik && <span className="ers-line-title">{baslik}</span>}
+    <div className="ers-vchart-plot">
+      {ticks.map((tick) => <span key={tick} className="ers-line-tick" style={{ bottom: `${(tick / top) * 100}%` }}>
+        <span>{formatReportMeasure({ tur: 'deger', deger: tick, birim: 'adet' })}</span></span>)}
+      <div ref={area} className="ers-line-area">
+        {children}
+        {/* İmleçle gelinen günün bütün değerleri; ekran okuyucu aynı değerleri grafiğin adından okur. */}
+        {labels.map((label, index) => <span key={label} className="ers-line-hit" style={{ left: `${(index / labels.length) * 100}%`, width: `${100 / labels.length}%` }}
+          title={`${label}: ${chart.seriler.map(({ ad, noktalar }) => `${ad} ${formatReportMeasure(noktalar[index].olcu, reportShareParts(noktalar[index].olcu, valueOf))}`).join(' · ')}`} />)}
+      </div>
+    </div>
+    <div className="ers-vchart-labels">{labels.map((label) => <span key={label}>{label}</span>)}</div>
+  </div>;
+}
+
+/** Yığılmış alan: katmanlar gün gün üst üste biner; toplam yükseklik bütünün o günkü değeridir. */
+function StackedArea({ chart }) {
+  const { nameOf } = React.useContext(MeasureLookup);
+  const count = chart.seriler[0].noktalar.length;
+  const { en_fazla: top } = reportValueAxis(chart);
+  const base = Array(count).fill(0);
+  const layers = chart.seriler.map((series, seriesIndex) => {
+    const lower = [...base];
+    series.noktalar.forEach(({ olcu }, index) => { base[index] += olcu.deger ?? 0; });
+    const edge = (values) => values.map((value, index) => `${((index + 0.5) / count) * 100},${100 - (value / top) * 100}`);
+    return <polygon key={series.ad} points={[...edge(base), ...edge(lower).reverse()].join(' ')} fill={seriesColour(chart, seriesIndex, nameOf)}
+      stroke="var(--ers-paper)" strokeWidth="1" vectorEffect="non-scaling-stroke" />;
+  });
+  return <TimePlot chart={chart}>
+    <svg className="ers-line-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">{layers}</svg>
+  </TimePlot>;
+}
+
+function LineChart({ chart }) {
   const { valueOf } = React.useContext(MeasureLookup);
   const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
   const x = (index) => ((index + 0.5) / labels.length) * 100;
-  const y = (value) => 100 - (value / max) * 88 - 4;
-  const labelled = reportLineChartLabelled(chart);
+  const { en_fazla: top } = reportValueAxis(chart);
+  const y = (value) => 100 - (value / top) * 100;
   const area = React.useRef(null);
   React.useLayoutEffect(() => {
-    if (!labelled) return;
     const node = area.current;
     const measure = ([entry] = []) => {
       const height = entry?.contentRect.height || node.clientHeight || 127;
@@ -357,9 +399,8 @@ function LineChart({ chart, max }) {
       });
     };
     return observeChartSize(node, measure);
-  }, [labelled, chart, valueOf]);
-  return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length }}>
-    <div className="ers-vchart-plot"><div ref={area} className="ers-line-area">
+  }, [chart, valueOf]);
+  return <TimePlot chart={chart} area={area}>
       <svg className="ers-line-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         {chart.seriler.map((series, seriesIndex) => {
           // Eksik nokta çizgiyi böler; sıfır olarak çizilmez.
@@ -378,20 +419,18 @@ function LineChart({ chart, max }) {
         <span key={JSON.stringify([series.ad, index])} className="ers-line-point"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%`, '--ers-series': SERIES_COLOURS[seriesIndex] }} />
       )))}
-      {/* Çakışan değerler şekil açıklamasında ve listede kalır. */}
-      {labelled && chart.seriler.map((series) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && (
+      {/* Ara ve çakışan değerler eksenden, imleçle ve şekil açıklamasından okunur. */}
+      {chart.seriler.map((series) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && reportLinePointLabelled(chart, index) && (
         <span key={JSON.stringify(['d', series.ad, index])} className="ers-line-label" aria-hidden="true"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%` }}>{formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}</span>
       )))}
-    </div></div>
-    <div className="ers-vchart-labels">{labels.map((label) => <span key={label}>{label}</span>)}</div>
-  </div>;
+  </TimePlot>;
 }
 
 function ChartValues({ chart, partialRefs }) {
   const { nameOf, valueOf } = React.useContext(MeasureLookup);
   const shape = REPORT_CHART_SHAPES[chart.cizim];
-  if (shape?.dilim) return null;
+  if (shape?.dilim || (shape?.zaman && chart.seriler.every(({ noktalar }) => noktalar.every(({ olcu }) => olcu.tur === 'deger')))) return null;
   const shares = shape?.yigin === 'yuzde' ? reportChartShares(chart, partialRefs) : null;
   return <ul aria-hidden="true" className={chart.cizim === 'cizgi' || shape?.yigin ? 'ers-line-values' : 'ers-line-values ers-bar-values'}>
     {chart.seriler.map((series, index) => <li key={series.ad}>
@@ -404,11 +443,12 @@ function ChartValues({ chart, partialRefs }) {
 /** Parça–bütün notu: toplam, ölçek ve yuvarlama sapması (Word notlarıyla aynı içerik). */
 function ShareNote({ chart, partialRefs }) {
   const shares = reportChartShares(chart, partialRefs);
-  if (!shares) return null;
   const shape = REPORT_CHART_SHAPES[chart.cizim];
+  if (!shares || shape.zaman) return null;
   const notes = [];
   const count = (value) => value === null ? 'veri yok' : formatReportMeasure({ tur: 'deger', deger: value, birim: 'adet' });
-  if (shape.dilim) notes.push(shares[0].etiket + (chart.cizim === 'pasta' || shares[0].toplam >= 10000000 ? ` · Toplam ${count(shares[0].toplam)}.` : '.'));
+  // Halkanın toplamı ortasında yazılıdır; başlık alt notta yinelenmez.
+  if (shape.dilim && (chart.cizim === 'pasta' || shares[0].toplam >= 10000000)) notes.push(`Toplam ${count(shares[0].toplam)}.`);
   if (shape.yigin) notes.push(`${shape.yigin === 'yuzde' ? 'Toplamlar' : 'Gösterilen ara toplamlar'}: ${shares.map((category) => `${category.etiket} ${count(category.toplam)}`).join(' · ')}.`);
   if (shape.yigin === 'yuzde') notes.push('Her çubuk kendi toplamına göre %100 ölçeğinde çizilmiştir; etiketler görev sayısıdır.');
   if ((shape.dilim || shape.yigin === 'yuzde') && shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');
@@ -434,8 +474,8 @@ function ComponentChart({ component, number, note, partialRefs }) {
   const shape = REPORT_CHART_SHAPES[chart.cizim] ?? REPORT_CHART_SHAPES.cubuk;
   // Word ile aynı yerleşim kararı: seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişlik.
   const layout = reportChartLayout(chart);
-  const Body = shape.dilim ? SliceChart : shape.yigin ? StackedBars : chart.cizim === 'yatay_cubuk' ? HorizontalBars : chart.cizim === 'cizgi' ? LineChart : VerticalBars;
-  const vertical = chart.cizim === 'cubuk' || (shape.yigin && shape.yon === 'dikey');
+  const Body = shape.dilim ? SliceChart : chart.cizim === 'yigilmis_alan' ? StackedArea : shape.yigin ? StackedBars : chart.cizim === 'yatay_cubuk' ? HorizontalBars : chart.cizim === 'cizgi' ? LineChart : VerticalBars;
+  const vertical = chart.cizim === 'cubuk' || (shape.yigin && shape.yon === 'dikey' && !shape.zaman);
   const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${REPORT_CHART_KIND_LABELS[chart.cizim] ?? ''}. ${reportChartDescription(chart, partialRefs, valueOf)}`}>
     <Body chart={chart} max={max} partialRefs={partialRefs} />
   </div>;

@@ -65,24 +65,26 @@ export const REPORT_COMPONENT_CELL_KINDS = Object.freeze(['metin', 'deger', 'gon
 export const REPORT_HIGHLIGHT_KINDS = Object.freeze(['tespit', 'risk', 'karar_ihtiyaci', 'bilgi']);
 export const REPORT_CHART_KINDS = Object.freeze([
   'cubuk', 'yatay_cubuk', 'cizgi', 'pasta', 'halka',
-  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk'
+  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk', 'yigilmis_alan'
 ]);
 /**
- * Son kabul kapısı: çizim türlerinin ortak biçim özellikleri. Dokuz tür tek seri×nokta yükünü paylaşır; tür yalnızca
+ * Son kabul kapısı: çizim türlerinin ortak biçim özellikleri. On tür tek seri×nokta yükünü paylaşır; tür yalnızca
  * yönü (dikey/yatay), yığılmayı (toplam ya da yüzde) ve dilimli parça–bütün gösterimini belirler.
  *   - `dilim`: pasta ve halka; tek seri, 2–6 dilim, her dilim sunucunun ilan ettiği bir bölüntünün parçasıdır.
+ *   - `zaman`: yatay eksen zamandır, değer ekseni çizilir. Yığılmış alanı yalnızca sunucu kurar; modele önerilmez.
  *   - `yigin`: seriler aynı bütünün birbirini dışlayan parçalarıdır; `yuzde` yığında parçalar bütünü tamamlar.
  */
 export const REPORT_CHART_SHAPES = Object.freeze({
   cubuk: Object.freeze({ yon: 'dikey', yigin: null, dilim: false }),
   yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: null, dilim: false }),
-  cizgi: Object.freeze({ yon: 'dikey', yigin: null, dilim: false }),
+  cizgi: Object.freeze({ yon: 'dikey', yigin: null, dilim: false, zaman: true }),
   pasta: Object.freeze({ yon: null, yigin: null, dilim: true }),
   halka: Object.freeze({ yon: null, yigin: null, dilim: true }),
   yigilmis_cubuk: Object.freeze({ yon: 'dikey', yigin: 'toplam', dilim: false }),
   yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'toplam', dilim: false }),
   yuzde_yigilmis_cubuk: Object.freeze({ yon: 'dikey', yigin: 'yuzde', dilim: false }),
-  yuzde_yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'yuzde', dilim: false })
+  yuzde_yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'yuzde', dilim: false }),
+  yigilmis_alan: Object.freeze({ yon: 'dikey', yigin: 'toplam', dilim: false, zaman: true })
 });
 /** Parça–bütün gösterimleri (dilimli ya da yığılmış): yalnızca toplanabilir sayım (`adet`) taşır. */
 export function reportChartIsPartWhole(kind) {

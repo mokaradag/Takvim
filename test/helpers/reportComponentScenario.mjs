@@ -125,19 +125,19 @@ function periodTotal(evidence, name, donem) {
  * - `rapor`: gerçekçi yönetici raporu. Sunucu kartları ve Tablo 1 zaten tamamlanan, açık, geciken ve yaklaşan sayılarını
  *   gösterir. Yığın her projenin sayımlarını, pasta bütün gecikmelerin projelere göre paylarını gösterir.
  *   İki noktalı çizgi ve tek kategorili yığın uygun değildir. Karşılaştırma kartı sunucu kartını yineler.
- * - `katalog-a` … `katalog-e`: dokuz grafik türünün çizim kapsamı. Her küme kendi içinde değer yinelemeyen bir rapordur;
- *   birlikte çizgi dışındaki sekiz türü kapsar. Çizgi grafik en az üç ardışık dönem ister; kanıt paketi en çok iki dönem
- *   (rapor ve karşılaştırma) taşıdığından her kümede iki noktalı çizgi önerisi UYGUNLUK ile düşer.
+ * - `katalog-a` … `katalog-e`: modele açık dokuz grafik türünün çizim kapsamı. Her küme kendi içinde değer yinelemeyen bir rapordur;
+ *   sunucunun zaman grafikleriyle birlikte on türü kapsar. Çizgi grafik en az üç ardışık dönem ister; kanıt paketi en çok iki dönem
+ *   (rapor ve karşılaştırma) sunduğundan her kümede iki noktalı çizgi önerisi UYGUNLUK ile düşer.
  *
- * `tamamlanan`: kabul edilen öneri sayısı Veri zengin sunumun iki grafiğinin altında kaldığında sunucunun eklediği grafikler.
+ * `tamamlanan`: kabul edilen öneri sayısı Veri zengin sunumun üç grafiğinin altında kaldığında sunucunun eklediği grafikler.
  */
 export const VISUALIZATION_SETS = Object.freeze({
-  rapor: Object.freeze({ kabul: ['yigilmis_yatay_cubuk', 'pasta'], sorunlar: { UYGUNLUK: 2, TEKRAR: 1 } }),
-  'katalog-a': Object.freeze({ kabul: ['cubuk', 'halka'], sorunlar: { UYGUNLUK: 1 } }),
-  'katalog-b': Object.freeze({ kabul: ['yatay_cubuk', 'pasta'], sorunlar: { UYGUNLUK: 1 } }),
-  'katalog-c': Object.freeze({ kabul: ['yigilmis_cubuk'], tamamlanan: ['halka'], sorunlar: { UYGUNLUK: 1 } }),
-  'katalog-d': Object.freeze({ kabul: ['yuzde_yigilmis_cubuk'], tamamlanan: ['halka'], sorunlar: { UYGUNLUK: 1 } }),
-  'katalog-e': Object.freeze({ kabul: ['yuzde_yigilmis_yatay_cubuk'], tamamlanan: ['halka'], sorunlar: { UYGUNLUK: 1 } })
+  rapor: Object.freeze({ kabul: ['yigilmis_yatay_cubuk', 'pasta'], tamamlanan: ['yigilmis_alan'], sorunlar: { UYGUNLUK: 2, TEKRAR: 1 } }),
+  'katalog-a': Object.freeze({ kabul: ['cubuk', 'halka'], tamamlanan: ['yigilmis_alan'], sorunlar: { UYGUNLUK: 1 } }),
+  'katalog-b': Object.freeze({ kabul: ['yatay_cubuk', 'pasta'], tamamlanan: ['yigilmis_alan'], sorunlar: { UYGUNLUK: 1 } }),
+  'katalog-c': Object.freeze({ kabul: ['yigilmis_cubuk'], tamamlanan: ['yigilmis_alan', 'cizgi'], sorunlar: { UYGUNLUK: 1 } }),
+  'katalog-d': Object.freeze({ kabul: ['yuzde_yigilmis_cubuk'], tamamlanan: ['yigilmis_alan', 'cizgi'], sorunlar: { UYGUNLUK: 1 } }),
+  'katalog-e': Object.freeze({ kabul: ['yuzde_yigilmis_yatay_cubuk'], tamamlanan: ['yigilmis_alan', 'cizgi'], sorunlar: { UYGUNLUK: 1 } })
 });
 
 export function visualizationProposalsFor(sectionId, evidence, set = 'rapor') {

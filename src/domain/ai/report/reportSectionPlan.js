@@ -1,7 +1,7 @@
 import { bindReportPlan, reportPlanMatchesEvidence } from './reportProvenance.js';
 import { validateReportEditorial } from './reportEditorial.js';
 import { isIsoDay } from '../isoDay.js';
-import { canonicalTaskRef, isSnapshotProjectRow, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
+import { canonicalTaskRef, isChartOnlyMeasure, isSnapshotProjectRow, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
 import {
   REPORT_APPROACH_GUIDANCE,
   REPORT_CUSTOM_SECTION_WEIGHTS,
@@ -337,7 +337,7 @@ function classifyEvidence(pkg) {
     if (!isPlainObject(item) || typeof item.id !== 'string') continue;
     itemTypeById.set(item.id, item.tur);
     // İsteğe bağlı grafik kırılımları görev ve notların bölüm odağındaki yerini alamaz.
-    if (item.olcu === 'acik_diger' || isSnapshotProjectRow(item, pkg)) continue;
+    if (isChartOnlyMeasure(item, pkg)) continue;
     if (Object.hasOwn(groups, item.tur)) groups[item.tur].push(item.id);
     // Proje kırılımı toplamın parçasıdır; risk ve termin gruplarında yalnızca kapsam toplamı sayılır.
     if (item.tur === 'olcu' && Number.isFinite(item.deger) && item.deger > 0) {

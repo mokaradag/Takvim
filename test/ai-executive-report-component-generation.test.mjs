@@ -220,7 +220,8 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     assert.match(messages.at(-1).content, /Grafikte bu ölçüleri ancak yeni bir değer/u);
     assert.match(messages[0].content, /Yönetici değerlendirmesinde yalnızca o bölümde izinli.*Önceliklerde yalnızca o bölümde izinli/u);
     assert.match(messages.at(-1).content, /Paralel ve kısa öğeleri madde ile ver/u);
-    for (const kind of composition.REPORT_CHART_KINDS) assert.ok(messages.at(-1).content.includes(`"${kind}"`), kind);
+    // Yığılmış alanı yalnızca sunucu kurar; yazara önerilmez.
+    for (const kind of composition.REPORT_CHART_KINDS) assert.equal(messages.at(-1).content.includes(`"${kind}"`), kind !== 'yigilmis_alan', kind);
     assert.match(messages.at(-1).content, /toplam en çok 12 bileşen/u);
     assert.ok(messages.at(-1).content.includes('[a-z][a-z0-9_]{0,23}'));
     const blocks = freeBlocks(view);
@@ -745,7 +746,7 @@ test('Word yalnızca taslağın bileşenlerini ve planın görsel sunumunu kabul
     const aliased = writeOoxmlPackage([...alias]);
     validateExecutiveReportTemplate(aliased, style);
     const aliasedXml = readZipEntries(render({ template: aliased }).buffer).get('word/document.xml').toString('utf8');
-    assert.match(aliasedXml, /<b:pPr><w:pStyle w:val="Caption"\/><w:keepNext\/><w:ind w:left="2031" w:right="2031"\/><\/b:pPr>/u);
+    assert.match(aliasedXml, /<b:pPr><w:pStyle w:val="Caption"\/><w:keepNext\/><w:ind w:left="2031" w:right="2031"\/><w:contextualSpacing\/><\/b:pPr>/u);
     const custom = structuredClone(style);
     custom.sablon.belge_ozellikleri.bilginbilesensayisi = 'Örnek';
     const props = parts.get('docProps/custom.xml').toString('utf8');
@@ -902,7 +903,8 @@ test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıc�
     assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg)), true);
     assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari)), true, 'tek grafikte yinelenen gönderge');
     assert.equal(composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari).has(olcu.kanitlar.join('/')), false);
-    legacy.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [component];
+    // Sunucunun tamamladığı grafikler çıkarılır; belgede yalnızca kayıtlı grafik kalır.
+    for (const section of legacy.bolumler) section.bilesenler = section.kimlik === 'faaliyetler' ? [component] : [];
     entry.draft = bindReportDraft(legacy, entry.plan, pkg);
     delete entry.duzenKimlikleri;
     const opened = await svc.readStudioDraft({ deps, draftId: view.kimlik });

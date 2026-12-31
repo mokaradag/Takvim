@@ -17,13 +17,14 @@
   --ers-orange-ink: #b8400f;
   --ers-teal: #077780;
 
-  /* Son kabul grafik paleti (Word ile aynı sıra): dikkat turuncusu yalnızca geciken parçada; diğer dilimler lacivert
-     tonları ve açık turuncudur. Dolgular kâğıda karşı en az 3:1, değerler her zaman metin olarak da yazılır. */
+  /* Son kabul grafik paleti (Word ile aynı sıra): dikkat turuncusu yalnızca geciken parçada; diğer dilimlerde soğuk ve
+     sıcak kurumsal tonlar sırayla gelir. Dolgular kâğıda karşı en az 3:1, değerler her zaman metin olarak da yazılır. */
   --ers-attention: var(--ers-orange);
-  --ers-chart-3: rgb(102 131 183);
-  --ers-chart-4: rgb(220 100 21);
-  --ers-chart-5: rgb(120 143 185);
-  --ers-chart-6: rgb(51 89 159);
+  --ers-chart-2: var(--ers-teal);
+  --ers-chart-3: rgb(224 104 20);
+  --ers-chart-4: rgb(102 131 183);
+  --ers-chart-5: rgb(206 112 88);
+  --ers-chart-6: rgb(66 150 158);
   --ers-radius: 12px;
   --ers-radius-sm: 8px;
   --ers-ink: var(--text);
@@ -83,10 +84,11 @@
   --ers-heading: rgb(184 204 255);
   --ers-teal-ink: rgb(95 211 216);
   --ers-attention: rgb(255 138 92);
-  --ers-chart-3: rgb(143 169 224);
-  --ers-chart-4: rgb(255 173 107);
-  --ers-chart-5: rgb(210 221 245);
-  --ers-chart-6: rgb(111 143 214);
+  --ers-chart-2: rgb(43 143 151);
+  --ers-chart-3: rgb(255 173 107);
+  --ers-chart-4: rgb(111 143 214);
+  --ers-chart-5: rgb(255 205 186);
+  --ers-chart-6: rgb(79 192 198);
 
   /* 4I-E3A sunum seçeneklerinin şematik sayfası: sayfa kartın zemininden açık, kenar karta karşı ve çizgiler ile
      kart şekilleri sayfaya karşı en az 3:1 karşıtlıkta (koyu temada belge tuvalinin kâğıt rengi çizimde kaybolur). */
@@ -809,8 +811,14 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-vchart-bar { flex-shrink: 0; display: block; width: 100%; border-radius: 4px 4px 0 0; transition: height 0.6s cubic-bezier(.2,.8,.2,1); }
 .ers-vchart-bar.is-missing { height: 22%; border: 1px dashed var(--ers-line); border-bottom: 0; background: transparent; }
 .ers-vchart-labels span { min-width: 0; font: 12px/1.35 var(--font-sans); color: var(--ers-muted); text-align: center; overflow-wrap: anywhere; hyphens: auto; }
-.ers-vchart.is-line .ers-vchart-plot { display: block; }
-.ers-line-area { position: absolute; inset: 22px 0 0; }
+.ers-vchart.is-line { position: relative; padding-left: 52px; }
+.ers-vchart.is-line .ers-vchart-plot { display: block; margin-top: 10px; padding-top: 0; background: none; }
+.ers-line-title { position: absolute; top: 10px; left: 0; height: 190px; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; font: 11px/1.3 var(--font-sans); color: var(--ers-muted); }
+.ers-line-tick { position: absolute; inset-inline: 0; border-bottom: 1px solid color-mix(in oklab, var(--ers-paper-line) 70%, transparent); }
+.ers-line-tick > span { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); font: 11px/1.2 var(--font-sans); color: var(--ers-muted); font-variant-numeric: tabular-nums; }
+.ers-line-hit { position: absolute; inset-block: 0; }
+.ers-line-hit:hover { background: color-mix(in oklab, var(--ers-heading) 8%, transparent); }
+.ers-line-area { position: absolute; inset: 0; }
 .ers-line-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ers-line-point { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border: 2px solid var(--ers-paper); border-radius: 50%; background: var(--ers-series); box-shadow: 0 0 0 1px var(--ers-series); }
 .ers-line-label { position: absolute; transform: translate(-50%, calc(-100% - 8px)); font: 700 11px/1.2 var(--font-sans); color: var(--ers-heading); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
@@ -825,7 +833,7 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
   .ers-vchart-bar.is-positive, .ers-rc-hbars .ers-chart-bar.is-positive, .ers-chart-legend span { border: 1px solid CanvasText; }
 }
 .ers-claim-issue-kind { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 2px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--ers-line); font: 650 10.5px/1.4 var(--font-sans); letter-spacing: 0.04em; color: var(--ers-muted); }
-:where([data-ers-alan~="telefon"]) .ers-vchart-plot { height: 160px; gap: 4px; }
+:where([data-ers-alan~="telefon"]) .ers-vchart-plot, :where([data-ers-alan~="telefon"]) .ers-line-title { height: 160px; gap: 4px; }
 :where([data-ers-alan~="telefon"]) .ers-vchart-value { font-size: 10px; }
 @media (prefers-reduced-motion: reduce) {
   .ers-vchart-bar { transition: none; }
@@ -841,7 +849,7 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
    listesinin altında ondan ayrık durur. */
 .ers-rc-figure > .ers-rc-caption { margin: 12px 0 0; }
 /* Az veri, küçük görsel: kompakt sütun ve yığın çizimi daha alçaktır (Word'de kompakt grafik de daha alçak çizilir). */
-.ers-rc-figure.is-kompakt .ers-vchart-plot { height: 150px; }
+.ers-rc-figure.is-kompakt .ers-vchart-plot, .ers-rc-figure.is-kompakt .ers-line-title { height: 150px; }
 .ers-rc-figure.is-kompakt .ers-stack.is-vertical { grid-template-rows: auto 150px auto; }
 .ers-rc-figure.is-kompakt .ers-stack.is-vertical .ers-stack-track { height: 150px; }
 

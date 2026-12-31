@@ -6,6 +6,8 @@ import {
   isReportTaskRiskFloor,
   matchesReportTaskSelection,
   normalizeReportNow,
+  REPORT_TREND_MAX_DAYS,
+  REPORT_TREND_MEASURES,
   REPORT_EVIDENCE_CEILINGS,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_TIMEOUT_MS,
@@ -47,6 +49,8 @@ import {
 } from '../tools/rota/rotaToolStore.js';
 import { dataText, projectIndex } from '../tools/rota/rotaToolSupport.js';
 import {
+  addDays,
+  daysBetween,
   foldText,
   isDueWithin,
   isOverdue,
@@ -602,6 +606,16 @@ function prioritizeTasks({
   return scored.map((task, index) => ({ ...task, _priorityRank: index }));
 }
 
+/** Zaman grafiğinin günleri: dönemin yaşanmış bölümünde son günden geriye eşit aralıklı en çok on gün; dörtten azı eğri değildir. */
+function reportTrendDays({ baslangic, bitis }, snapshotDay) {
+  const last = bitis < snapshotDay ? bitis : snapshotDay;
+  if (last < baslangic) return [];
+  const step = Math.ceil((daysBetween(baslangic, last) + 1) / REPORT_TREND_MAX_DAYS);
+  const days = [];
+  for (let day = last; day >= baslangic; day = addDays(day, -step)) days.unshift(day);
+  return days.length >= 4 ? days : [];
+}
+
 /**
  * Kanıt kimliklerini (`E#`), türetilmiş bulguları (`F#`), çelişkileri ve serileştirilmiş
  * paket boyut sınırlarını (`maxEvidenceItems`, `maxPackageChars`) tutarlı biçimde uygular.
@@ -614,6 +628,7 @@ function finalizeBoundedPackage({
   secondaryMetrics,
   trailingMetrics = [],
   breakdownMetrics = [],
+  trendMetrics = [],
   activitySummaryItem,
   taskCandidates,
   noteCandidates,
@@ -872,17 +887,27 @@ function finalizeBoundedPackage({
   }
 
   const extra = [];
+  let fitted = [];
   for (const metrics of [trailingMetrics, breakdownMetrics]) {
     if (!metrics.length) continue;
     extra.push(...metrics);
     const extended = buildForPrefix(kept, extra);
-    if (extended.pkg.kanitlar.length <= maxItems && extended.serializedLength <= maxChars) built = extended;
+    if (extended.pkg.kanitlar.length <= maxItems && extended.serializedLength <= maxChars) {
+      built = extended;
+      fitted = [...extra];
+    }
   }
 
   if (built.pkg.kanitlar.length > maxItems || built.serializedLength > maxChars) {
     throw new ToolError(TOOL_ERROR_CODES.LIMIT_EXCEEDED, {
       message: 'Kanıt paketi yapılandırılan boyut sınırlarına sığdırılamadı.'
     });
+  }
+
+  // Zaman grafiği ölçüleri yazara gitmez; kanıt sayısı sınırından pay almaz, karakter sınırına sığmazsa eklenmez.
+  if (trendMetrics.length) {
+    const extended = buildForPrefix(kept, [...fitted, ...trendMetrics]);
+    if (extended.serializedLength <= maxChars) return extended.pkg;
   }
 
   return built.pkg;
@@ -1721,6 +1746,41 @@ export async function buildExecutiveReportEvidence({
       }
     }
 
+    // Zaman grafikleri: yeni sorgu yoktur, günler yukarıdaki görevlerin oluşturma, hedef ve tamamlanma günlerinden okunur.
+    // Tamamlanma günü bilinmeyen görev hiçbir günde açık sayılmaz. Hesap veri anındaki açık ve geciken sayısını ya da
+    // dönem toplamını vermiyorsa (ör. silinmiş görev) o grafiğin ölçüleri hiç eklenmez.
+    const trendMetrics = [];
+    if (componentMeasures && snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete') {
+      const completedDay = (task) => (auditCompletedInPeriodIds.has(task.id) ? auditCompletedDayByTaskId.get(task.id) : task.actualFinish);
+      const yesterday = addDays(snapshotDay, -1);
+      const stock = (day) => {
+        const open = visibleTasks.filter((task) => !(task.createdDay > day) && (task.status !== 'done' || completedDay(task) > day));
+        const late = open.filter(({ targetFinish }) => targetFinish && targetFinish <= (day < yesterday ? day : yesterday)).length;
+        return [late, open.length - late];
+      };
+      const completions = [
+        ...completedInPeriodTasks.map(completedDay),
+        ...(periodActivityAgg.liveTasks || []).filter((ref) => movedOutCompletedInPeriod.has(ref.taskId) || cappedOutCompletedInPeriod.has(ref.taskId))
+          .map((ref) => ref.completedInPeriodDay)
+      ];
+      const { baslangic } = normalizedRequest.donem;
+      const until = (list, day) => list.filter((value) => value && value >= baslangic && value <= day).length;
+      const days = reportTrendDays(normalizedRequest.donem, snapshotDay);
+      const push = (olcu, scope, start, value) => trendMetrics.push(...days.map((day) => ({
+        _metricKey: `${olcu}:${day}`, tur: 'olcu', kaynak: 'rota_task_analytics', olcu, deger: value(day), ...scope,
+        donem: { baslangic: start ?? day, bitis: day }, tamlik: 'complete'
+      })));
+      const [late, onTime] = stock(snapshotDay);
+      if (late === overdueTasks.length && late + onTime === openTasks.length) {
+        push(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stock(day)[0]);
+        push(REPORT_TREND_MEASURES.gecikmeyen, commonScopeFields, null, (day) => stock(day)[1]);
+      }
+      if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {
+        push(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => until(visibleTasks.map((task) => task.targetFinish), day));
+        push(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day));
+      }
+    }
+
     const activitySummaryItem = periodActivitySummary.events > 0
       ? {
         _metricKey: 'period_activity_summary',
@@ -1978,6 +2038,7 @@ export async function buildExecutiveReportEvidence({
       secondaryMetrics,
       trailingMetrics,
       breakdownMetrics,
+      trendMetrics,
       activitySummaryItem,
       taskCandidates,
       noteCandidates,

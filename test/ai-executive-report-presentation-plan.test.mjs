@@ -274,7 +274,7 @@ test('Yapılandır: rapor planı bölümleri, kanıta bağlı ve kapalı bölüm
     assert.match(risk.textContent, /Kanıt varsa/u);
     const first = items()[0];
     assert.equal(first.querySelector('.ers-plan-index').textContent, '01');
-    assert.match(first.textContent, /Anlatı.*Kartlar \(veriye bağlı\)/u);
+    assert.match(first.textContent, /Kartlar \(veriye bağlı\).*Anlatı/u);
     const switches = [...view.host.querySelectorAll('[role="switch"]')];
     const label = (control) => document.getElementById(control.getAttribute('aria-labelledby')).textContent;
     click(switches.find((control) => label(control).startsWith('Riskler')));

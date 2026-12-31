@@ -23,6 +23,7 @@ import {
 import {
   formatIstanbulTimestamp,
   normalizeReportScopeIdentifier,
+  REPORT_TREND_MEASURES,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_TIMEOUT_MS,
   REPORT_EXACT_DIRECTORATE_PREFIX,
@@ -572,6 +573,8 @@ const DISCLOSURE_LABELS = Object.freeze({
 const MEASURE_LABELS = Object.freeze({
   tamamlanan: 'Dönemde tamamlanan görev', hareket: 'Dönem hareketi', acik: 'Açık görev', geciken: 'Geciken görev',
   yaklasan_7_gun: '7 gün içinde terminli görev', acik_diger: 'Diğer açık görev (gecikmemiş, 7 günden sonra ya da terminsiz)',
+  [REPORT_TREND_MEASURES.geciken]: 'Gün sonunda geciken görev', [REPORT_TREND_MEASURES.gecikmeyen]: 'Gün sonunda gecikmeyen açık görev',
+  [REPORT_TREND_MEASURES.termin]: 'Dönem başından termini gelen görev', [REPORT_TREND_MEASURES.tamamlanan]: 'Dönem başından tamamlanan görev',
   'history.undatedDone': 'Bitiş tarihi kayıtlı olmayan tamamlanmış görev'
 });
 const STATUS_LABELS = Object.freeze({ tamamlandi: 'Tamamlandı', devam_ediyor: 'Devam ediyor', baslamadi: 'Başlamadı' });

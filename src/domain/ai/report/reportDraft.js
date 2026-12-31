@@ -1,6 +1,6 @@
-import { assembleSectionComponents, completeSectionCharts, reportServerShownValues } from './reportComponentComposition.js';
+import { assembleSectionComponents, completeSectionCharts, reportCompositionKnownRefs, reportServerShownValues } from './reportComponentComposition.js';
 import { bindReportDraft } from './reportProvenance.js';
-import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
+import { isTrendMeasure, REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
@@ -402,7 +402,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   if (parsed.sozlesme !== REPORT_WRITING_CONTRACT) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CONTRACT, '$.sozlesme');
 
   const known = new Set([
-    ...(Array.isArray(evidencePackage?.kanitlar) ? evidencePackage.kanitlar : []).map((item) => item?.id),
+    // Yazara gönderilmeyen zaman grafiği ölçülerine gönderme yapılamaz.
+    ...(Array.isArray(evidencePackage?.kanitlar) ? evidencePackage.kanitlar : []).filter((item) => !isTrendMeasure(item?.olcu)).map((item) => item?.id),
     ...(Array.isArray(evidencePackage?.turetilmis) ? evidencePackage.turetilmis : []).map((item) => item?.id)
   ].filter((id) => typeof id === 'string'));
   if (!known.size) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'kanit_paketi');
@@ -510,7 +511,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     return Object.freeze({ ...value, bilesenler: Object.freeze(assembled.bilesenler) });
   });
   const ordered = componentPlan
-    ? completeSectionCharts(written, { gorseller: plan.bilesenler.gorseller, sorunlar: pendingComponents, context: componentContext }) : written;
+    ? completeSectionCharts(written, { gorseller: plan.bilesenler.gorseller, sorunlar: pendingComponents,
+      context: (sectionId) => ({ ...componentContext(sectionId), knownRefs: reportCompositionKnownRefs(evidencePackage) }) }) : written;
 
   // Kapanış istemiyle uyumlu olarak iddia eki zorunludur ve boş bırakılamaz.
   if (!Array.isArray(parsed.iddialar) || parsed.iddialar.length === 0 || parsed.iddialar.length > REPORT_DRAFT_LIMITS.maxClaims) {

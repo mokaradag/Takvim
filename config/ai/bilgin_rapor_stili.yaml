@@ -76,7 +76,7 @@ palet:
   kurallar:
     vurgu_orani: "Turuncu yalnızca lacivertle birlikte ve tasarımda lacivertin en fazla 1/4'ü oranında kullanılır."
     baska_renk: "Bu listede olmayan renk kullanılmaz."
-    grafik_dizisi: ["003087", "077780", "6683B7", "99ACCF", "FF8022"]
+    grafik_dizisi: ["003087", "077780", "FF8022", "6683B7", "FFBBA6", "6AADB3"]
     dikkat_rengi: "FF5620"   # grafikte yalnızca geciken/risk gibi dikkat dizisi için
   bilinen_tutarsizlik: >-
     Kurumsal kılavuzun bir sayfasında ana renk #002D7A olarak yazılmıştır; CMYK, RGB, Pantone ve RAL karşılıklarıyla
@@ -148,8 +148,8 @@ yapi:
       numarali: true
       zorunlu: true
       sahip: model
-      yer_tutucular: [ONE_CIKAN_TESPIT, YONETICI_DEGERLENDIRMESI, G1_DEGER, G1_ETIKET, G1_ACIKLAMA, G2_DEGER, G2_ETIKET, G2_ACIKLAMA,
-                      G3_DEGER, G3_ETIKET, G3_ACIKLAMA, G4_DEGER, G4_ETIKET, G4_ACIKLAMA]
+      yer_tutucular: [ONE_CIKAN_TESPIT, G1_DEGER, G1_ETIKET, G1_ACIKLAMA, G2_DEGER, G2_ETIKET, G2_ACIKLAMA,
+                      G3_DEGER, G3_ETIKET, G3_ACIKLAMA, G4_DEGER, G4_ETIKET, G4_ACIKLAMA, YONETICI_DEGERLENDIRMESI]
     - { kimlik: one_cikan_gelismeler, baslik: "Dönemin Öne Çıkan Gelişmeleri", numarali: true, zorunlu: true, sahip: model, yer_tutucular: [ONE_CIKAN_GELISMELER, SEKIL_1, SEKIL_1_BASLIGI] }
     - kimlik: faaliyetler
       baslik: "Proje Faaliyetleri ve İlerleme"

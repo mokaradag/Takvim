@@ -2739,7 +2739,7 @@ test('blok önerisinde yalnız seçilmemiş metnin öbür tarafına geçen bile�
   }
 });
 
-test('kayıtlı çizgide çakışan etiketlerden biri gizlenir, liste ve erişilebilir açıklama bütün değerleri korur', async (t) => {
+test('kayıtlı çizgide çakışan etiketlerden biri gizlenir, imleç bilgisi ve erişilebilir açıklama bütün değerleri korur', async (t) => {
   const observer = globalThis.ResizeObserver;
   t.after(() => { globalThis.ResizeObserver = observer; });
   let resize;
@@ -2784,7 +2784,7 @@ test('kayıtlı çizgide çakışan etiketlerden biri gizlenir, liste ve erişil
       assert.deepEqual(labels(), bottom === 120 ? ['100', '70', '60'] : ['100', '70']);
     }
     for (const value of ['100', '99', '70', '60']) {
-      assert.ok(view.host.querySelector('.ers-line-values').textContent.includes(value));
+      assert.ok([...view.host.querySelectorAll('.ers-line-hit')].some((item) => item.title.includes(value)));
       assert.ok(view.host.querySelector('[role="img"]').getAttribute('aria-label').includes(value));
     }
   } finally { view.unmount(); }

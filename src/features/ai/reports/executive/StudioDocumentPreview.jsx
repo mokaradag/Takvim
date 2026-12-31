@@ -52,8 +52,9 @@ export function StudioDocumentPreview({ plan, cover, sourceNames = null, loading
                 {evidence && <span className="ers-plan-tag is-dayanak"><Icons.Link size={11} aria-hidden="true" /> Dayanak</span>}
                 {state && !evidence && <span className="ers-plan-tag is-durum">{state}</span>}
               </div>
+              {section.bilesenler.filter((component) => component?.kimlik === 'gosterge_kartlari').map((component) => <PlanPart key={component.kimlik} component={component} />)}
               {!section.sunucu && !closed && <span className="ers-plan-lines"><span className="ers-visually-hidden">Anlatı</span><i /><i /><i /></span>}
-              {section.bilesenler.filter(Boolean).map((component) => <PlanPart key={component.kimlik} component={component} />)}
+              {section.bilesenler.filter((component) => component && component.kimlik !== 'gosterge_kartlari').map((component) => <PlanPart key={component.kimlik} component={component} />)}
               {section.kaynaklar.length > 0 && <ul className="ers-plan-sources" aria-label={`${title} bölümüne atanan kaynaklar`}>
                 {section.kaynaklar.map((source) => {
                   const name = <><Icons.Upload size={11} aria-hidden="true" /> {sourceNames?.get(source) ?? source}{counts.get(sourceNames?.get(source)) > 1 && ` (${source})`}</>;

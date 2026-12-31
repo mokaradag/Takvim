@@ -5,7 +5,7 @@
  * kompozisyon, onay ve Word hattını bellek içi SQL ikiziyle çalıştırır ve şunları doğrular:
  *   - 64 görevli aylık cetvelin iç tutarlılığı ve sunucu ölçülerinin cetvelle eşitliği (karşılaştırma dönemi dahil),
  *   - yeni bileşen ölçülerinin yalnızca bileşenler açıkken pakete girmesi,
- *   - dokuz grafik türünün tek yazım çağrısıyla oluşturulması, Word'de yerel ve düzenlenebilir çizilmesi; görünen
+ *   - on grafik türünün tek yazım çağrısıyla oluşturulması, Word'de yerel ve düzenlenebilir çizilmesi; görünen
  *     değerlerin gömülü çalışma kitabı ve grafik önbelleğiyle aynı olması,
  *   - parça–bütün, kart ve boyut sözleşmelerinin karşıt örneklerle sınanması,
  *   - uzun dönem sözcük bütçesinin seçimi.
@@ -307,7 +307,7 @@ test('bileşen ölçüleri yalnızca bileşenler açıkken pakete girer ve önce
 test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır; az veri ve yinelenen değer grafiğe dönüşmez, kabul edilen türler Word\'de yerel ve çalışma kitabıyla aynıdır', async () => {
   const plots = { cubuk: ['c:barChart', 'col', 'clustered'], yatay_cubuk: ['c:barChart', 'bar', 'clustered'], cizgi: ['c:lineChart'],
     pasta: ['c:pieChart'], halka: ['c:doughnutChart'], yigilmis_cubuk: ['c:barChart', 'col', 'stacked'], yigilmis_yatay_cubuk: ['c:barChart', 'bar', 'stacked'],
-    yuzde_yigilmis_cubuk: ['c:barChart', 'col', 'percentStacked'], yuzde_yigilmis_yatay_cubuk: ['c:barChart', 'bar', 'percentStacked'] };
+    yuzde_yigilmis_cubuk: ['c:barChart', 'col', 'percentStacked'], yuzde_yigilmis_yatay_cubuk: ['c:barChart', 'bar', 'percentStacked'], yigilmis_alan: ['c:areaChart'] };
   const covered = new Set();
   for (const [set, expected] of Object.entries(VISUALIZATION_SETS)) {
     const gateway = componentGateway({ gorsellestirme: set });
@@ -395,8 +395,14 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
         assert.ok(rels.includes(`Target="../embeddings/bilesen-verisi${index + 1}.xlsx"`), `grafik ${index + 1} kendi çalışma kitabını gösterir`);
         const workbook = readZipEntries(parts.get(workbookName));
         assert.equal([...workbook.keys()].some((key) => /vbaProject|externalLink/iu.test(key)), false);
-        checkChartWorkbook(doc, workbook, chart.veri.seriler);
-        if (set === 'katalog-a' && !index) {
+        // Çizilen kategori: dilimde ad, sayı ve pay; zaman grafiğinde kısa gün; diğer türlerde etiketin kendisi.
+        const shape = composition.REPORT_CHART_SHAPES[chart.veri.cizim];
+        const slices = shape.dilim ? composition.reportChartShares(chart.veri)[0].parcalar : null;
+        const axis = shape.zaman ? composition.reportTimeAxisLabels(chart.veri) : null;
+        const drawn = chart.veri.seriler.map((series) => ({ ...series, noktalar: series.noktalar.map((point, i) => ({ ...point,
+          etiket: slices ? `${point.etiket}: ${slices[i].deger} (${composition.formatReportShare(slices[i])})` : axis?.[i] ?? point.etiket })) }));
+        checkChartWorkbook(doc, workbook, drawn);
+        if (set === 'katalog-a' && chart.veri.cizim === 'cubuk') {
           const types = '[Content_Types].xml';
           const original = parts.get(types).toString();
           const declaration = '<Override PartName="/' + workbookName + '" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>';
@@ -406,9 +412,9 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
             assert.throws(() => componentChartLinks(new Map(parts).set(types, Buffer.from(invalid))));
           }
           const absolute = new Map(parts);
-          const file = 'word/charts/_rels/chart-bilesen1.xml.rels';
+          const file = `word/charts/_rels/chart-bilesen${index + 1}.xml.rels`;
           absolute.set(file, Buffer.from(parts.get(file).toString().replace('../embeddings/', '/word/embeddings/')));
-          assert.equal(componentChartLinks(absolute)[0].workbookName, workbookName);
+          assert.equal(componentChartLinks(absolute)[index].workbookName, workbookName);
           const broken = new Map(workbook);
           broken.delete('_rels/.rels');
           assert.throws(() => checkChartWorkbook(doc, broken, chart.veri.seriler));
@@ -418,14 +424,28 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
         for (const [seriesIndex, series] of chart.veri.seriler.entries()) {
           const cache = all(doc, 'c:ser')[seriesIndex];
           for (const { etiket, olcu } of series.noktalar) {
-            if (!expected.tamamlanan?.includes(chart.veri.cizim)) assert.equal(etiket, olcu.kapsam.kimlik);
+            assert.equal(etiket, shape.zaman ? composition.formatReportMeasurePeriod(olcu) : olcu.kapsam.kimlik);
             const counts = olcu.kanitlar.map((ref) => pkg.kanitlar.find((item) => item.id === ref).deger);
             assert.equal(olcu.deger, counts[0] - (counts[1] ?? 0));
           }
           // Etiket karşıtlığı: dolgu üstündeki (yığın) etiket dolguya, dışarıdaki etiket beyaz kâğıda karşı en az 4,5:1.
           const fill = all(all(cache, 'c:spPr')[0] ?? cache, 'a:srgbClr')[0]?.getAttribute('val');
           const labels = all(cache, 'c:dLbls')[0];
-          assert.ok(labels);
+          // Alanın değerleri eksenden ve nottan okunur.
+          assert.equal(Boolean(labels), chart.veri.cizim !== 'yigilmis_alan');
+          if (!labels) continue;
+          // Halkanın sayısı kendi diliminin üstünde, zeminsiz ve dilimle karşıt mürekkeple yazılır.
+          if (chart.veri.cizim === 'halka') {
+            const drawnLabels = all(labels, 'c:dLbl').filter((node) => !all(node, 'c:delete').length);
+            assert.ok(drawnLabels.length);
+            for (const node of drawnLabels) {
+              const at = all(node, 'c:idx')[0].getAttribute('val');
+              const slice = all(cache, 'c:dPt').find((point) => all(point, 'c:idx')[0].getAttribute('val') === at);
+              assert.equal(all(all(node, 'c:spPr')[0], 'a:solidFill').length, 0, 'etiketin zemin kutusu yoktur');
+              assert.ok(contrast(all(all(node, 'c:txPr')[0], 'a:srgbClr')[0].getAttribute('val'), all(slice, 'a:srgbClr')[0].getAttribute('val')) >= 4.5);
+            }
+            continue;
+          }
           assert.equal(all(labels, 'c:showVal')[0].getAttribute('val'), '1');
           const ink = all(all(labels, 'c:txPr')[0], 'a:srgbClr')[0].getAttribute('val');
           const inside = all(labels, 'c:dLblPos')[0]?.getAttribute('val') === 'ctr';
@@ -451,7 +471,7 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
           following.push(paragraphs[at]);
         }
         const visible = following.map((xml) => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/gu)].map((m) => m[1]).join(''));
-        if (composition.REPORT_CHART_SHAPES[chart.veri.cizim].yigin) {
+        if (shape.yigin && !shape.zaman) {
           for (const category of shares) for (const part of category.parcalar) {
             const note = visible.find((line) => line.startsWith(category.etiket + ': '));
             if (part.deger === 0) assert.ok(note?.includes(`${part.ad} 0`));
@@ -461,33 +481,36 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
             }
           }
         }
-        if (composition.REPORT_CHART_SHAPES[chart.veri.cizim].dilim) {
+        if (shape.dilim) {
           assert.ok(visible.some((line) => line.includes(`${shares[0].etiket} · Toplam ${shares[0].toplam}`)));
         }
         assert.match(following[0] ?? '', / SEQ Şekil /u, `${chart.veri.cizim}: şekil başlığı çizimi izler`);
         const note = composition.reportComponentSourceNote(chart, composition.reportPartialMeasureRefs(view.kanitlar), view.kompozisyon.rapor);
         if (note) assert.ok(visible.includes(note), `${chart.veri.cizim}: not şekil başlığını izler`);
         const inset = Math.round((9026 * (1 - genislik)) / 2);
-        for (const xml of following) {
-          if (inset) assert.ok(xml.includes(`<w:ind w:left="${inset}" w:right="${inset}"/></w:pPr>`), `${chart.veri.cizim}: ${boyut} başlık ve not girintisi`);
+        // Aynı şeklin başlık ve notları arasında boşluk yoktur; boşluk yalnızca son satırdan sonra gelir.
+        for (const [line, xml] of following.entries()) {
+          assert.equal(xml.includes('<w:contextualSpacing/>'), line < following.length - 1, `${chart.veri.cizim}: başlık bloğu bitişiktir`);
+          if (inset) assert.ok(xml.includes(`<w:ind w:left="${inset}" w:right="${inset}"/>`), `${chart.veri.cizim}: ${boyut} başlık ve not girintisi`);
           else assert.doesNotMatch(xml, /<w:ind /u);
         }
       }
     });
   }
-  assert.deepEqual([...covered].sort(), composition.REPORT_CHART_KINDS.filter((kind) => kind !== 'cizgi').sort(), 'çizgi dışındaki sekiz tür çizildi');
+  assert.deepEqual([...covered].sort(), [...composition.REPORT_CHART_KINDS].sort(), 'on türün tamamı çizildi');
 });
 
 test('model grafik önermediğinde sunucu grafikleri yetkili ölçülerden tamamlar; Anlatı odaklı sunuma grafik eklemez', async () => {
-  for (const [gorseller, count] of [['duzyazi_agirlikli', 0], ['temel', 1], ['ayrintili', 2]]) {
+  for (const [gorseller, kinds] of [['duzyazi_agirlikli', []], ['temel', ['yigilmis_alan']], ['ayrintili', ['cizgi', 'yigilmis_alan', 'yigilmis_yatay_cubuk']]]) {
+    const count = kinds.length;
     const gateway = studioGateway();
     await withMonthly(gateway, async ({ deps }) => {
       const view = await generate(deps, monthlyTeamReportConfig({ gorseller, bilesenler: COMPONENTS }));
       assert.equal(gateway.calls.length, 1, `${gorseller}: grafik için ikinci model çağrısı yok`);
       assert.deepEqual(componentIssues(view), [], `${gorseller}: tamamlama yöneticiye sorun olarak yansımaz`);
       const charts = freeCharts(view);
-      assert.equal(charts.length, count, gorseller);
-      if (!count) return;
+      assert.deepEqual(charts.map((chart) => chart.veri.cizim).sort(), kinds, gorseller);
+      if (count < 3) return;
       const pkg = findStudioDraft(view.kimlik, MONTHLY_TEAM_LEADER, deps.now().getTime()).entry.evidencePackage;
       const projects = charts.find((chart) => chart.veri.cizim === 'yigilmis_yatay_cubuk');
       assert.ok(projects, `${gorseller}: proje kırılımı çizilir`);
@@ -527,10 +550,11 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
     assert.equal(mislabeled.veri.seriler[0].noktalar[0].etiket, '1–30 Eylül 2026');
     assert.deepEqual(trend.veri.seriler[0].noktalar.map((item) => item.olcu.deger), [9, 14, 22]);
     assert.equal(composition.reportChartLayout(trend.veri).boyut, 'kompakt');
-    assert.equal(composition.reportLineChartLabelled(trend.veri), true);
-    // Etiket eşiğinin iki yanında da gerçek bileşen doğrulamasından geçen ardışık dönemler kullanılır.
+    const labelled = (chart) => chart.seriler[0].noktalar.map((_, i) => composition.reportLinePointLabelled(chart, i));
+    assert.deepEqual(labelled(trend.veri), [true, true, true]);
+    // Kısa çizgide her değer, uzun çizgide yalnızca ilk ve son değer noktanın üstüne yazılır; ara değerler eksenden okunur.
     const { validateReportComponent } = await import('../src/domain/ai/report/reportComponents.js');
-    for (const length of [8, 9]) {
+    for (const length of [4, 5, 9]) {
       const candidate = structuredClone(trend);
       candidate.veri.seriler = ['P1', 'P2', 'P3'].map((ad, j) => ({ ad, noktalar: Array.from({ length }, (_, i) => {
         const day = '2026-11-0' + (i + 1);
@@ -539,7 +563,7 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
       }) }));
       const result = validateReportComponent(candidate, { bolum: { kimlik: 'faaliyetler' }, deriveRefs: true });
       assert.equal(composition.reportChartSparseReason(result.veri), null);
-      assert.equal(composition.reportLineChartLabelled(result.veri), length === 8);
+      assert.deepEqual(labelled(result.veri), Array.from({ length }, (_, i) => length === 4 || i === 0 || i === length - 1));
     }
     // Üretim paketi yalnız iki döneme izin verir. Üçüncü dönemi yalnız yerel grafik ve Excel yazıcılarına ver.
     const { registerHooks } = await import('node:module');
@@ -715,7 +739,7 @@ test('Stüdyo grafik etiketleri dolguya ve kâğıda karşı en az 4,5:1 karşı
   assert.ok(contrast(ink.replace(/^#fff$/u, '#ffffff'), attention) >= 4.5);
   assert.ok(contrast(attention, '#ffffff') >= 3);
   // Grafik dışı değer etiketleri (sütun değeri, çizgi etiketi, dilim değeri) başlık rengindedir.
-  for (const token of ['--ers-chart-4', '--ers-chart-5']) {
+  for (const token of ['--ers-chart-2', '--ers-chart-3', '--ers-chart-4', '--ers-chart-5', '--ers-chart-6']) {
     assert.ok(contrast(resolve(themes.light, `var(${token})`), '#f8fafc') >= 3, token);
   }
   assert.ok(contrast(resolve(themes.light, 'var(--ers-heading)'), '#ffffff') >= 4.5);
@@ -1284,14 +1308,10 @@ test('grafik yerleşimi: otomatik boyut seyrek grafiği kompakt, yoğun grafiği
   assert.equal(layout('cizgi', Array.from({ length: 12 }, (_, i) => `Ay ${i + 1}`)).boyut, 'tam');
   assert.equal(layout('yatay_cubuk', ['Kısa', 'Ad']).boyut, 'standart');
   assert.equal(layout('yatay_cubuk', ['Çok uzun bir proje adı örneği burada']).boyut, 'tam');
-  assert.equal(layout('pasta', ['A', 'B', 'C']).boyut, 'kompakt');
+  assert.equal(layout('pasta', ['A', 'B', 'C']).boyut, 'standart', 'ad, sayı ve pay göstergede tek satıra sığar');
   assert.equal(layout('cubuk', ['A', 'B'], 1, { boyut: 'tam' }).boyut, 'tam');
   assert.equal(layout('cubuk', ['A', 'B'], 1, { boyut: 'tam' }).otomatik, false);
   assert.equal(layout('cubuk', Array.from({ length: 10 }, (_, i) => `K${i}`), 1, { boyut: 'kompakt' }).genislik, 0.55);
-  // Çizgi grafik değer etiketi eşiği (Stüdyo ve Word ortak): en çok 24 nokta etiketlenir, daha yoğun çizgide eksen gösterilir.
-  const months = (length) => Array.from({ length }, (_, i) => `Ay ${i + 1}`);
-  assert.equal(composition.reportLineChartLabelled(chart('cizgi', months(12), 2)), true);
-  assert.equal(composition.reportLineChartLabelled(chart('cubuk', months(2))), false);
 });
 
 test('paylar yuvarlanır ama değerler yeniden ölçeklenmez; sapma ve bilinmeyen toplam açıkça bildirilir', () => {

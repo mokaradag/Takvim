@@ -547,9 +547,8 @@ export function sectionNumber(index) {
   return String(index + 1).padStart(2, '0');
 }
 
-/** Sunucuya ait korumalı blokların hangi anlatı bölümünden sonra gösterileceği (kanonik şablon sırası). */
+/** Sunucuya ait korumalı blokların hangi anlatı bölümünden sonra gösterileceği (kanonik şablon sırası). Gösterge kartları anlatıdan önce gelir. */
 export const PROTECTED_BLOCK_AFTER = Object.freeze({
-  yonetici_degerlendirmesi: 'kartlar',
   one_cikan_gelismeler: 'sekil1',
   faaliyetler: 'tablo1'
 });
