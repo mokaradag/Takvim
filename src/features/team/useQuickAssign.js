@@ -63,19 +63,20 @@ export function useQuickAssign() {
     return canAssign(task) && (!scope || (ids.length > 0 && ids.every((id) => scope.has(id))))
       && resolveTaskMutationAccess(access, task.id, { assigneeIds: ids }).ok;
   };
+  /** Kayıt gerçekten yapıldıysa `true` döner. */
   const save = async (taskId, expected, assigneeIds, message, allowUndo = false) => {
     const task = tasks.find((item) => item.id === taskId);
-    if (running.current) return;
+    if (running.current) return false;
     const current = (task?.assigneeIds || []).map(String);
     if (!task || current.length !== expected.length || !current.every((id) => expected.includes(id))
       || !permitted(task, assigneeIds)) {
       setNotice({ text: 'Sorumlular veya atama yetkisi değişti. Güncel görevi kontrol edin.', failed: true });
-      return;
+      return false;
     }
     const patch = taskEditorPatch(task, taskAssigneeMutationPatch(task, people, assigneeIds));
     if (!patch.assigneeIds) {
       setNotice({ text: 'Sorumlu değişikliği doğrulanamadı.', failed: true });
-      return;
+      return false;
     }
     running.current = true;
     setBusy(true);
@@ -85,6 +86,7 @@ export function useQuickAssign() {
       setNotice(result?.ok
         ? { text: message, taskId, expected: assigneeIds, previous: allowUndo ? current : null }
         : { text: result?.error?.message || 'Sorumlu değişikliği kaydedilemedi.', failed: true });
+      return Boolean(result?.ok);
     } finally {
       running.current = false;
       setBusy(false);

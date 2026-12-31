@@ -808,7 +808,9 @@ test('gelişi bilinmeyen haftalar tabloda ve ipucunda sıfır iş gelmiş gibi y
   assert.equal(say(cizgi, 'M'), 2, 'çizgi bilinmeyen haftanın üstünden geçmez');
   const eskiEksik = outlook(Array.from({ length: 24 }, (_, week) => [0, 1].map((index) => gorev(`e${week}-${index}`, { created: week === 15 ? null : -7 * week - 1, finish: -7 * week }))).flat());
   const yazi = (measure) => renderToStaticMarkup(controlLane({ outlook: eskiEksik, measure, past: 12 }).draw(olcu));
-  assert.ok(yazi('incoming').includes('Gelişi bilinmeyen haftalar var') && !yazi('done').includes('Gelişi bilinmeyen'), 'neden, görünmeyen haftadaysa da doğru yazılır');
+  const aciklama = (sonuc) => DECISION_VIEWS.rates.legend.some(([id, , cizili]) => id === 'is-unknown' && cizili({ outlook: sonuc }));
+  assert.deepEqual([aciklama(model), aciklama(outlook())], [true, false], 'kesikli izin adı yalnız çizildiğinde yazılır');
+  assert.ok(yazi('incoming').includes('Gelişi bilinmeyen hafta var') && !yazi('done').includes('Gelişi bilinmeyen'), 'neden, görünmeyen haftadaysa da doğru yazılır');
 });
 
 test('hafta ve termin sütunları ekrandaki tarihle süzülür ve sıralanır', () => {
@@ -891,6 +893,26 @@ test('devir kaydedilirken başka seçeneğe bakmak planın kalanını unutturmaz
   page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)) });
   await settle();
   assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, moves.length - 1);
+});
+
+test('kaydedilemeyen devrin planı, işi başkası devredince sürdürülmez', async (t) => {
+  let denge;
+  let bitir;
+  const Sonda = () => {
+    const { tasks, people } = useAppState();
+    denge = useBalance({ tasks, people, today: TODAY });
+    return null;
+  };
+  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }) });
+  await settle();
+  const [{ job, from, to }] = denge.plan.moves;
+  act(() => { denge.assign(job.item.task, to, from); });
+  act(() => denge.choose(0));
+  await act(async () => bitir({ ok: false, error: { message: 'Görev bu sırada değişti.' } }));
+  assert.ok(denge.quick.notice.failed);
+  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)) });
+  await settle();
+  assert.ok(!denge.options.some(({ kept }) => kept));
 });
 
 test('şerit adının üstünde hafta seçilmez; daralan çizimde görünmeyen hafta seçili kalmaz', (t) => {

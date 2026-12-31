@@ -1,5 +1,5 @@
 import { addDays, fmtAxisDate } from '../../scheduling/dates/index.js';
-import { RISK_DAYS, reasonText } from '../../scheduling/flow/outlook.js';
+import { RISK_DAYS, hasUnknownArrivals, reasonText } from '../../scheduling/flow/outlook.js';
 
 /**
  * Karar Destek'in cümleleri: her soru, sayılardan kurallarla yazılan kısa bir
@@ -92,16 +92,17 @@ export function changeSignals({ control, recent }) {
 }
 
 export function changeAnswer(outlook, today) {
-  if (!outlook.control) return 'Haftalık sayılar olağan aralık kurmaya yetmiyor';
+  const unknown = hasUnknownArrivals(outlook) ? '; bazı işlerin geldiği gün yazılı değil' : '';
+  if (!outlook.control) return `Haftalık sayılar olağan aralık kurmaya yetmiyor${unknown}`;
   const [signal] = changeSignals(outlook);
   if (!signal) {
     const series = outlook.control.incoming && outlook.control.done ? '' : outlook.control.incoming ? ' gelen işte' : ' biten işte';
-    return `Son sekiz haftada${series} olağandışı bir hafta yok`;
+    return `Son sekiz haftada${series} olağandışı bir hafta yok${unknown}`;
   }
   const week = fmtAxisDate(addDays(today, signal.end));
   return signal.kind === 'spike'
-    ? `${week} haftasında ${signal.label} ${signal.value}; olağan aralık ${usualRange(signal)}`
-    : `${week} haftasıyla biten sekiz haftada ${signal.label} ortanın ${signal.side > 0 ? 'üstünde' : 'altında'} kaldı`;
+    ? `${week} haftasında ${signal.label} ${signal.value}; olağan aralık ${usualRange(signal)}${unknown}`
+    : `${week} haftasıyla biten sekiz haftada ${signal.label} ortanın ${signal.side > 0 ? 'üstünde' : 'altında'} kaldı${unknown}`;
 }
 
 /** Hedefe %80 olasılıkla inmek için ne gerekir? Açık iş zaten o düzeydeyse soru inmek değil, orada kalmaktır. */

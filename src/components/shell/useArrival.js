@@ -6,14 +6,14 @@ const ARRIVE_MS = 1800;
 
 /**
  * Açılış ekranı ya da tam ekran sahne (karşılama, günün özeti) kalkınca uygulama parçalarının yerine oturması.
- * Kabuğun sınıf ekini döndürür; süre dolunca ek kalkar, sayfa değişimi hareketi yeniden başlatmaz.
+ * Kabuğun sınıf ekini döndürür; süre dolunca ya da başka sayfaya geçilince ek kalkar, yeni sayfa beklemeden görünür.
  */
-export function useArrival(stageOpen) {
-  const [open, setOpen] = useState(stageOpen);
+export function useArrival(stageOpen, view) {
+  const [shown, setShown] = useState({ stageOpen, view });
   const [arrival, setArrival] = useState(stageOpen ? '' : ' is-arriving');
-  if (open !== stageOpen) {
-    setOpen(stageOpen);
-    setArrival(stageOpen ? '' : ' is-arriving is-from-stage');
+  if (shown.stageOpen !== stageOpen || shown.view !== view) {
+    setShown({ stageOpen, view });
+    setArrival(stageOpen || shown.stageOpen === stageOpen ? '' : ' is-arriving is-from-stage');
   }
   useEffect(() => {
     if (!arrival) return undefined;

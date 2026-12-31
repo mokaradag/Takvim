@@ -54,7 +54,7 @@ test('uygulama açılışta ve sahne kapanınca bir kez yerine oturur; sayfa de�
   const Kabuk = ({ sahne }) => {
     const [sayfa, setSayfa] = useState('panel');
     degistir = setSayfa;
-    return h('div', { id: 'kabuk', className: `app${useArrival(sahne)}`, 'data-view': sayfa });
+    return h('div', { id: 'kabuk', className: `app${useArrival(sahne, sayfa)}`, 'data-view': sayfa });
   };
   const sinif = () => document.querySelector('#kabuk').className;
   const view = mountDom(Kabuk, { sahne: false });
@@ -67,5 +67,7 @@ test('uygulama açılışta ve sahne kapanınca bir kez yerine oturur; sayfa de�
   assert.equal(sinif(), 'app');
   view.render({ sahne: false });
   assert.equal(sinif(), 'app is-arriving is-from-stage');
+  act(() => degistir('raporlar'));
+  assert.equal(sinif(), 'app', 'hareket sürerken açılan sayfa beklemeden görünür');
   view.unmount();
 });

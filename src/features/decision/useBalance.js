@@ -23,11 +23,12 @@ function stillInside(previous, problem) {
 /**
  * Sorunun seçenekleri. Küçük sorun çizimle birlikte çözülür. Büyüğü kısa dilimlerle çözülür; bu sırada
  * önceki çözüm, bütün satırları hâlâ kapsamdaysa kendi sorunuyla ekranda kalır. `busy` yeni çözümün beklendiğini söyler.
- * `plans`, en son gösterilen plan ile daha önce başlanan plandır: devri yapılan plan sürer, yalnız bakılan seçenek onu unutturmaz.
+ * `begun` devri kaydedilmekte olan, `plans` en son gösterilen ve daha önce başlanan plandır: devri yapılan plan sürer, yalnız
+ * bakılan seçenek onu unutturmaz.
  */
-function useSolution(problem, requested, plans, ownerOf) {
+function useSolution(problem, requested, begun, plans, ownerOf) {
   const instant = Boolean(problem) && problem.jobs.length * problem.people.length <= INSTANT_SIZE;
-  const started = useMemo(() => (problem && plans.current.find((plan) => remainingMoves(plan, problem, ownerOf))) || null, [problem, plans, ownerOf]);
+  const started = useMemo(() => (problem && [begun.current, ...plans.current].find((plan) => plan && remainingMoves(plan, problem, ownerOf))) || null, [problem, begun, plans, ownerOf]);
   const remaining = useMemo(() => started && remainingMoves(started, problem, ownerOf), [started, problem, ownerOf]);
   const ready = useMemo(() => (instant ? { problem, options: verifiedOptions(problem, null, remaining) } : null), [problem, instant, remaining]);
   const [solved, setSolved] = useState(null);
@@ -74,7 +75,7 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     // Kimliği bu oturuma kapalı ortak sorumlu varsa iş tek kişiye geçmiş sayılmaz.
     return assigneeIds.length === 1 && !(assigneeCount > 1) ? String(assigneeIds[0]) : null;
   }, [stored]);
-  const { problem, options, started, remaining, busy } = useSolution(latest, requested, plans, ownerOf);
+  const { problem, options, started, remaining, busy } = useSolution(latest, requested, begun, plans, ownerOf);
   const suggested = suggestedOption(options);
   // Sıra numarası yalnız seçildiği sorunun seçeneklerinde anlamlıdır; sorun değişince öneriye dönülür.
   const step = Math.min(chosen?.problem === problem ? chosen.index : suggested, Math.max(0, options.length - 1));
@@ -92,12 +93,19 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     const left = new Set(remaining?.map(({ job }) => job.id));
     const progress = started && { ...started, applied: new Set(started.moves.map(({ job }) => job.id).filter((id) => !left.has(id))) };
     if (started && started.moves === begun.current?.moves) begun.current = null;
-    plans.current = [begun.current, !plan?.kept && plan, progress].filter(Boolean);
+    plans.current = [!plan?.kept && plan, progress];
   }, [plan, started, remaining]);
-  /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz. */
-  const assign = (task, to, from) => {
-    begun.current = plan.kept ? null : plan;
-    return quick.assign(task, to, from);
+  /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz; kaydedilemeyen devrin planı ise başlanmış sayılmaz. */
+  const assign = async (task, to, from) => {
+    const own = plan.kept ? null : plan;
+    begun.current = own;
+    let saved = false;
+    try {
+      saved = await quick.assign(task, to, from);
+    } finally {
+      if (!saved && begun.current === own) begun.current = null;
+    }
+    return saved;
   };
   const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);
   const choose = useCallback((index) => setChosen(index == null ? null : { problem, index }), [problem]);

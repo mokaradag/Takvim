@@ -5,6 +5,7 @@ import { Segmented } from '../../components/Segmented.jsx';
 import { StickyTop } from '../../components/StickyTop.jsx';
 import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
 import { forecastFlow } from '../../scheduling/flow/forecast.js';
+import { hasUnknownArrivals } from '../../scheduling/flow/outlook.js';
 import { Legend, useHome, useSize } from '../dashboard/widgets/parts.jsx';
 import { WidgetPage } from '../dashboard/WidgetPage.jsx';
 import { AskAssistant } from './AskAssistant.jsx';
@@ -166,7 +167,7 @@ const legendOf = (mode, lanes, { outlook, scenarios }) => (mode === 'balance' ? 
   ['is-open', 'Gözlenen'],
   ...(outlook.forecast ? [['is-forecast', mode === 'scenario' ? 'Bugünkü gidiş' : 'Öngörü']] : []),
   ...(mode === 'scenario' ? [...(scenarios.current.forecast ? [['is-scenario', 'Senaryo']] : []), ['is-goal', 'Hedef']] : outlook.forecast ? [['is-band', '%50 ve %80 aralık']] : []),
-  ...(lanes.includes('flow') ? [['is-incoming', 'Gelen'], ['is-done', 'Biten']] : []),
+  ...(lanes.includes('flow') ? [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ...(hasUnknownArrivals(outlook) ? [['is-unknown', 'Gelişi bilinmeyen']] : [])] : []),
   ...(mode === 'forecast' && lanes.includes('delivery') ? [['is-load', 'Termini gelen'], ['is-late', 'Geciken ya da gecikmesi beklenen']] : []),
   ...(mode === 'forecast' && lanes.includes('groups') ? [['is-heat', 'Kolun kaç haftalık işi var, az → çok']] : [])
 ]);

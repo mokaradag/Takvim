@@ -315,6 +315,12 @@
   border: 1px dashed var(--text-muted);
   background: none;
 }
+.viz-key.is-unknown {
+  height: 0;
+  border-top: 2px dashed var(--text-dim);
+  border-radius: 0;
+  background: none;
+}
 .viz-key.is-usual { background: color-mix(in oklab, var(--text) 12%, transparent); }
 .viz-key.is-unusual { background: var(--tone-amber); }
 

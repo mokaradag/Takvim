@@ -218,7 +218,7 @@ export function controlLane({ outlook, measure, past, height }) {
               <line x1={left} x2={right} y1={y(limits.center)} y2={y(limits.center)} className="flow-center" />
               {side && <text x={side === 'end' ? right - 6 : left + 6} y={y(limits.high) - 5} textAnchor={side} className="viz-label is-planned">{`Olağan aralık ${usualRange(limits)}`}</text>}
             </>
-          ) : <text x={left + 6} y={TOP - 5} className="viz-label is-planned">{recorded.includes(null) ? 'Gelişi bilinmeyen haftalar var; olağan aralık hesaplanmaz' : 'Olağan aralık için çok seyrek'}</text>}
+          ) : <text x={left + 6} y={TOP - 5} className="viz-label is-planned">{recorded.includes(null) ? 'Gelişi bilinmeyen hafta var' : 'Olağan aralık için çok seyrek'}</text>}
           <path d={path(points.map((point, index) => (values[index] == null ? null : point)))} className={`flow-measure is-${measure}`} />
           {points.map(([x, top], index) => {
             if (values[index] == null) return null; // Gelişi bilinmeyen hafta sıfır çizgisine konmaz.

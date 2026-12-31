@@ -705,6 +705,7 @@
    Rapor çarkı: yedi yüz, yedi rapor parçası. Çark adım adım döner; öne gelen yüz yanar, parçası çizilir ve ortadaki
    sayfaya bir satır yazılır. Stüdyo hazır olunca perde büyüyen çarkla birlikte çözülür. */
 .studio-curtain {
+  container-type: size;
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -724,7 +725,7 @@
   place-content: center;
   justify-items: center;
   gap: 22px;
-  padding: 24px;
+  padding: 16px;
   color: var(--text-muted);
   font-size: 15px;
 }
@@ -735,7 +736,7 @@
   --wheel-face: rgb(37 82 176);
   --wheel-now: var(--brand-orange);
 
-  width: min(300px, 62vw);
+  width: clamp(96px, min(72cqw, 100cqh - 100px), 300px);
   height: auto;
   overflow: visible;
 }

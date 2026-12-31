@@ -548,13 +548,18 @@ test('haftalardan birinin gelişi bilinmiyorsa gelen işe dayanan hiçbir sonuç
   assert.ok(tam.forecast && tam.pace.incoming === 2 && flowPressure(tam.flow).state === 'steady');
   const durumlar = { 'iki haftada bir': (week) => week % 2, 'son hafta': (week) => week === 0, 'son sekiz hafta': (week) => week < 8, 'yalnız eski haftalar': (week) => week > 20 };
   for (const [ad, gelissiz] of Object.entries(durumlar)) {
-    const { forecast, readiness, pace, control, flow, recent, ...rest } = bak(gelissiz);
+    const sonuc = bak(gelissiz);
+    const { forecast, readiness, pace, control, flow } = sonuc;
     assert.deepEqual([forecast, readiness.reasons[0].id], [null, 'arrivals'], ad);
     assert.equal(control?.incoming ?? null, null, ad);
-    assert.ok(!changeAnswer({ control, recent, ...rest }, TODAY).includes('gelen'), ad);
+    const yanit = changeAnswer(sonuc, TODAY);
+    assert.ok(!yanit.includes('gelen') && yanit.endsWith('bazı işlerin geldiği gün yazılı değil'), ad);
     const yakin = ad !== 'yalnız eski haftalar';
     assert.deepEqual([pace.incoming, pace.done, flowPressure(flow).state === 'unknown'], [yakin ? null : 2, 2, yakin], ad);
   }
+  const eski = bak((week) => week > 26);
+  assert.ok(eski.forecast && eski.control.incoming, 'hesabın okumadığı haftadaki eksik sonucu gizlemez');
+  assert.ok(!changeAnswer(eski, TODAY).includes('yazılı değil'));
 });
 
 test('görevlerin sırası sonucu değiştirmez', () => {

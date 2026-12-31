@@ -29,7 +29,7 @@ export function balanceAnswer({ problem, options, plan, suggested, pending, busy
   const now = options[0].delay;
   if (!now && !plan.beyond.before) return 'Dağılım yeterli: işler sorumlusunun temposuna sığıyor';
   const today = delayText(now, plan.beyond.before);
-  if (plan.beyond.before && options.length < 2) return `Kuyruk 26 haftayı aşıyor. Gecikme en az ${now} hafta`;
+  if (plan.beyond.before && options.length < 2) return `Kuyruk ${QUEUE_WEEKS} haftayı aşıyor. Gecikme en az ${now} hafta`;
   if (!suggested && options.length < 2) return `Beklenen gecikme ${today} hafta; tek tek yapılan devirlerle bunu azaltan bir plan bulunamadı`;
   if (!plan.moves.length) return `Taşıma seçilmedi. Beklenen gecikme ${today} hafta`;
   return `${plan.moves.length} taşımayla beklenen toplam gecikme ${today} haftadan ${delayText(plan.delay, plan.beyond.after)} haftaya iner`;
