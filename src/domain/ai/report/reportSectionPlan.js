@@ -774,13 +774,14 @@ function roundTo(value, step) {
  *
  * @param {object} evidencePackage - Doğrulanmış `4i-kanit-1` kanıt paketi.
  * @param {object} style - `requireWriterStyle` ile doğrulanmış (ya da ham) stil belgesi.
- * @param {{ kapaliBolumler?: string[], editoryal?: object|null, yapi?: object|null, kaynakKimlikleri?: string[] }} [options] -
+ * @param {{ kapaliBolumler?: string[], editoryal?: object|null, yapi?: object|null, kaynakKimlikleri?: string[], parcaKaynaklari?: string[] }} [options] -
  *   Kullanıcının kapattığı isteğe bağlı bölümler, isteğe bağlı editoryal tercihler (yalnızca anlatım tonu; plan
- *   kararlarını değiştirmez), 4I-E2 rapor yapısı (`rapor-yapisi-1`) ve pakete giren ek kaynak kimlikleri. Yapı
+ *   kararlarını değiştirmez), 4I-E2 rapor yapısı (`rapor-yapisi-1`) ve pakete giren ek kaynak kimlikleri
+ *   ile her metin parçasının kaynağı. Yapı
  *   verilmezse plan E1 planıyla birebir aynıdır.
  * @returns {object} Dondurulmuş bölüm planı.
  */
-export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [], editoryal = null, yapi = null, kaynakKimlikleri = [], kaynakParcaSayisi = 0, preserveCustomMode = false } = {}) {
+export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [], editoryal = null, yapi = null, kaynakKimlikleri = [], parcaKaynaklari = [], preserveCustomMode = false } = {}) {
   const writerStyle = resolveWriterStyle(style);
   const editorial = normalizeReportEditorial(editoryal);
   if (!isPlainObject(evidencePackage) || evidencePackage.sema !== REPORT_EVIDENCE_SCHEMA
@@ -908,7 +909,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   if (styleMax < included.length) throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
   // Bütçe kanıt yoğunluğuyla orantılıdır: dar kanıtta hem alt hem üst sınır düşer, ancak stil tavanını (`styleMax`) asla aşmaz.
   // Ek kaynağın parçaları da anlatılacak içeriktir; Rota kaydı az olsa bile belge ayrıntısıyla yazılabilmelidir.
-  const richness = groups.gorev.length + groups.not.length + groups.belge.length + groups.hareket.length + derivedAll.length + kaynakParcaSayisi;
+  const richness = groups.gorev.length + groups.not.length + groups.belge.length + groups.hareket.length + derivedAll.length + parcaKaynaklari.length;
   const sparse = richness <= SPARSE_EVIDENCE_ITEMS;
   const rawSectionFloor = sparse ? SPARSE_MIN_SECTION_WORDS : MIN_SECTION_WORDS;
   const baseline = structure ? writerStyle.bolumler.filter((section) => section.zorunlu
@@ -1009,7 +1010,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     const focusEvidence = uniqueOrdered(allocation[section.havuz], refOrder, itemTypeById);
     // Yazar paragraf sayısının alt sınırını tutturur ve paragrafları kısa yazar: gereken sayı kısa bir paragraftan hesaplanır.
     // Dayanağı az bölümden kanıtının taşıyamayacağı kadar paragraf istenmez.
-    const supported = Math.ceil((focusEvidence.length + (allowedSources.length ? kaynakParcaSayisi : 0)) / 2);
+    const supported = Math.ceil((focusEvidence.length + parcaKaynaklari.filter((source) => allowedSources.includes(source)).length) / 2);
     const paraLow = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax),
       Math.min(supported, Math.floor(min / (paraMin * SHORT_PARAGRAPH_FACTOR)))));
     const paraHigh = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));

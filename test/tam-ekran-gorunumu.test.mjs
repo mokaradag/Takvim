@@ -9,7 +9,7 @@ const { SidebarUserPanel } = await import('../src/components/shell/SidebarUserPa
 const { resolveScreenView, SCREEN_VIEWS } = await import('../src/components/shell/screenView.js');
 
 /** jsdom tam ekranı bilmez; tarayıcının kuralları (izin, olay, ret) burada verilir. */
-function browser(t, { enabled = true, refuse = false, gesture = true } = {}) {
+function browser(t, { enabled = true, refuse = false, gesture = true, tekIstek = false } = {}) {
   let element = null;
   // Tarayıcı, kullanıcı eylemi yokken isteği reddeder; sınama eylemi burada verir ya da geri alır.
   const izin = { gesture };
@@ -26,6 +26,7 @@ function browser(t, { enabled = true, refuse = false, gesture = true } = {}) {
   document.documentElement.requestFullscreen = async (options) => {
     requests.push(options);
     if (refuse || !izin.gesture) throw new TypeError('Permissions check failed');
+    if (tekIstek) izin.gesture = false; // Tıklamanın izni ilk istekte harcanır.
     change(document.documentElement);
   };
   t.after(() => {
@@ -92,10 +93,10 @@ test('açılışta tam ekran ilk tıklamayı bekler, sayfa yüklemesinde bir kez
 });
 
 test('girişteki tıklama geçerliyken ya da kurum izin verdiyse açılışta tam ekran beklemeden açılır', async (t) => {
-  for (const [preference, focused] of [['tarayici', false], ['ikisi', true]]) {
+  for (const [preference, focused, tekIstek] of [['tarayici', false, false], ['ikisi', true, false], ['ikisi', true, true]]) {
     // Kabuk başına bir deneme kuralı yeni sayfa yüklemesiyle sıfırlanır.
-    const { useScreenView: yeniYukleme } = await import(`../src/components/shell/useScreenView.js?yukleme=${preference}`);
-    const tarayici = browser(t);
+    const { useScreenView: yeniYukleme } = await import(`../src/components/shell/useScreenView.js?yukleme=${preference}-${tekIstek}`);
+    const tarayici = browser(t, { tekIstek });
     let screen;
     const { host, unmount } = mountDom(function Sayfa() {
       const headingRef = React.useRef(null);
@@ -105,6 +106,7 @@ test('girişteki tıklama geçerliyken ya da kurum izin verdiyse açılışta ta
     await settle();
     assert.deepEqual([screen.active, screen.focused], [true, focused], preference);
     const { length } = tarayici.requests;
+    tarayici.izin.gesture = true;
     await tarayici.leave();
     click(host.querySelector('h1'));
     await settle();

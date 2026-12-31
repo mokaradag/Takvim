@@ -1,5 +1,5 @@
 'use client';
-import { fmt, addDays } from '../../scheduling/dates/index.js';
+import { fmt, fmtISO, addDays } from '../../scheduling/dates/index.js';
 import { useHome } from '../dashboard/widgets/parts.jsx';
 import { count, share, text } from '../dashboard/widgets/index.jsx';
 import { BREAKDOWNS } from './decisionScope.js';
@@ -8,7 +8,7 @@ import { AgingList, ChangeChart, DriversChart, Insufficient, OutlookChart, Press
 import { BalancePart, BalanceRows, Frontier, MoveList, balanceAnswer, limitsText, movesDeclined } from './BalancePanel.jsx';
 import { RecoveryPlan, ScenarioTable } from './ScenarioPanel.jsx';
 
-const weekRow = (today) => ({ key: 'week', label: 'Hafta sonu', type: 'number', value: (row) => row.end, render: (row) => fmt(addDays(today, row.end)) });
+const weekRow = (today) => ({ key: 'week', label: 'Hafta sonu', type: 'date', align: 'number', value: (row) => fmtISO(addDays(today, row.end)), render: (row) => fmt(addDays(today, row.end)) });
 
 function ScenarioChart({ model }) {
   const { scenarios, goal } = useHome();
@@ -55,7 +55,7 @@ export const DECISION_VIEWS = Object.freeze({
     View: RiskList, fluid: true, question: 'Hangi teslimler riskli?', area: 'forecast', icon: 'Alert',
     select: ({ outlook }) => ({ rows: outlook.risks, outlook }), finding: ({ outlook }) => riskAnswer(outlook),
     about: 'Olasılık, terminine aynı sayıda iş günü kala hâlâ açık olan benzer geçmiş işlerin gecikme payına genel oranın dört gözlem ağırlığıyla eklenmesiyle hesaplanır. Benzerlik yalnız tanınan süre ve tekrar durumudur; ad, öncelik ya da kişi kullanılmaz.',
-    table: ({ rows }) => ({ rows, columns: [text('task', 'Görev', ({ item }) => item.task.task), { key: 'due', label: 'Termin', type: 'number', value: ({ item }) => item.due, render: ({ item }) => fmt(item.task.targetFinish) }, { ...share('p', 'Olasılık', ({ risk }) => (risk ? risk.probability * 100 : null)), render: ({ risk }) => risk ? chanceOf(risk.probability) : '—' }, count('n', 'Benzer iş', ({ risk }) => risk?.size ?? 0)] })
+    table: ({ rows }) => ({ rows, columns: [text('task', 'Görev', ({ item }) => item.task.task), { key: 'due', label: 'Termin', type: 'date', align: 'number', value: ({ item }) => item.task.targetFinish, render: ({ item }) => fmt(item.task.targetFinish) }, { ...share('p', 'Olasılık', ({ risk }) => (risk ? risk.probability * 100 : null)), render: ({ risk }) => risk ? chanceOf(risk.probability) : '—' }, count('n', 'Benzer iş', ({ risk }) => risk?.size ?? 0)] })
   },
   aging: {
     View: AgingList, fluid: true, question: 'Hangi iş olağandan uzun sürüyor?', area: 'forecast', icon: 'Clock',

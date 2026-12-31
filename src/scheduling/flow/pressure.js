@@ -11,16 +11,17 @@ export const PRESSURE_WEEKS = 12;
 /** On iki haftalık ortalamanın %80 aralığı (Student t, 11 serbestlik derecesi). */
 const T80 = 1.363;
 
+/** Bu haftalarda bitenlerin hiçbirinin geldiği gün bilinmiyorsa akış yalnız azalır görünür; gelen iş sayılamaz. */
+export const arrivalsUnknown = (weeks, arrivals) => arrivals === 0 || (weeks.some((week) => week.done) && !weeks.some((week) => week.dated));
+
 /** `flow`, kolun haftalık akışıdır (bkz. weeklyFlow). */
 export function flowPressure({ weeks, firstWeek, arrivals }, count = PRESSURE_WEEKS) {
   const recent = weeks.slice(-count);
   const open = recent.at(-1).open;
-  // Bu haftalarda bitenlerin hiçbirinin geldiği gün bilinmiyorsa akış yalnız azalır görünür; birikme de erime de söylenemez.
-  const undated = arrivals === 0 || (recent.some((week) => week.done) && !recent.some((week) => week.dated));
   const done = recent.reduce((sum, week) => sum + week.done, 0) / count;
   if (weeks.length - firstWeek < count) return { open, state: 'unknown', weeks: recent };
-  // Biten işler sayılmıştır; gelişlerin bilinmemesi kolun temposunu ve kaç haftalık işi olduğunu gizlemez.
-  if (undated) return { open, state: 'unknown', weeks: recent, done, weeksOfWork: done ? open / done : null };
+  // Gelişler bilinmiyorsa birikme de erime de söylenemez; ama biten işler sayılmıştır, tempo ve kaç haftalık iş olduğu gizlenmez.
+  if (arrivalsUnknown(recent, arrivals)) return { open, state: 'unknown', weeks: recent, done, weeksOfWork: done ? open / done : null };
   const changes = recent.map((week) => week.incoming + week.planned - week.done);
   const net = changes.reduce((sum, value) => sum + value, 0) / count;
   const variance = changes.reduce((sum, value) => sum + (value - net) ** 2, 0) / (count - 1);

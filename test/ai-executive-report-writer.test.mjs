@@ -4380,10 +4380,21 @@ test('kısa paragraflar da bölümün sözcük alt sınırına yaklaşır; dayan
 test('ek belgenin içeriği rapor uzunluğuna katılır: Rota kaydı az olsa da belge ayrıntısına yer açılır', () => {
   const pkg = pkgOf('S42');
   pkg.istek.ayrinti = 'kapsamli';
-  const build = (kaynakParcaSayisi) => plan.buildReportSectionPlan(pkg, style, { kaynakKimlikleri: ['Y1'], kaynakParcaSayisi });
+  const build = (sayi) => plan.buildReportSectionPlan(pkg, style, { kaynakKimlikleri: ['Y1'], parcaKaynaklari: Array(sayi).fill('Y1') });
   const [empty, rich] = [build(0), build(24)];
   assert.ok(rich.sozcuk_araligi[0] > empty.sozcuk_araligi[0]);
   assert.ok(rich.sozcuk_araligi[1] > empty.sozcuk_araligi[1]);
   const paragraphs = (result) => result.bolumler.reduce((sum, section) => sum + section.paragraf_araligi[0], 0);
   assert.ok(paragraphs(rich) > paragraphs(empty));
+});
+
+test('bölümün paragraf sayısı yalnız o bölüme atanan kaynağın metin parçalarıyla artar', async () => {
+  const { validateReportStructure } = await import('../src/domain/ai/report/reportStructure.js');
+  const pkg = pkgOf('S42');
+  pkg.istek.ayrinti = 'kapsamli';
+  const yapi = validateReportStructure({ kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['faaliyetler'] }, { kaynak: 'Y2', karar: 'ata', bolumler: ['riskler'] }] });
+  const enAz = (parcaKaynaklari) => plan.buildReportSectionPlan(pkg, style, { yapi, kaynakKimlikleri: ['Y1', 'Y2'], parcaKaynaklari })
+    .bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').paragraf_araligi[0];
+  const [y1, y2] = ['Y1', 'Y2'].map((kaynak) => Array(24).fill(kaynak));
+  assert.ok(enAz(['Y1', ...y2]) < enAz([...y1, 'Y2']), 'başka bölümün belgesi bu bölümü uzatmaz');
 });

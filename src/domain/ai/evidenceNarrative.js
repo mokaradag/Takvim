@@ -313,8 +313,8 @@ function forecastSentences({ entries, used }, { scope, scopeName, locale, qualif
   if ([now, due].some((fact) => known(fact) && fact.value > 0) || forecast) sentences.push(en ? 'Milestones are not counted.' : 'Kilometre taşları bu sayılara girmez.');
 
   if (known(incoming, done)) {
-    sentences.push(en ? `Over the last 12 weeks, an average of ${shown(incoming)} tasks arrived and ${shown(done)} were completed per week.`
-      : `Son 12 haftada ortalama haftada ${shown(incoming)} iş geldi, ${shown(done)} iş bitti.`);
+    sentences.push(en ? `Over the recorded weeks (up to the last 12), an average of ${shown(incoming)} tasks arrived and ${shown(done)} were completed per week.`
+      : `Kayıtlı son haftalarda (en çok 12) ortalama haftada ${shown(incoming)} iş geldi, ${shown(done)} iş bitti.`);
   }
   if (forecast && readiness) {
     const confidence = grade();

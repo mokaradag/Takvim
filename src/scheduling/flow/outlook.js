@@ -3,6 +3,7 @@ import { controlChart } from './control.js';
 import { countDistribution, deadlineHistory, lateRisk, validateDeadlines } from './deadlines.js';
 import { MODEL_VERSION, backtestFlow, fitFlow, forecastFlow } from './forecast.js';
 import { HISTORY_WEEKS, flowHistory, openItems, plannedArrivals, weeklyFlow, workdayCounter } from './history.js';
+import { arrivalsUnknown } from './pressure.js';
 
 /**
  * Karar Destek'in tek hesap kaynağı.
@@ -76,12 +77,12 @@ export function flowBase(items, horizon) {
   };
 }
 
-/** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Hiçbir işin geldiği gün bilinmiyorsa gelen `null`dır. */
+/** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Bu haftalarda gelişler bilinmiyorsa gelen `null`dır. */
 function weeklyPace(recent, arrivals) {
   const weeks = recent.slice(-PACE_WEEKS.max);
   if (weeks.length < PACE_WEEKS.min) return null;
   const average = (pick) => weeks.reduce((sum, week) => sum + pick(week), 0) / weeks.length;
-  return { incoming: arrivals ? average((week) => week.incoming + week.planned) : null, done: average((week) => week.done) };
+  return { incoming: arrivalsUnknown(weeks, arrivals) ? null : average((week) => week.incoming + week.planned), done: average((week) => week.done) };
 }
 
 /**
@@ -124,7 +125,7 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
     readiness: readiness({ weeks: base.weeks, finished: base.finished, arrivals: base.arrivals, quality: sample, partial, backtest }),
     forecast: fit ? forecastFlow(fit, options) : null,
     control: incoming || done ? { incoming, done } : null,
-    recent, pace: weeklyPace(recent, base.arrivals),
+    recent, pace: weeklyPace(recent, flow.arrivals),
     late: open.filter((item) => item.due != null && item.due < 0),
     risks, soon: { total: soon.length, unknown: soon.length - measured.length, measured: measured.length, ...(measured.length ? countDistribution(measured.map(({ risk }) => risk.probability)) : { low: null, high: null, expected: null }) },
     deadlines: validateDeadlines(items, workday),

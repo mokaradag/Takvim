@@ -1791,9 +1791,10 @@ export async function buildExecutiveReportEvidence({
       const closedBetween = new Map([...transitions.values()]
         .filter(({ lastCompletedAuditAt, lastReopenAt }) => lastCompletedAuditAt && lastReopenAt && Date.parse(lastCompletedAuditAt) < Date.parse(lastReopenAt))
         .map((entry) => [entry.taskId, [entry.lastCompletedAuditAt, entry.lastReopenAt].map(auditDay)]));
-      const finishedDay = (task) => completedDay(task) ?? auditDay(transitions.get(task.id)?.lastCompletedAuditAt);
+      const finishedDays = new Map(visibleTasks.filter((task) => task.status === 'done')
+        .map((task) => [task.id, completedDay(task) ?? auditDay(transitions.get(task.id)?.lastCompletedAuditAt)]));
       const openOn = (task, day) => {
-        if (task.status === 'done') return finishedDay(task) > day;
+        if (task.status === 'done') return finishedDays.get(task.id) > day;
         const [closed, reopened] = closedBetween.get(task.id) ?? [];
         return !closed || day < closed || day >= reopened;
       };
@@ -1832,11 +1833,12 @@ export async function buildExecutiveReportEvidence({
       }));
       const [open, late] = stock(snapshotDay);
       // Bitiş günü bilinmeyen görev son değişikliğinden sonra bitmiş olamaz; ilk günden önce değiştiyse her günde kapalıdır.
-      const historyKnown = visibleTasks.every((task) => task.status !== 'done' || finishedDay(task) || auditDay(task.updatedAt) <= days[0]);
+      const historyKnown = visibleTasks.every((task) => task.status !== 'done' || finishedDays.get(task.id) || auditDay(task.updatedAt) <= days[0]);
       if (historyKnown && late === overdueTasks.length && open === openTasks.length) {
+        const stocks = new Map(days.map((day) => [day, stock(day)]));
         chartMetrics.push([
-          ...series(REPORT_TREND_MEASURES.acik, commonScopeFields, null, (day) => stock(day)[0]),
-          ...series(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stock(day)[1])
+          ...series(REPORT_TREND_MEASURES.acik, commonScopeFields, null, (day) => stocks.get(day)[0]),
+          ...series(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stocks.get(day)[1])
         ]);
       }
       if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {

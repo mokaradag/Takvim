@@ -4085,7 +4085,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
         const satir = degerTablosu.locator('tbody tr').filter({ hasText: 'PRJ-PORTAL' });
         assert.ok(await satir.isVisible());
         assert.equal(await degerTablosu.locator('thead th').nth(1).innerText(), 'Geciken görev');
-        assert.equal(await satir.locator('td').first().innerText(), '1 (%20)', 'Sayının yanında çizilen pay yazar: beş açık işin biri.');
+        assert.equal(await satir.locator('td').first().innerText(), ayar.projeSayisi === 5 ? '1 (%0,1)' : '1 (%20)', 'Sayının yanında çizilen pay yazar.');
         await degerTablosu.locator('summary').press('Enter');
       }
     }

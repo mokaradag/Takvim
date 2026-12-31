@@ -16,9 +16,11 @@ import { createEmptyOrgFilter, orgKeyFor } from '../src/domain/organization/orga
 import { reasonText } from '../src/scheduling/flow/outlook.js';
 import { sharedOutlook } from '../src/features/decision/sharedOutlook.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
-import { addDays, fmtDisplayDate, setAppDateDisplayFormat } from '../src/scheduling/dates/index.js';
+import { addDays, fmtDisplayDate, fmtISO, setAppDateDisplayFormat } from '../src/scheduling/dates/index.js';
 
 const { RecoveryPlan } = await import('../src/features/decision/ScenarioPanel.jsx');
+const { useBalance } = await import('../src/features/decision/useBalance.js');
+const { useAppState } = await import('../src/state/AppStateProvider');
 const { DecisionView } = await import('../src/features/decision/DecisionView.jsx');
 const { DECISION_VIEWS, applicableQuestions } = await import('../src/features/decision/decisionViews.jsx');
 const { deliveryLane } = await import('../src/features/decision/flowLanes.jsx');
@@ -775,6 +777,52 @@ test('hiç iş bitirmeyen kol en üstte, kollara girmeyen iş cümlede okunur', 
   act(() => { select.value = 'unit'; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
   assert.ok(textOf(page.host.querySelector('.stage-question header')).includes('7 açık iş, sorumlusu olmadığı, görünmediği ya da bu düzeyde bir kola bağlı olmadığı için karşılaştırmaya girmedi'), textOf(page.host.querySelector('.stage-question header')));
   assert.ok(pressureAnswer([{ state: 'unknown' }], 'birim', 3).includes('3 açık iş'));
+});
+
+test('gelişi bilinmeyen kol temposuyla birlikte kayıt yok diye anlatılmaz', async (t) => {
+  const p3 = Array.from({ length: 24 }, (_, index) => ({ ...TASKS[0], ...gorev(`t${index}`, index < 12 ? { finish: -7 * index } : { created: -100 }), projectId: 'p3', assigneeIds: ['5'] }));
+  const { host } = mountPage(t, { view: 'defter', tasks: [...TASKS, ...p3], state: { projects: [...PROJECTS, { id: 'p3', code: 'P-3', name: 'Doğu', accessLevel: 'FULL' }] }, intent: { question: 'pressure', focus: 'all' } });
+  const kol = [...host.querySelectorAll('.pressure li button')].find((node) => textOf(node.querySelector('.pressure-name')) === 'Doğu');
+  assert.ok(textOf(kol.querySelector('.pressure-load')).includes('12 hafta'));
+  click(kol);
+  const ipucu = textOf(document.querySelector('.rich-tip'));
+  assert.ok(ipucu.includes('Haftada 1 iş bitti; gelen işlerin günü yazılı olmadığından net akış bilinmiyor.') && !ipucu.includes('kayıt yok'), ipucu);
+});
+
+test('hafta ve termin sütunları ekrandaki tarihle süzülür ve sıralanır', () => {
+  const model = outlook();
+  const hafta = DECISION_VIEWS.rates.table({ outlook: model, today: TODAY });
+  const termin = DECISION_VIEWS.risk.table({ rows: model.risks });
+  const sutun = termin.columns.find(({ key: id }) => id === 'due');
+  assert.deepEqual([hafta.columns[0].type, sutun.type], ['date', 'date']);
+  assert.equal(hafta.columns[0].value(hafta.rows[0]), fmtISO(addDays(TODAY, hafta.rows[0].end)));
+  assert.equal(sutun.value(termin.rows[0]), termin.rows[0].item.task.targetFinish);
+});
+
+test('başlanan plan, yalnız bakılan seçenek ve veri yenilemesinden sonra da seçeneklerde durur', async (t) => {
+  let denge;
+  const Sonda = () => {
+    const { tasks, people } = useAppState();
+    denge = useBalance({ tasks, people, today: TODAY });
+    return null;
+  };
+  const page = mountPage(t, { Component: Sonda });
+  await settle();
+  const { moves } = denge.plan;
+  assert.ok(moves.length > 2);
+  const [{ job, to }] = moves;
+  const devredilmis = TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task));
+  page.update({}, { tasks: devredilmis });
+  await settle();
+  const kalan = () => denge.options.find(({ kept }) => kept)?.moves.length;
+  assert.equal(kalan(), moves.length - 1);
+  for (const secenek of [0, 1]) {
+    act(() => denge.choose(secenek));
+    assert.equal(denge.step, secenek);
+    page.update({}, { tasks: [...devredilmis] });
+    await settle();
+    assert.equal(kalan(), moves.length - 1, `${secenek}. seçeneğe bakmak planı unutturmaz`);
+  }
 });
 
 test('şerit adının üstünde hafta seçilmez; daralan çizimde görünmeyen hafta seçili kalmaz', (t) => {

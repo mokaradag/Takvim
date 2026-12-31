@@ -102,10 +102,10 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
       start();
       return undefined;
     }
-    let waiting = true;
-    // Hemen yapılan bu denemenin reddi kullanıcıya bildirilmez; aşağıdaki dinleyiciler bekler.
+    // Hemen yapılan bu denemenin reddi kullanıcıya bildirilmez; aşağıdaki dinleyiciler bekler. Etki bu sırada yeniden
+    // kurulsa da başarı geçerlidir: tarayıcı aynı tıklamayla ikinci isteği kabul etmez.
     document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => {
-      if (!waiting || !document.fullscreenElement) return;
+      if (!document.fullscreenElement) return;
       setStarting(false);
       if (mode === 'ikisi') setFocused(true);
     }, () => {});
@@ -113,7 +113,6 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
     document.addEventListener('click', start, true);
     window.addEventListener('keydown', start, true);
     return () => {
-      waiting = false;
       document.removeEventListener('click', start, true);
       window.removeEventListener('keydown', start, true);
     };

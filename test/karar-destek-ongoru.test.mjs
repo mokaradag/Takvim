@@ -507,6 +507,8 @@ test('haftalık tempo dört haftadan sonra söylenir; gelişi hiç bilinmeyen i�
   const gelissiz = ortak(Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { finish: -7 * index })));
   assert.deepEqual(gelissiz.pace, { incoming: null, done: 1 });
   assert.equal(flowAnswer(gelissiz), 'Haftada 1 iş bitiyor; gelen işlerin günü yazılı değil');
+  const eskiAcik = ortak([gorev('eski', { created: -100 }), ...Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { finish: -7 * index }))]);
+  assert.deepEqual(eskiAcik.pace, { incoming: null, done: 1 }, 'bu haftalardan önce gelen iş, bitenlerin gelişini bilinir kılmaz');
 });
 
 test('eski bir açık iş kayıtları uzun göstermez', () => {

@@ -225,6 +225,9 @@ test('tek başına istenen her öngörü ölçüsü adı, değeri ve kapsamıyla
     if (Number.isFinite(data[path]) && data[path] !== 0) assert.ok(text.includes(`**${data[path].toLocaleString('tr-TR')}**`), `${metric}: ${text}`);
     assert.ok(say([metric], 'en'), metric);
   }
+  const ortalama = ['forecast.incoming', 'forecast.completed'];
+  assert.ok(say(ortalama).includes('Kayıtlı son haftalarda (en çok 12) ortalama haftada'), 'dört haftalık kayıtta da doğru dönem yazılır');
+  assert.ok(say(ortalama, 'en').includes('Over the recorded weeks (up to the last 12)'));
 });
 
 test('aralığın ya da gecikmenin tek ucu istenince de iki dilde tam cümle kurulur', async (t) => {
