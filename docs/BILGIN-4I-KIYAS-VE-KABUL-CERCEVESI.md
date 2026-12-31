@@ -417,7 +417,7 @@ kapsam dışıdır.
 
 **E3B/C boylamsal ölçümü.** Aynı `surum: 1` cetvelini ve sentetik belgeleri kullan. Belirlenimci tabanı çalıştır
 ve uyumlu ham yanıt erişilebiliyorsa çevrimdışı yeniden oynat. Yeni birleşik uçtan uca koşuyu ayrı kaydet. 50 görevli
-Kapsamlı raporda, kapak ve ekler hariç yaklaşık 3–5 sayfada yönetim düzeyinde sonuç ve iş akışı sentezi hedeflenir.
+Kapsamlı raporda, kapak ve ekler hariç yaklaşık 5–10 sayfada yönetim düzeyinde sonuç ve iş akışı sentezi hedeflenir.
 Maddi olgu kapsamı, kaynak kökeni, sayısal doğruluk, süre ve belirteç maliyeti karşılaştırılır. E3A'da taslağın
 tamamında ölçülen özgün başlık sayısının, bileşenli anlatının başlık sayısıyla doğrudan eşleştirilemeyeceği kaydedilir.
 Sınırlı canlı vekil ölçümü işlevsel aşamada, önceden belirlenen çağrı, girdi, çıktı, düşünme ve süre bütçesiyle

@@ -153,6 +153,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, profile = A
       kapaliBolumler,
       editoryal,
       kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik),
+      kaynakParcaSayisi: sourcePackage?.parcalar.length ?? 0,
       ...(yapi != null ? { yapi, preserveCustomMode: Boolean(bilesenler) } : {})
     });
     // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.

@@ -768,17 +768,23 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 > artım değildir; son kabul kapısından önceki son mühendislik paketidir. Kabul ayrıntıları
 > [son kabul kaydındadır](kayitlar/4i-son-kabul-yonetici-raporu-kalitesi-2026-12-15/README.md).
 
-- **Editoryal nitelik.** Yazar istemi `yazar-istemi-7`, rapor stili 1.3.0'dır. Haftalık bantlar Kısa 400–700,
-  Standart 900–1.400, Kapsamlı 1.400–2.200 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır:
-  Kısa 700–1.100, Standart 1.500–2.500, Kapsamlı 2.500–3.200. Uzun dönem Kapsamlı üst sınırı istenen 4.000 yerine
-  3.200'dür. Gerekçe tek çağrılı yazımın çıktı zarfıdır: istek `min(65.536, kanıt yoğunluğuna göre belirlenen plan üst sınırı × 6 + 1.500 + 40.960 düşünme
-  payı + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir. Köprünün `PLANNER_CLAUDE_OUTPUT_CAP` sınırı
-  varsayılan olarak 4.096, canlı kabul koşusunda 64.000 belirteçtir. Ölçülen düşünme 30–50 bin belirteç olduğundan
-  4.000 sözcüklük üst sınır kesilmiş yanıt riskini artırır; sınır gizli ikinci çağrı ya da onarım döngüsüyle
+- **Editoryal nitelik.** Yazar istemi `yazar-istemi-8`dir. Haftalık bantlar Kısa 400–700, Standart 900–1.400,
+  Kapsamlı 2.000–3.200 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır: Kısa 700–1.100,
+  Standart 1.500–2.500, Kapsamlı 2.800–3.800. Kapsamlı rapor kapak ve ekler hariç 5–10 sayfa hedefler ve anlatıya en
+  çok 120 görev ile 60 not alır (`REPORT_EVIDENCE_CEILINGS`); paketin 120.000 karakterlik sınırı büyümez, bu yüzden
+  istemin en büyük boyu değişmez. Çıktı zarfı da aynıdır: istek `min(65.536, kanıt yoğunluğuna göre belirlenen plan
+  üst sınırı × 6 + 1.500 + 40.960 düşünme payı + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir. Köprünün
+  `PLANNER_CLAUDE_OUTPUT_CAP` sınırı varsayılan olarak 4.096, canlı kabul koşusunda 64.000 belirteçtir; düşünme payı
+  uzayan bir Kapsamlı yanıt bu sınırda kesilir ve kesilen taslak reddedilir. Sınır gizli ikinci çağrı ya da onarım döngüsüyle
   aşılmaz. İstem; tekrarsızlık, riskin bir kez ayrıntılandırılması, alt kümenin bütüne eklenmemesi, uygun yerde
   madde işaretli liste, yöntem açıklamasının Kaynak ve Yöntem Notu'na bırakılması ve sunucu görsellerinin
-  yinelenmemesi kurallarını taşır. Türkçe anlam düzenli ifade ya da anahtar sözcükle sınıflandırılmaz; ikinci
+  yinelenmemesi kurallarını taşır. Anlatının öznesi iştir: görev adedi paragrafın konusu olmaz, projeler içindeki
+  işlerin adı, sonucu ve beklediğiyle anlatılır; bölüm odağında görevler ölçülerden önce gelir. Türkçe anlam düzenli ifade ya da anahtar sözcükle sınıflandırılmaz; ikinci
   değerlendirici model yoktur.
+- **Belge yorumu.** Ek kaynak kuralları (`ek-kaynak-2`) ilgili belgenin bildirdiği karar, bulgu, koşul ve tarihin
+  ayrıntısıyla aktarılmasını, Rota kaydındaki işe etkisinin açıklanmasını ister. Belge parçaları bölüm bütçesini
+  belirleyen kanıt yoğunluğuna katılır; Rota kaydı az olan raporda da belgeye yer açılır. Belge güvenilmez veri olarak
+  kalır; atıf, köken ve yetki kuralları değişmez.
 - **Resmî rapor kipi.** Stil 1.3.0'ın `anlati.ton` alanı cümlelerin resmî rapor kipiyle kurulmasını örnekleriyle
   ister (*devam etmektedir*, *tamamlanmıştır*, *netleştirilmelidir*; *devam ediyor*, *tamamlandı* değil). Ton ilk
   yazım, bölüm düzeltmesi ve dönüşüm istemlerinin "Dilin:" satırına girdiği için kural üç istemde de aynıdır. Düzeltme
@@ -791,6 +797,12 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   (`REPORT_MEASURE_PARTITIONS`): açık = geciken + 7 gün içinde terminli + diğer açık (`acik_diger`), proje kırılımı =
   kapsam toplamı. Proje kırılımı yalnızca 2–12 görünür proje ve tam proje görünürlüğünde, bütün kanıt sığıyorsa
   eklenir. Bileşensiz raporların kanıt paketi önceki sürümle bayt düzeyinde aynıdır.
+- **Grafik tabanı.** Model yeterli grafik önermezse sunucu eksiği yetkili ölçülerden tamamlar
+  (`completeSectionCharts`): Dengeli sunumda bir, Veri zengin sunumda iki grafik; Anlatı odaklı sunumda grafik
+  eklenmez. Adaylar proje bazında gecikme durumu ve açık görevlerin termin dağılımıdır. Öneriler modelinkiyle aynı izin,
+  uygunluk, bölüntü ve tekrar kurallarından geçer; uymayan aday sorun kaydı üretmeden düşer. İkinci model çağrısı
+  yoktur.
+- **Durum simgeleri.** Ekler'deki görev tablosunda durum, önizlemede ve Word belgesinde simge ile metni birlikte taşır.
 - **Uygunluk ve tekrar.** `reportChartSparseReason`: çizgi en az üç bitişik dönem (her dönem öncekinin bittiği
   günün ertesinde başlar), pasta ve halka en az üç pozitif dilim, yığılmış türler en az iki kategori ve pozitif bir parça, sütun ve çubuk en az
   üç bilinen değer ister. Eksik değer veri noktası

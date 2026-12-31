@@ -3,7 +3,7 @@ import { monthEnd, resolveWindow, shiftDay } from '../temporalWindow.js';
 import {
   REPORT_COMPARISON_MODES,
   REPORT_DETAIL_LEVELS,
-  REPORT_EVIDENCE_LIMITS,
+  REPORT_EVIDENCE_CEILINGS,
   REPORT_FOCUS_OPTIONS,
   REPORT_NOTE_CONSENT,
   REPORT_PERIOD_TYPES,
@@ -87,7 +87,10 @@ export function studioPersonScopeName(name, ordinal) {
 export const STUDIO_DETAIL_EVIDENCE_LIMITS = Object.freeze({
   kisa: Object.freeze({ maxSelectedTasks: 24, maxSelectedNotes: 16 }),
   standart: Object.freeze({ maxSelectedTasks: 45, maxSelectedNotes: 30 }),
-  kapsamli: Object.freeze({ maxSelectedTasks: REPORT_EVIDENCE_LIMITS.maxSelectedTasks, maxSelectedNotes: REPORT_EVIDENCE_LIMITS.maxSelectedNotes })
+  kapsamli: Object.freeze({
+    maxEvidenceItems: REPORT_EVIDENCE_CEILINGS.maxEvidenceItems, maxSelectedTasks: REPORT_EVIDENCE_CEILINGS.maxSelectedTasks,
+    maxSelectedNotes: REPORT_EVIDENCE_CEILINGS.maxSelectedNotes
+  })
 });
 
 export const STUDIO_LABELS = Object.freeze({
@@ -99,7 +102,7 @@ export const STUDIO_LABELS = Object.freeze({
   ayrintiAciklama: Object.freeze({
     kisa: 'Sonuç ve karar gerektiren konular; 1–2 sayfa.',
     standart: 'Bütün zorunlu bölümler; 2–3 sayfa.',
-    kapsamli: 'Derin proje ve risk anlatısı. Kapak ve ekler hariç yaklaşık 3–5 sayfa.'
+    kapsamli: 'Derin proje, iş ve risk anlatısı. Kapak ve ekler hariç yaklaşık 5–10 sayfa.'
   }),
   odak: Object.freeze({
     dengeli: 'Dengeli', basarilar: 'Başarı odaklı', riskler: 'Risk odaklı', stratejik_oncelikler: 'Stratejik öncelik odaklı'
@@ -108,8 +111,8 @@ export const STUDIO_LABELS = Object.freeze({
   gorseller: Object.freeze({ duzyazi_agirlikli: 'Anlatı odaklı', temel: 'Dengeli', ayrintili: 'Veri zengin' }),
   gorsellerAciklama: Object.freeze({
     duzyazi_agirlikli: 'Gösterge kartı, tablo ve grafik yok; anlatı ve kaynak notu kalır.',
-    temel: 'Gösterge kartları; veri uygunsa proje tablosu ve termin grafiği.',
-    ayrintili: 'Dengeli görsellere ek olarak Ekler’de görev tablosu.'
+    temel: 'Gösterge kartları; veri uygunsa proje tablosu ve bir grafik.',
+    ayrintili: 'Gösterge kartları; veri uygunsa proje tablosu ve iki grafik. Ekler’de görev tablosu.'
   }),
   kapak: Object.freeze({ koyu: 'Lacivert kapak', acik: 'Beyaz kapak' }),
   oncelik: Object.freeze({ tum: 'Tüm öncelikler', orta_ve_uzeri: 'Orta ve üzeri', yuksek_ve_uzeri: 'Yüksek ve üzeri', kritik: 'Yalnızca kritik' }),

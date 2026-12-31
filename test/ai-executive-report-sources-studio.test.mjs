@@ -138,7 +138,7 @@ test('ek kaynaklar: ek bilgi ve belgeler Rota kanıtından sonra ayrı güvenilm
     assert.match(messages[0].content, /B# parçalarını ayrı kökenle/u);
     assert.doesNotMatch(messages[0].content, /Tedarik gecikmesi nedeniyle iki iş paketi/u);
     const plan = JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n{') + 1));
-    assert.equal(plan.ek_kaynaklar.surum, 'ek-kaynak-1');
+    assert.equal(plan.ek_kaynaklar.surum, 'ek-kaynak-2');
     assert.ok(messages.every((message) => Buffer.byteLength(message.content) <= 32 * 1024 && message.content.length <= 32 * 1024));
     assert.ok(messages.length <= 50);
     // Enjeksiyon metni talimat olarak değil, yalnızca veri olarak iletilir.

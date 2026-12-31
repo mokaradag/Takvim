@@ -135,6 +135,8 @@ test('Stüdyo gecikme payını sayılardan yuvarlar ve tarihsel kanıtı değiş
     const belge = structuredClone(view.belge);
     const section = belge.bolumler.find((item) => item.kimlik === 'riskler');
     const old = { kimlik: 'riskler:grafik.1', konum: 0, kaynak: { tur: 'olcu', olculer: [share.id] }, cizim: 'cubuk', baslik: 'Gecikme payı' };
+    // Sunucunun tamamladığı grafikler bu tarihsel kaydın parçası değildir.
+    for (const item of belge.bolumler) item.bilesenler = [];
     section.bilesenler = [old];
     entry.belge = entry.revizyonlar[0].belge = structuredClone(belge);
     entry.duzenKimlikleri.set(old.kimlik, editing.layoutDerivationKey(old));
@@ -240,8 +242,8 @@ test('aylık kanıt paketi: sunucu ölçüleri cetvelle eşleşir, önceki döne
     assert.equal(metrics.modele_giden_gorev, 45);
     assert.equal(metrics.disarida_kalan_gorev, 19);
     const { anlatiHedefi } = await import('../scripts/haftalik-ekip-raporu-kiyasi.mjs');
-    assert.deepEqual(anlatiHedefi(plan), [1500, 2500]);
-    const lengths = [550, 420, 560, 420, 280, 280];
+    assert.deepEqual(anlatiHedefi(plan), [1510, 2500]);
+    const lengths = [380, 500, 750, 500, 250, 130];
     assert.ok(lengths.every((n, i) => n >= plan.bolumler[i].sozcuk_araligi[0] && n <= plan.bolumler[i].sozcuk_araligi[1]));
     assert.ok(lengths.reduce((sum, n) => sum + n, 0) > anlatiHedefi(plan)[1]);
     assert.deepEqual(metrics.karsilastirma, { kimlik: comparison.id, deger: comparison.deger, atif: true });
@@ -316,7 +318,7 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
       const counts = Object.fromEntries([...new Set(issues)].map((code) => [code, issues.filter((item) => item === code).length]));
       assert.deepEqual(counts, expected.sorunlar, `${set}: sorun kodları`);
       const charts = freeCharts(view);
-      assert.deepEqual(charts.map((chart) => chart.veri.cizim), expected.kabul, `${set}: kabul edilen grafikler`);
+      assert.deepEqual(charts.map((chart) => chart.veri.cizim).sort(), [...expected.kabul, ...(expected.tamamlanan ?? [])].sort(), `${set}: kabul edilen ve sunucunun tamamladığı grafikler`);
       charts.forEach((chart) => covered.add(chart.veri.cizim));
       // Sayımlar aynıysa pasta ayrıca gecikmelerin projelere dağılımını göstermelidir.
       const entry = findStudioDraft(view.kimlik, MONTHLY_TEAM_LEADER, deps.now().getTime()).entry;
@@ -345,6 +347,8 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
         if (set === 'rapor' && chart.veri.cizim === 'pasta') {
           assert.ok(keys.every((key) => seen.has(key)));
           assert.deepEqual(composition.reportChartShares(chart.veri)[0].parcalar.map(({ pay }) => pay).sort(), [20, 20, 20, 40]);
+        } else if (expected.tamamlanan?.includes(chart.veri.cizim)) {
+          assert.ok(keys.some((key) => !shown.has(key) && !seen.has(key)), `${set}/${chart.veri.cizim}: kartlarda olmayan değer taşır`);
         } else assert.equal(keys.some((key) => shown.has(key) || seen.has(key)), false, `${set}/${chart.veri.cizim}: yinelenen değer`);
         keys.forEach((key) => seen.add(key));
       }
@@ -414,7 +418,7 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
         for (const [seriesIndex, series] of chart.veri.seriler.entries()) {
           const cache = all(doc, 'c:ser')[seriesIndex];
           for (const { etiket, olcu } of series.noktalar) {
-            assert.equal(etiket, olcu.kapsam.kimlik);
+            if (!expected.tamamlanan?.includes(chart.veri.cizim)) assert.equal(etiket, olcu.kapsam.kimlik);
             const counts = olcu.kanitlar.map((ref) => pkg.kanitlar.find((item) => item.id === ref).deger);
             assert.equal(olcu.deger, counts[0] - (counts[1] ?? 0));
           }
@@ -472,6 +476,30 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
     });
   }
   assert.deepEqual([...covered].sort(), composition.REPORT_CHART_KINDS.filter((kind) => kind !== 'cizgi').sort(), 'çizgi dışındaki sekiz tür çizildi');
+});
+
+test('model grafik önermediğinde sunucu grafikleri yetkili ölçülerden tamamlar; Anlatı odaklı sunuma grafik eklemez', async () => {
+  for (const [gorseller, count] of [['duzyazi_agirlikli', 0], ['temel', 1], ['ayrintili', 2]]) {
+    const gateway = studioGateway();
+    await withMonthly(gateway, async ({ deps }) => {
+      const view = await generate(deps, monthlyTeamReportConfig({ gorseller, bilesenler: COMPONENTS }));
+      assert.equal(gateway.calls.length, 1, `${gorseller}: grafik için ikinci model çağrısı yok`);
+      assert.deepEqual(componentIssues(view), [], `${gorseller}: tamamlama yöneticiye sorun olarak yansımaz`);
+      const charts = freeCharts(view);
+      assert.equal(charts.length, count, gorseller);
+      if (!count) return;
+      const pkg = findStudioDraft(view.kimlik, MONTHLY_TEAM_LEADER, deps.now().getTime()).entry.evidencePackage;
+      const projects = charts.find((chart) => chart.veri.cizim === 'yigilmis_yatay_cubuk');
+      assert.ok(projects, `${gorseller}: proje kırılımı çizilir`);
+      const value = (name, project) => measure(pkg, name, { project, donem: null }).deger;
+      const [late, onTime] = projects.veri.seriler.map((series) => series.noktalar.map(({ olcu }) => [olcu.kapsam.kimlik, olcu.deger]));
+      assert.equal(late.length, L.is_akislari.length);
+      for (const [code, amount] of late) assert.equal(amount, value('geciken', code), code);
+      for (const [code, amount] of onTime) assert.equal(amount, value('acik', code) - value('geciken', code), code);
+      const parts = readZipEntries(await approveAndExport(deps, view));
+      assert.equal(componentChartLinks(parts).length, count, `${gorseller}: grafikler Word belgesinde de vardır`);
+    });
+  }
 });
 
 test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki dönem karta, kategoriler çubuğa kalır', async () => {
@@ -1305,7 +1333,7 @@ test('uzun dönem sözcük bütçesi: aylık ve en az 15 günlük özel dönem u
   const [standardMin, standardMax] = await sums('standart');
   assert.ok(standardMin >= 1500 && standardMax <= 2550, `aylık standart ${standardMin}–${standardMax}`);
   const [fullMin, fullMax] = await sums('kapsamli');
-  assert.ok(fullMin >= 2500 && fullMax <= 3250, `aylık kapsamlı ${fullMin}–${fullMax}`);
+  assert.ok(fullMin >= 2800 && fullMax <= 3850, `aylık kapsamlı ${fullMin}–${fullMax}`);
 });
 
 test('kıyas betiği: aylık senaryo yalnızca koşu ve oynatmada seçilebilir, bilinmeyen senaryo reddedilir', () => {

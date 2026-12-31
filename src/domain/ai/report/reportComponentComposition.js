@@ -19,6 +19,7 @@ import {
   ReportComponentError,
   reportChartIsPartWhole,
   isReportProjectLabel,
+  nextReportComponentId,
   validateReportComponent,
   validateReportSectionComponents
 } from './reportComponents.js';
@@ -1444,6 +1445,70 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
   if (heading) issue('YAPI', heading.component);
   const ordered = kept.map((block, index) => Object.freeze({ ...block, sira: index + 1 }));
   return { bilesenler: ordered, sorunlar: issues };
+}
+
+/** Model yeterli grafik önermediğinde sunucunun tamamladığı grafik sayısı: Dengeli sunumda bir, Veri zengin sunumda iki. */
+const SERVER_CHART_FLOOR = Object.freeze({ temel: 1, ayrintili: 2 });
+
+/** Kanıt paketindeki ölçülerden kurulabilen grafik önerileri; `bolumler` grafiğin yakıştığı bölümlerin sırasıdır. */
+function serverChartProposals(pkg) {
+  const measure = (ref) => ({ tur: 'gonderge', gonderge: ref.id });
+  const rows = (name) => new Map(pkg.kanitlar.filter((item) => item?.olcu === name && isSnapshotProjectRow(item, pkg)).map((item) => [item.kapsam[0], item]));
+  const [open, overdue] = [rows('acik'), rows('geciken')];
+  const projects = [...open].filter(([code, item]) => item.deger > 0 && overdue.has(code)).sort((a, b) => b[1].deger - a[1].deger);
+  const points = (cell) => projects.map(([code, item]) => ({ etiket: code, olcu: cell(item, overdue.get(code)) }));
+  const chart = (baslik, cizim, seriler) => ({ tur: 'grafik', veri: { baslik, cizim, birim: 'adet', seriler } });
+  const facts = reportVisualFacts(pkg);
+  const parts = [facts.overdue, facts.dueSoon, snapshotMeasure(pkg, 'acik_diger')];
+  return [
+    ...(projects.length ? [{
+      bolumler: ['riskler', 'faaliyetler'],
+      oneri: projects.some(([code]) => overdue.get(code).deger > 0)
+        ? chart('Projelere göre açık görevlerin gecikme durumu', 'yigilmis_yatay_cubuk', [
+          { ad: 'Geciken', noktalar: points((_, late) => measure(late)) },
+          { ad: 'Gecikmeyen', noktalar: points((item, late) => ({ tur: 'fark', eksilen: item.id, cikan: late.id })) }
+        ])
+        : chart('Projelere göre açık görevler', 'yatay_cubuk', [{ ad: 'Açık görev', noktalar: points((item) => measure(item)) }])
+    }] : []),
+    ...(parts.every(Boolean) ? [{
+      bolumler: ['yonetici_degerlendirmesi', 'faaliyetler'],
+      oneri: chart('Açık görevlerin termin dağılımı', 'halka', [{
+        ad: 'Açık görevler', noktalar: parts.map((item) => ({ etiket: MEASURE_CATALOG_LABELS[item.olcu], olcu: measure(item) }))
+      }])
+    }] : [])
+  ];
+}
+
+/**
+ * Model hiç ya da az grafik önerdiyse eksik grafikleri yetkili ölçülerden tamamlar. Önerilerin kabul kuralları modelinkiyle
+ * aynıdır (izin, seyreklik, yineleme, bölüntü); uymayan öneri sessizce düşer, değer uydurulmaz.
+ *
+ * @param {object[]} sections - Bileşenleri kabul edilmiş bölümler (plan sırası).
+ * @param {{ gorseller: string, sorunlar: object[], context: (sectionId: string) => object }} options - Sunum, model önerilerinin
+ *   sorunları (kullanılmış kimlikler) ve bölümün `assembleSectionComponents` bağlamı.
+ * @returns {object[]} Grafikleri tamamlanmış bölümler.
+ */
+export function completeSectionCharts(sections, { gorseller, sorunlar, context }) {
+  const result = new Map(sections.map((section) => [section.kimlik, section]));
+  const charts = (section) => section.bilesenler.filter((component) => component.tur === 'grafik').length;
+  let missing = (SERVER_CHART_FLOOR[gorseller] ?? 0) - sections.reduce((sum, section) => sum + charts(section), 0);
+  if (missing <= 0) return sections;
+  for (const { bolumler, oneri } of serverChartProposals(context(sections[0].kimlik).evidencePackage)) {
+    if (missing <= 0) break;
+    const order = [...new Set([...bolumler, ...sections.map((section) => section.kimlik)])];
+    const target = order.map((id) => result.get(id)).find((section) => section
+      && charts(section) < (context(section.kimlik).izinli.find((choice) => choice.tur === 'grafik')?.en_cok ?? 0));
+    if (!target) break;
+    const [component] = assembleSectionComponents([oneri], context(target.kimlik)).bilesenler;
+    const used = sorunlar.filter((entry) => entry.bolum === target.kimlik).map((entry) => entry.bilesen);
+    const kimlik = component && nextReportComponentId(target.kimlik, 'grafik', target.bilesenler, used);
+    if (!kimlik) continue;
+    result.set(target.kimlik, Object.freeze({
+      ...target, bilesenler: Object.freeze([...target.bilesenler, Object.freeze({ ...component, kimlik, sira: target.bilesenler.length + 1 })])
+    }));
+    missing -= 1;
+  }
+  return sections.map((section) => result.get(section.kimlik));
 }
 
 // ------------------------------------------------------------------ B1: kanonik v3 kompozisyon

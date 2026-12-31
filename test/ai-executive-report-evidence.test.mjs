@@ -27,6 +27,7 @@ const execFileAsync = promisify(execFile);
 registerServerOnlyShim();
 
 const {
+  REPORT_EVIDENCE_CEILINGS,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_SCHEMA,
   REPORT_REQUEST_ERROR_CODES,
@@ -3012,7 +3013,7 @@ test('zamansal doğruluk ve not/bütçe yakınsaması: gelecek ActualFinish, sil
     })).evidencePackage;
 
     assert.equal(validateEvidencePackageContract(pkg).ok, true, 'tavan üstü bütçe ve sıfır not karakter limiti geçerli paket üretmelidir');
-    assert.equal(pkg.sinirlar.kanit_sayisi_en_fazla, REPORT_EVIDENCE_LIMITS.maxEvidenceItems);
+    assert.equal(pkg.sinirlar.kanit_sayisi_en_fazla, REPORT_EVIDENCE_CEILINGS.maxEvidenceItems);
     assert.equal(pkg.kanitlar.filter((e) => e.tur === 'not').length, 0, 'maxNoteChars: 0 iken boş not kanıtı üretilmemelidir');
     assert.equal(pkg.tamlik.notlar.includes('sınır nedeniyle dışarıda'), true, 'dışarıda kalan notlar tamlık metninde bildirilmelidir');
     assert.equal(pkg.tamlik.tarihsiz_tamamlanan, 0, 'gelecek tarihli ActualFinish tarihsiz tamamlanan sayılmamalıdır');

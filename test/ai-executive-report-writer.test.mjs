@@ -4339,8 +4339,51 @@ test('ek kaynaklı seyrek planda uzun dönem alt sınırı tek kısa paragrafa z
   assert.deepEqual(short.sozcuk_araligi, build('haftalik', '11-02', '11-08').sozcuk_araligi);
   assert.deepEqual(long.sozcuk_araligi, build('aylik', '10-01', '10-31').sozcuk_araligi);
   assert.ok(long.sozcuk_araligi[0] > short.sozcuk_araligi[1]);
-  assert.ok(long.bolumler[0].sozcuk_araligi[0] > 180);
-  assert.ok(long.bolumler[0].paragraf_araligi[1] >= 2);
-  assert.doesNotMatch(long.bolumler[0].yonerge, /tek kısa paragraf/u);
+  const activities = long.bolumler.find((section) => section.kimlik === 'faaliyetler');
+  assert.ok(activities.sozcuk_araligi[0] > 180);
+  assert.ok(activities.paragraf_araligi[1] >= 2);
+  assert.doesNotMatch(activities.yonerge, /tek kısa paragraf/u);
   assert.deepEqual(short.bolumler[0].paragraf_araligi, [1, 1]);
+});
+
+test('odak kanıtları dolduğunda görevler ölçülerden önce gelir, notlar korunur', () => {
+  const pkg = structuredClone(pkgOf('S07'));
+  const measure = pkg.kanitlar.find((item) => item.tur === 'olcu');
+  for (let i = 0; i < 80; i += 1) pkg.kanitlar.unshift({ ...structuredClone(measure), id: `E${900 + i}` });
+  const typeOf = new Map(pkg.kanitlar.map((item) => [item.id, item.tur]));
+  const activities = (source) => plan.buildReportSectionPlan(source, style).bolumler.find((section) => section.kimlik === 'faaliyetler').odak_kanitlar;
+  const focused = (refs, tur) => refs.filter((ref) => typeOf.get(ref) === tur);
+  const [before, after] = [activities(pkgOf('S07')), activities(pkg)];
+  assert.equal(focused(after, 'not').length, 3);
+  assert.deepEqual(focused(after, 'gorev'), focused(before, 'gorev'), 'yeni ölçüler hiçbir görevi odaktan çıkarmaz');
+  assert.ok(focused(after, 'gorev').length > 50);
+});
+
+test('kısa paragraflar da bölümün sözcük alt sınırına yaklaşır; dayanağı az bölümden fazladan paragraf istenmez', () => {
+  const pkg = structuredClone(pkgOf('S07'));
+  pkg.istek.ayrinti = 'kapsamli';
+  const short = style.anlati.paragraf.ortak_sozcuk_araligi[0] * 1.5;
+  const full = plan.buildReportSectionPlan(pkg, style);
+  const activities = full.bolumler.find((section) => section.kimlik === 'faaliyetler');
+  assert.ok(activities.paragraf_araligi[0] * short > activities.sozcuk_araligi[0] - short, 'alt sınırdaki paragraf sayısı sözcük alt sınırını karşılar');
+  for (const section of full.bolumler) assert.ok(section.paragraf_araligi[0] <= section.paragraf_araligi[1], section.kimlik);
+  const thin = structuredClone(pkg);
+  const kept = thin.kanitlar.filter((item) => item.tur === 'gorev').slice(0, 6);
+  thin.kanitlar = kept;
+  thin.turetilmis = [];
+  thin.celiskiler = [];
+  for (const section of plan.buildReportSectionPlan(thin, style).bolumler) {
+    assert.ok(section.paragraf_araligi[0] <= Math.max(1, Math.ceil(section.odak_kanitlar.length / 2)), section.kimlik);
+  }
+});
+
+test('ek belgenin içeriği rapor uzunluğuna katılır: Rota kaydı az olsa da belge ayrıntısına yer açılır', () => {
+  const pkg = pkgOf('S42');
+  pkg.istek.ayrinti = 'kapsamli';
+  const build = (kaynakParcaSayisi) => plan.buildReportSectionPlan(pkg, style, { kaynakKimlikleri: ['Y1'], kaynakParcaSayisi });
+  const [empty, rich] = [build(0), build(24)];
+  assert.ok(rich.sozcuk_araligi[0] > empty.sozcuk_araligi[0]);
+  assert.ok(rich.sozcuk_araligi[1] > empty.sozcuk_araligi[1]);
+  const paragraphs = (result) => result.bolumler.reduce((sum, section) => sum + section.paragraf_araligi[0], 0);
+  assert.ok(paragraphs(rich) > paragraphs(empty));
 });

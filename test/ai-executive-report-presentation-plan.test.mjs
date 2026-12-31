@@ -256,10 +256,10 @@ test('Yapılandır: ayrıntı kartları sunucunun kanıt sınırlarını göster
   try {
     const meta = () => [...view.host.querySelectorAll('.ers-option-meta')].map((item) => item.textContent);
     assert.deepEqual(meta(), ['kisa', 'standart', 'kapsamli'].map((level) => `Anlatı için en çok ${STUDIO_DETAIL_EVIDENCE_LIMITS[level].maxSelectedTasks} görev`));
-    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev', 'Anlatı için en çok 45 görev', 'Anlatı için en çok 60 görev']);
+    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev', 'Anlatı için en çok 45 görev', 'Anlatı için en çok 120 görev']);
     const notes = [...view.host.querySelectorAll('[role="switch"]')].find((control) => document.getElementById(control.getAttribute('aria-labelledby')).textContent.startsWith('Bu rapor için yetkili görev notlarını'));
     click(notes);
-    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev · 16 not', 'Anlatı için en çok 45 görev · 30 not', 'Anlatı için en çok 60 görev · 40 not']);
+    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev · 16 not', 'Anlatı için en çok 45 görev · 30 not', 'Anlatı için en çok 120 görev · 60 not']);
   } finally { view.unmount(); }
 });
 

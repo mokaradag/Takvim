@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
-import { HEPT_PATHS } from '../../../../components/ui';
+import { HEPT_PATHS, StatusIcon } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
@@ -680,6 +680,11 @@ export function SourceNote({ text }) {
   </ProtectedFrame>;
 }
 
+/** Ek görev tablosundaki durum simgeleri; Word tablosundaki simgelerle aynı durumu ayırır. */
+const APPENDIX_STATUS_ICONS = Object.freeze({
+  tamamlandi: 'done', devam_ediyor: 'in_progress', baslamadi: 'todo', beklemede: 'cancelled', engelli: 'rejected', acik: 'todo'
+});
+
 export function AppendixTable({ appendix }) {
   if (!appendix) return null;
   const groups = Array.isArray(appendix.gruplar) ? appendix.gruplar : null;
@@ -697,7 +702,10 @@ export function AppendixTable({ appendix }) {
         {groups ? groups.map((group) => <tbody key={group.proje}>
           <tr className="ers-table-group"><th scope="rowgroup" colSpan={columns.length}>{group.proje}<span> · {group.sayi} görev</span></th></tr>
           {group.satirlar.map((row, rowIndex) => <tr key={rowIndex}>{row.hucreler.map((cell, index) => index === 0
-            ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cellClass(index, row.gecikmis)}>{cell}</td>)}</tr>)}
+            ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cellClass(index, row.gecikmis)}>
+              {index === 1 && APPENDIX_STATUS_ICONS[row.durum]
+                ? <span className="ers-table-status"><StatusIcon id={APPENDIX_STATUS_ICONS[row.durum]} size={12} />{cell}</span> : cell}
+            </td>)}</tr>)}
         </tbody>) : <tbody>
           {flatRows.map((row, rowIndex) => {
             const cells = Array.isArray(row) ? row : (row?.hucreler ?? []);

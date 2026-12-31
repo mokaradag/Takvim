@@ -6,6 +6,7 @@ import {
   isReportTaskRiskFloor,
   matchesReportTaskSelection,
   normalizeReportNow,
+  REPORT_EVIDENCE_CEILINGS,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_TIMEOUT_MS,
   REPORT_EXACT_DIRECTORATE_PREFIX,
@@ -212,20 +213,10 @@ function clampModelSafeLabel(raw, maxLen = REPORT_REQUEST_LIMITS.maxIdentifierLe
 
 /** Bütçe geçersizleştirmelerini şema tavanlarına kelepçeler. */
 function clampReportLimits(rawLimits = {}) {
-  const clamp = (value, ceiling) => {
-    if (value === undefined) return ceiling;
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric)) return ceiling;
-    return Math.min(ceiling, Math.max(0, Math.trunc(numeric)));
-  };
-  return {
-    maxEvidenceItems: clamp(rawLimits.maxEvidenceItems, REPORT_EVIDENCE_LIMITS.maxEvidenceItems),
-    maxPackageChars: clamp(rawLimits.maxPackageChars, REPORT_EVIDENCE_LIMITS.maxPackageChars),
-    maxNoteChars: clamp(rawLimits.maxNoteChars, REPORT_EVIDENCE_LIMITS.maxNoteChars),
-    maxNoteAuditEvents: clamp(rawLimits.maxNoteAuditEvents, REPORT_EVIDENCE_LIMITS.maxNoteAuditEvents),
-    maxSelectedTasks: clamp(rawLimits.maxSelectedTasks, REPORT_EVIDENCE_LIMITS.maxSelectedTasks),
-    maxSelectedNotes: clamp(rawLimits.maxSelectedNotes, REPORT_EVIDENCE_LIMITS.maxSelectedNotes)
-  };
+  return Object.fromEntries(Object.entries(REPORT_EVIDENCE_LIMITS).map(([name, fallback]) => {
+    const value = Number(rawLimits[name] ?? fallback);
+    return [name, Number.isFinite(value) ? Math.min(REPORT_EVIDENCE_CEILINGS[name], Math.max(0, Math.trunc(value))) : fallback];
+  }));
 }
 
 /** Yetkili kadroda eş adları, belgeye sicil taşımadan ayırır. */

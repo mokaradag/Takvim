@@ -133,6 +133,29 @@ test('Word ek tabloları proje bazlı bölünür, proje + sütun başlığı tek
   assert.doesNotMatch(fullText, /seçime uyan \d+ görev/i);
 });
 
+test('ek görev tablosunda durum, Word belgesinde ve önizlemede simge ile metni birlikte taşır', () => {
+  const pkg = structuredClone(appendixPkgEntry);
+  const plan = buildReportSectionPlan(pkg, style);
+  const { ekler } = buildExecutiveReportPresentation({ style, evidencePackage: pkg, plan });
+  const labels = ekler.gruplar.flatMap((group) => group.satirlar.map((row) => row.durum));
+  assert.ok(labels.includes('tamamlandi') && labels.length > 1);
+
+  const { buffer } = renderExecutiveReportDocx({ template, style, evidencePackage: pkg, plan, draft: buildDraft(pkg, plan), kunye: KUNYE });
+  const doc = parseDocxXml(readZipEntries(buffer).get('word/document.xml').toString('utf8'));
+  const marks = all(doc, 'w:r').filter((run) => all(run, 'w:rFonts').some((font) => font.getAttribute('w:ascii') === 'Segoe UI Symbol'));
+  assert.equal(marks.length, labels.length, 'her görev satırında bir durum simgesi');
+  for (const mark of marks) {
+    const cell = mark.parentNode.textContent;
+    assert.ok(cell.replace(mark.textContent, '').trim().length > 0, 'simge durum metninin yerine geçmez');
+  }
+
+  const { host, unmount } = mountDom(AppendixTable, { appendix: ekler });
+  const cells = [...host.querySelectorAll('.ers-table-status')];
+  assert.equal(cells.length, labels.length);
+  assert.ok(cells.every((cell) => cell.querySelector('svg') && cell.textContent.trim()));
+  unmount();
+});
+
 test('karma kaynaklı tablo satırlarına özlü satır kaynağı yazılır ve Dayanak tekrarı üretilmez', () => {
   const note = reportComponentSourceNote({
     tur: 'tablo',

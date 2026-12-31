@@ -98,6 +98,13 @@ const REPORT_TYPE_LABELS = Object.freeze({ haftalik: 'Haftalık Faaliyet Raporu'
 const STATUS_LABELS = Object.freeze({
   tamamlandi: 'Tamamlandı', devam_ediyor: 'Devam ediyor', baslamadi: 'Başlamadı', beklemede: 'Beklemede', engelli: 'Engelli', acik: 'Açık'
 });
+/** Ek görev tablosunda durumun yanındaki simge: biçim, renk görülmeden de durumu ayırır. Renkler kurumsal paletten gelir. */
+const STATUS_MARKS = Object.freeze({
+  tamamlandi: ['✔', 'camgobegi'], devam_ediyor: ['◐', 'ana_lacivert'], baslamadi: ['○', 'ikincil_metin'],
+  beklemede: ['‖', 'ikincil_metin'], engelli: ['✖', 'gecikme'], acik: ['○', 'ikincil_metin']
+});
+/** Gövde yazı tipinde bulunmayan simgeler Word'ün sistem simge yazı tipiyle yazılır. */
+const MARK_FONT = 'Segoe UI Symbol';
 const DEFAULT_TITLE = 'Yönetici Değerlendirmesi ve Dönem Özeti';
 const DEFAULT_COVER_NOTE = 'Bu belge yapay zekâ desteğiyle hazırlanmış bir taslaktır; yetkili yönetici incelemesi ve onayı gerektirir.';
 /** 4I-D: sunucu doğrulamalı yönetici onayından sonra kapak notu (onay olgusal doğrulama iddiası değildir). */
@@ -1497,17 +1504,24 @@ function appendixIntro(pkg, appendix) {
 }
 
 const APPENDIX_COLUMNS = Object.freeze([
-  Object.freeze({ baslik: 'Görev', genislik: 4026 }),
-  Object.freeze({ baslik: 'Durum', genislik: 1400 }),
+  Object.freeze({ baslik: 'Görev', genislik: 3826 }),
+  Object.freeze({ baslik: 'Durum', genislik: 1600 }),
   Object.freeze({ baslik: 'Gecikme', genislik: 1000, hiza: 'sag' }),
   Object.freeze({ baslik: 'Hedef bitiş', genislik: 1300, hiza: 'sag' }),
   Object.freeze({ baslik: 'Gerçekleşen', genislik: 1300, hiza: 'sag' })
 ]);
+const APPENDIX_STATUS_COLUMN = 1;
 const APPENDIX_DELAY_COLUMN = 2;
 
-function tableCell(column, value, pStyle, rPr = '') {
+function statusMarkRun(status, style) {
+  const [mark, colour] = STATUS_MARKS[status] ?? [];
+  if (!mark) return '';
+  return textRun(`${mark} `, `<w:rPr><w:rFonts w:ascii="${MARK_FONT}" w:hAnsi="${MARK_FONT}" w:eastAsia="${MARK_FONT}" w:cs="${MARK_FONT}"/><w:color w:val="${paletteHex(style, colour)}"/></w:rPr>`);
+}
+
+function tableCell(column, value, pStyle, rPr = '', mark = '') {
   return `<w:tc><w:tcPr><w:tcW w:w="${column.genislik}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>`
-    + `<w:p><w:pPr><w:pStyle w:val="${pStyle}"/>${column.hiza === 'sag' ? '<w:jc w:val="right"/>' : ''}</w:pPr>${textRun(value, rPr)}</w:p></w:tc>`;
+    + `<w:p><w:pPr><w:pStyle w:val="${pStyle}"/>${column.hiza === 'sag' ? '<w:jc w:val="right"/>' : ''}</w:pPr>${mark}${textRun(value, rPr)}</w:p></w:tc>`;
 }
 
 function tableXml(columns, bodyRows, tblPr) {
@@ -1540,7 +1554,8 @@ function appendixTableXml(appendix, tblPr, style) {
     const projectHead = `<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${TEXT_WIDTH}" w:type="dxa"/><w:gridSpan w:val="${APPENDIX_COLUMNS.length}"/>${rule}</w:tcPr>`
       + `<w:p><w:pPr><w:pStyle w:val="BilginTabloGrubu"/></w:pPr>${textRun(group.proje)}${textRun(` · ${NUMBER.format(group.sayi)} görev`, count)}</w:p></w:tc></w:tr>`;
     const rows = group.satirlar.map((row) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${row.hucreler.map((value, index) => (
-      tableCell(APPENDIX_COLUMNS[index], value, 'BilginTabloMetni', row.gecikmis && index === APPENDIX_DELAY_COLUMN ? overdue : '')
+      tableCell(APPENDIX_COLUMNS[index], value, 'BilginTabloMetni', row.gecikmis && index === APPENDIX_DELAY_COLUMN ? overdue : '',
+        index === APPENDIX_STATUS_COLUMN ? statusMarkRun(row.durum, style) : '')
     )).join('')}</w:tr>`).join('');
     return `<w:tbl>${properties}<w:tblGrid>${grid}</w:tblGrid>${projectHead}${colHead}${rows}</w:tbl>`;
   }).join(spacer);
@@ -1571,7 +1586,8 @@ function appendixTaskGroups(pkg, facts) {
     groups.get(project).push({
       hucreler: [evidenceText(item.baslik), status(item), overdue(item) ? `${NUMBER.format(item.geciken_gun)} gün` : '—',
         formatShortDay(deadline), formatShortDay(parseStrictEvidenceDay(item.gerceklesen_bitis))],
-      gecikmis: overdue(item)
+      gecikmis: overdue(item),
+      durum: item.durum ?? null
     });
   }
   return {

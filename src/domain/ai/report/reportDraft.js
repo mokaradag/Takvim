@@ -1,4 +1,4 @@
-import { assembleSectionComponents, reportServerShownValues } from './reportComponentComposition.js';
+import { assembleSectionComponents, completeSectionCharts, reportServerShownValues } from './reportComponentComposition.js';
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
@@ -496,16 +496,21 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     warnings.push({ kod: 'bolum_sirasi_duzeltildi', yol: '$.bolumler' });
   }
   // İlk gösterimi plan sırası belirler. Geçersiz bileşen yalnızca kendi yerinde sorun kaydı olur.
-  const ordered = sections.sort((a, b) => a.planIndex - b.planIndex).map(({ planIndex, proposals, value }) => {
+  const componentContext = (sectionId) => {
+    const { section: planSection } = planned.get(sectionId);
+    return {
+      bolum: { kimlik: sectionId, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
+      izinli: componentPlan.get(sectionId) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
+    };
+  };
+  const written = sections.sort((a, b) => a.planIndex - b.planIndex).map(({ proposals, value }) => {
     if (!componentPlan) return value;
-    const planSection = plan.bolumler[planIndex];
-    const assembled = assembleSectionComponents(proposals, {
-      bolum: { kimlik: value.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
-      izinli: componentPlan.get(value.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
-    });
+    const assembled = assembleSectionComponents(proposals, componentContext(value.kimlik));
     pendingComponents.push(...assembled.sorunlar);
     return Object.freeze({ ...value, bilesenler: Object.freeze(assembled.bilesenler) });
   });
+  const ordered = componentPlan
+    ? completeSectionCharts(written, { gorseller: plan.bilesenler.gorseller, sorunlar: pendingComponents, context: componentContext }) : written;
 
   // Kapanış istemiyle uyumlu olarak iddia eki zorunludur ve boş bırakılamaz.
   if (!Array.isArray(parsed.iddialar) || parsed.iddialar.length === 0 || parsed.iddialar.length > REPORT_DRAFT_LIMITS.maxClaims) {

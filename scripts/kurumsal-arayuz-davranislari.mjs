@@ -3438,7 +3438,7 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     if (ayrinti !== 'standart') {
       await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayrinti], giris);
     }
-    const sinir = { kisa: '24', standart: '45', kapsamli: '60' }[ayrinti];
+    const sinir = { kisa: '24', standart: '45', kapsamli: '120' }[ayrinti];
     await page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }).locator('label.is-active .ers-option-meta')
       .filter({ hasText: `Anlatı için en çok ${sinir} görev` }).waitFor();
     await sunumKarti(page);
@@ -3647,8 +3647,8 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
       assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
     }
     // Kartlar açık görev dağılımını gösterdiğinden sunucu Şekil 1'i çizmez; proje tablosunu yineleyen grafik düşer, dönem
-    // hareketini gösteren bileşen grafiği Şekil 1 olur.
-    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.deepEqual(studyoBasliklari.Şekil, [1], 'Bileşen grafiği numaralanmalı.');
+    // hareketini gösteren bileşen grafiği Şekil 1 olur. Haftalık veri zengin raporda sunucu ikinci grafiği tamamlar.
+    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.deepEqual(studyoBasliklari.Şekil, ayar.haftalik ? [1, 2] : [1], 'Bileşen grafiği numaralanmalı.');
     // Erişilebilirlik: veri bileşenleri ad taşır; grafik metin açıklamasıyla okunur.
     const grafikler = kagit.locator('.ers-rc-chart');
     if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(await grafikler.count(), 'Bileşen grafiği görünmeli.');
@@ -3886,7 +3886,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     }));
     const sekiller = await sekilOlc();
     const modelSekilleri = sekiller.filter((sekil) => sekil.kimlik);
-    assert.deepEqual(modelSekilleri.map((sekil) => sekil.cizim).sort(), [...beklenen.kabul].sort(), `${kume}: kabul edilen grafik türleri.`);
+    assert.deepEqual(modelSekilleri.map((sekil) => sekil.cizim).sort(), [...beklenen.kabul, ...(beklenen.tamamlanan ?? [])].sort(), `${kume}: kabul edilen ve sunucunun tamamladığı grafik türleri.`);
     assert.equal(modelSekilleri.some((sekil) => sekil.cizim === 'cizgi'), false, 'İki noktalı çizgi grafik çizilmemeli.');
     for (const sekil of sekiller) {
       assert.ok(sekil.merkezFarki <= 1.5, `${sekil.cizim}: şekil ortalanmalı (${sekil.merkezFarki.toFixed(1)} px).`);
@@ -4022,7 +4022,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const panelKapat = async () => {
       if (await page.locator('.ers-panel[role="dialog"]').count()) await page.getByRole('button', { name: 'Paneli kapat' }).click();
     };
-    const secili = ayar.projeSayisi === 5 ? modelSekilleri.find(({ cizim }) => cizim === 'halka') : modelSekilleri[0];
+    // Sınanan şekil modelin önerdiğidir; sunucunun tamamladığı halka daha önce gelebilir.
+    const secili = modelSekilleri.find(({ cizim }) => (ayar.projeSayisi === 5 ? cizim === 'halka' : !beklenen.tamamlanan?.includes(cizim)));
     const seciliSekil = page.locator(`[data-ers-yer="${secili.kimlik}"]`);
     const degerler = async () => sekilDegerleri(await seciliSekil.locator('.ers-rc-chart').getAttribute('aria-label'));
     const ilkDegerler = await degerler();
@@ -4039,7 +4040,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     for (const { kimlik, cizim } of modelSekilleri) {
       const sekil = page.locator(`[data-ers-yer="${kimlik}"]`);
       if (['halka', 'pasta'].includes(cizim)) {
-        const adet = ayar.projeSayisi ?? 4;
+        // Sunucunun tamamladığı halka termin dağılımıdır: geciken, yaklaşan ve diğer açık görev.
+        const adet = beklenen.tamamlanan?.includes(cizim) ? 3 : ayar.projeSayisi ?? 4;
         assert.ok(await sekil.locator('.ers-slices-figure svg').evaluate((svg, count) =>
           svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && svg.getBoundingClientRect().width > 0
           && svg.querySelectorAll('path').length === count && [...svg.querySelectorAll('path')].every((path) =>
@@ -4213,7 +4215,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       assert.match(notlar, /PRJ-PORTAL: Geciken görev 1\b/u);
       assert.match(notlar, /PRJ-ENTEG: Geciken görev 0\b/u);
       assert.match(notlar, /PRJ-PORTAL 1\.000/u);
-      assert.doesNotMatch(notlar, /Yüzdeler bir ondalığa/u);
+      // Yuvarlama notunu yalnızca sunucunun halkası taşıyabilir; yığının notunda yüzde yoktur.
+      assert.ok(notlar.split('\n').filter((satir) => satir.includes('PRJ-PORTAL')).every((satir) => !satir.includes('Yüzdeler bir ondalığa')));
     }
     if (ayar.projeSayisi === 5) {
       const dilimler = docxXml.all(baglar[1].doc, 'c:dPt');
@@ -4230,7 +4233,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       const kitap = readZipEntries(paket.get(baglar[sira].workbookName));
       const seri = kayit.kompozisyon.bolumler.flatMap((bolum) => bolum.bloklar)
         .find((blok) => blok.kimlik === modelSekilleri[sira].kimlik).veri.seriler;
-      if (ayar.projeSayisi === 12) assert.ok(seri.every((item) => item.noktalar.length === 12));
+      if (ayar.projeSayisi === 12 && !beklenen.tamamlanan?.includes(modelSekilleri[sira].cizim)) assert.ok(seri.every((item) => item.noktalar.length === 12));
       docxXml.checkChartWorkbook(doc, kitap, seri);
       if (ayar.projeSayisi === 5 && wordGrafikTuru(doc, docxXml) === 'halka') {
         assert.equal(seri[0].noktalar.find((nokta) => nokta.etiket === 'P05').olcu.deger, 1);

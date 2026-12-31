@@ -326,7 +326,7 @@ test('haftalık kıyas tohumu: Kapsamlı ayrıntıda 50 yetkili görevin tamamı
   await withWeeklyStack(gateway, async ({ deps }) => {
     const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: weeklyTeamReportConfig({ haricBelgeler: [] }) } });
     const entry = entryOf(view, deps);
-    assert.equal(STUDIO_DETAIL_EVIDENCE_LIMITS.kapsamli.maxSelectedTasks, 60, 'Kapsamlı sınırı yükseltilmedi');
+    assert.equal(STUDIO_DETAIL_EVIDENCE_LIMITS.kapsamli.maxSelectedTasks, 120, 'Kapsamlı sınırı ekibin bütün görevlerini taşır');
     assert.deepEqual(entry.evidencePackage.tamlik.gorevler, { toplam_uygun: 50, dahil: 50, disarida_kalan: 0, kesildi: false });
     assert.deepEqual(new Set(packageTaskIds(entry)), new Set(L.gorevler.map((task) => task.kimlik)));
     const writerText = gateway.calls[0].messages.map((message) => message.content).join('\n');

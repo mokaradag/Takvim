@@ -128,14 +128,16 @@ function periodTotal(evidence, name, donem) {
  * - `katalog-a` … `katalog-e`: dokuz grafik türünün çizim kapsamı. Her küme kendi içinde değer yinelemeyen bir rapordur;
  *   birlikte çizgi dışındaki sekiz türü kapsar. Çizgi grafik en az üç ardışık dönem ister; kanıt paketi en çok iki dönem
  *   (rapor ve karşılaştırma) taşıdığından her kümede iki noktalı çizgi önerisi UYGUNLUK ile düşer.
+ *
+ * `tamamlanan`: kabul edilen öneri sayısı Veri zengin sunumun iki grafiğinin altında kaldığında sunucunun eklediği grafikler.
  */
 export const VISUALIZATION_SETS = Object.freeze({
   rapor: Object.freeze({ kabul: ['yigilmis_yatay_cubuk', 'pasta'], sorunlar: { UYGUNLUK: 2, TEKRAR: 1 } }),
   'katalog-a': Object.freeze({ kabul: ['cubuk', 'halka'], sorunlar: { UYGUNLUK: 1 } }),
   'katalog-b': Object.freeze({ kabul: ['yatay_cubuk', 'pasta'], sorunlar: { UYGUNLUK: 1 } }),
-  'katalog-c': Object.freeze({ kabul: ['yigilmis_cubuk'], sorunlar: { UYGUNLUK: 1 } }),
-  'katalog-d': Object.freeze({ kabul: ['yuzde_yigilmis_cubuk'], sorunlar: { UYGUNLUK: 1 } }),
-  'katalog-e': Object.freeze({ kabul: ['yuzde_yigilmis_yatay_cubuk'], sorunlar: { UYGUNLUK: 1 } })
+  'katalog-c': Object.freeze({ kabul: ['yigilmis_cubuk'], tamamlanan: ['halka'], sorunlar: { UYGUNLUK: 1 } }),
+  'katalog-d': Object.freeze({ kabul: ['yuzde_yigilmis_cubuk'], tamamlanan: ['halka'], sorunlar: { UYGUNLUK: 1 } }),
+  'katalog-e': Object.freeze({ kabul: ['yuzde_yigilmis_yatay_cubuk'], tamamlanan: ['halka'], sorunlar: { UYGUNLUK: 1 } })
 });
 
 export function visualizationProposalsFor(sectionId, evidence, set = 'rapor') {

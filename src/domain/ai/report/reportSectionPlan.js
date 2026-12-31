@@ -39,10 +39,10 @@ const KNOWN_WRITER_SECTIONS = Object.freeze([
   'yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler', 'genel_sonuc'
 ]);
 const SECTION_GUIDANCE = Object.freeze({
-  yonetici_degerlendirmesi: 'Raporun özetidir: dönemin ana sonucunu ve yönetimin bilmesi gereken en önemli iki üç konuyu anlamlarıyla, kısa ve bütünlüklü biçimde değerlendir. Ayrıntıları burada sıralama; ayrıntılı anlatım ilgili bölümdedir.',
-  one_cikan_gelismeler: 'Dönemin başarılarını ve en anlamlı ilerlemelerini, aralarındaki ilişkiyi kurarak anlat. Risk ve engellerin ayrıntısı Riskler bölümündedir (bölüm planlanmışsa); rutin güncellemeleri önemli gelişme gibi sunma.',
-  faaliyetler: 'Yapılan işi ve ilerlemeyi proje ve iş akışı düzeyinde anlat; görev kayıtlarını ve notları birlikte değerlendir, kayıt alanlarını tek tek cümleye çevirme. Önceki bölümlerde ayrıntısıyla anlatılan gelişmeyi yeniden anlatma; yalnızca iş akışındaki yerini belirt.',
-  riskler: 'Kanıtla desteklenen riskleri, engelleri ve bağımlılıkları; olası etkilerini ve izlenmesi gereken noktaları ölçülü dille yaz. Daha önce anlatılan olguyu yinelemek yerine etkisine ve izlemeye odaklan. Kanıtta olmayan risk üretme, kişiye suç atfetme.',
+  yonetici_degerlendirmesi: 'Raporun özetidir: hangi işin sonuç verdiğini, hangisinin yönetimi beklediğini ve bunun anlamını, işleri adlarıyla anarak kısa ve bütünlüklü biçimde değerlendir. Kartlardaki sayıları yineleme.',
+  one_cikan_gelismeler: 'Dönemin en anlamlı ilerlemelerini, aralarındaki ilişkiyi kurarak anlat: yapılan iş, sonucu, önünü açtığı adım. Risk ve engellerin ayrıntısı Riskler bölümündedir (bölüm planlanmışsa); rutin güncellemeleri önemli gelişme gibi sunma.',
+  faaliyetler: 'Her projeyi görev adediyle değil içindeki işlerle ele al: ne tamamlandı, ne sürüyor, notlar ne bildiriyor, sırada ne var. Önceki bölümlerde ayrıntısıyla anlatılan gelişmeyi yeniden anlatma; yalnızca iş akışındaki yerini belirt.',
+  riskler: 'Kanıtla desteklenen riskleri, engelleri ve bağımlılıkları çıktıkları işle, neyi beklettikleriyle ve izlenecek noktalarla ölçülü dille yaz; yineleme yerine etkiye odaklan. Kanıtta olmayan risk üretme, kişiye suç atfetme.',
   oncelikler: 'Kanıttaki yaklaşan terminlerden, açık kritik işlerden ve bağımlılıklardan çıkan, uygulanabilir sonraki dönem önceliklerini yaz; kanıta bağlanmayan genel öneri verme.',
   genel_sonuc: 'Raporu yeni olgu eklemeden, önceki bölümleri tekrarlamadan, yönetim için net bir değerlendirmeyle kısaca kapat.'
 });
@@ -82,6 +82,8 @@ const SPARSE_MIN_SECTION_WORDS = 30;
 const SPARSE_EVIDENCE_ITEMS = 4;
 /** Seyrek kanıtta bile anlatının toplam üst sınırı bu değerin altına inmez. */
 const MIN_TOTAL_WORDS = 250;
+/** Kısa bir paragrafın, paragraf sözcük aralığının alt ucuna oranı. */
+const SHORT_PARAGRAPH_FACTOR = 1.5;
 /** Alt sözcük sınırının tam uygulandığı anlatı kanıtı sayısı (görev, not, belge, hareket ve türetim). */
 const RICH_EVIDENCE_ITEMS = 12;
 /** Son kabul kapısı: aylık rapor ve en az bu kadar günlük özel dönem uzun dönem sözcük bütçesini kullanır. */
@@ -403,19 +405,16 @@ function notesFor(taskIds, noteTask, allNotes) {
 }
 
 /**
- * Bölümün odak kanıtlarını 60 sınırına indirgerken anlatısal/özet kanıtları (not, belge, ölçü,
- * hareket, türetim) rutin görev yığınından önce korur; seçilen küme paketteki kararlı sırada döner.
+ * Bölümün odak kanıtlarını 60 sınırına indirgerken önce anlatısal/özet kanıtları (not, belge, hareket, türetim), sonra
+ * görevleri korur. Ölçüler kartlarda ve tablolarda zaten göründüğünden görevin yerini almaz; en son yer bulur. Seçilen
+ * küme paketteki kararlı sırada döner.
  */
 function uniqueOrdered(ids, order, itemTypeById) {
   const wanted = new Set(ids);
   const ordered = order.filter((id) => wanted.has(id));
   if (ordered.length <= MAX_SECTION_EVIDENCE) return ordered;
-  const narrativePriority = ordered.filter((id) => itemTypeById.get(id) !== 'gorev');
-  const tasks = ordered.filter((id) => itemTypeById.get(id) === 'gorev');
-  const picked = new Set([
-    ...narrativePriority.slice(0, MAX_SECTION_EVIDENCE),
-    ...tasks.slice(0, Math.max(0, MAX_SECTION_EVIDENCE - Math.min(narrativePriority.length, MAX_SECTION_EVIDENCE)))
-  ]);
+  const rank = (id) => ({ gorev: 1, olcu: 2 })[itemTypeById.get(id)] ?? 0;
+  const picked = new Set([...ordered].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_SECTION_EVIDENCE));
   return ordered.filter((id) => picked.has(id));
 }
 
@@ -781,7 +780,7 @@ function roundTo(value, step) {
  *   verilmezse plan E1 planıyla birebir aynıdır.
  * @returns {object} Dondurulmuş bölüm planı.
  */
-export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [], editoryal = null, yapi = null, kaynakKimlikleri = [], preserveCustomMode = false } = {}) {
+export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [], editoryal = null, yapi = null, kaynakKimlikleri = [], kaynakParcaSayisi = 0, preserveCustomMode = false } = {}) {
   const writerStyle = resolveWriterStyle(style);
   const editorial = normalizeReportEditorial(editoryal);
   if (!isPlainObject(evidencePackage) || evidencePackage.sema !== REPORT_EVIDENCE_SCHEMA
@@ -908,7 +907,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     ? writerStyle.uzunDonemSozcukButcesi : writerStyle.sozcukButcesi)[detail];
   if (styleMax < included.length) throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
   // Bütçe kanıt yoğunluğuyla orantılıdır: dar kanıtta hem alt hem üst sınır düşer, ancak stil tavanını (`styleMax`) asla aşmaz.
-  const richness = groups.gorev.length + groups.not.length + groups.belge.length + groups.hareket.length + derivedAll.length;
+  // Ek kaynağın parçaları da anlatılacak içeriktir; Rota kaydı az olsa bile belge ayrıntısıyla yazılabilmelidir.
+  const richness = groups.gorev.length + groups.not.length + groups.belge.length + groups.hareket.length + derivedAll.length + kaynakParcaSayisi;
   const sparse = richness <= SPARSE_EVIDENCE_ITEMS;
   const rawSectionFloor = sparse ? SPARSE_MIN_SECTION_WORDS : MIN_SECTION_WORDS;
   const baseline = structure ? writerStyle.bolumler.filter((section) => section.zorunlu
@@ -1006,9 +1006,13 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const sections = rawRanges.map(({ section, min, max }) => {
     const allowedSources = sourcesFor(section);
     const short = sparse && !(isLongReportPeriod(pkg.istek) && allowedSources.length && min > paraMax);
-    const paraLow = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax)));
-    const paraHigh = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
     const focusEvidence = uniqueOrdered(allocation[section.havuz], refOrder, itemTypeById);
+    // Yazar paragraf sayısının alt sınırını tutturur ve paragrafları kısa yazar: gereken sayı kısa bir paragraftan hesaplanır.
+    // Dayanağı az bölümden kanıtının taşıyamayacağı kadar paragraf istenmez.
+    const supported = Math.ceil((focusEvidence.length + (allowedSources.length ? kaynakParcaSayisi : 0)) / 2);
+    const paraLow = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax),
+      Math.min(supported, Math.floor(min / (paraMin * SHORT_PARAGRAPH_FACTOR)))));
+    const paraHigh = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
     const isEmptyMandatoryContentSection = section.zorunlu
       && (section.kimlik === 'one_cikan_gelismeler' || section.kimlik === 'faaliyetler' || Boolean(section.yapi?.ozel))
       && focusEvidence.length === 0

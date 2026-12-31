@@ -53,6 +53,13 @@ export const REPORT_EVIDENCE_LIMITS = Object.freeze({
   maxSelectedTasks: 60,
   maxSelectedNotes: 40
 });
+/**
+ * Kapsamlı ayrıntının kanıt sınırları ve paket sözleşmesinin tavanı. Paketin karakter sınırı büyümez: istemin en büyük
+ * boyu aynı kalır, yalnızca bu boya daha çok görev ve not sığabilir.
+ */
+export const REPORT_EVIDENCE_CEILINGS = Object.freeze({
+  ...REPORT_EVIDENCE_LIMITS, maxEvidenceItems: 240, maxSelectedTasks: 120, maxSelectedNotes: 60
+});
 export const REPORT_EVIDENCE_TIMEOUT_MS = 45_000;
 /** Bölüm planı, taslak ve kompozisyonun kullandığı ortak anlatı sınırları. */
 export const REPORT_NARRATIVE_LIMITS = Object.freeze({ maxParagraphsPerSection: 14, maxRefsPerParagraph: 60 });
@@ -1049,7 +1056,7 @@ export function validateEvidencePackageContract(pkg) {
     return rawValue;
   };
   const limitsObj = isPlainObject(pkg.sinirlar) ? pkg.sinirlar : {};
-  const maxItems = resolveBoundLimit(limitsObj.kanit_sayisi_en_fazla, REPORT_EVIDENCE_LIMITS.maxEvidenceItems, 'kanit_sayisi_en_fazla');
+  const maxItems = resolveBoundLimit(limitsObj.kanit_sayisi_en_fazla, REPORT_EVIDENCE_CEILINGS.maxEvidenceItems, 'kanit_sayisi_en_fazla');
   const maxChars = resolveBoundLimit(limitsObj.karakter_en_fazla, REPORT_EVIDENCE_LIMITS.maxPackageChars, 'karakter_en_fazla');
   const maxNoteChars = resolveBoundLimit(limitsObj.not_karakter_en_fazla, REPORT_EVIDENCE_LIMITS.maxNoteChars, 'not_karakter_en_fazla');
 
