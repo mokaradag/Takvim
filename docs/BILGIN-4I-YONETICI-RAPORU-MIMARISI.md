@@ -769,8 +769,8 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 > [son kabul kaydındadır](kayitlar/4i-son-kabul-yonetici-raporu-kalitesi-2026-12-15/README.md).
 
 - **Editoryal nitelik.** Yazar istemi `yazar-istemi-8`dir. Haftalık bantlar Kısa 400–700, Standart 900–1.400,
-  Kapsamlı 2.000–3.200 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır: Kısa 700–1.100,
-  Standart 1.500–2.500, Kapsamlı 2.800–3.800. Kapsamlı rapor kapak ve ekler hariç 5–10 sayfa hedefler ve anlatıya en
+  Kapsamlı 1.700–2.600 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır: Kısa 700–1.100,
+  Standart 1.500–2.500, Kapsamlı 2.500–3.200. Kapsamlı rapor kapak ve ekler hariç 5–10 sayfa hedefler ve anlatıya en
   çok 120 görev ile 60 not alır (`REPORT_EVIDENCE_CEILINGS`); paketin 120.000 karakterlik sınırı büyümez, bu yüzden
   istemin en büyük boyu değişmez. Çıktı zarfı da aynıdır: istek `min(65.536, kanıt yoğunluğuna göre belirlenen plan
   üst sınırı × 6 + 1.500 + 40.960 düşünme payı + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir. Köprünün

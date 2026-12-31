@@ -1333,7 +1333,7 @@ test('uzun dönem sözcük bütçesi: aylık ve en az 15 günlük özel dönem u
   const [standardMin, standardMax] = await sums('standart');
   assert.ok(standardMin >= 1500 && standardMax <= 2550, `aylık standart ${standardMin}–${standardMax}`);
   const [fullMin, fullMax] = await sums('kapsamli');
-  assert.ok(fullMin >= 2800 && fullMax <= 3850, `aylık kapsamlı ${fullMin}–${fullMax}`);
+  assert.ok(fullMin >= 2500 && fullMax <= 3250, `aylık kapsamlı ${fullMin}–${fullMax}`);
 });
 
 test('kıyas betiği: aylık senaryo yalnızca koşu ve oynatmada seçilebilir, bilinmeyen senaryo reddedilir', () => {

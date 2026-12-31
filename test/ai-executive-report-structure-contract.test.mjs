@@ -56,7 +56,7 @@ const sha = (value) => createHash('sha256').update(value).digest('hex');
  * anlatının öznesini işe çevirir, bölüm yönergelerini ve odak sırasını buna göre kurar. Yalnızca sistem iletisi ve
  * plan iletisi değişir. Kanıt ve kapanış iletileri E1 ana dalındaki baytlarla aynıdır (aşağıdaki ikinci özet).
  */
-const LEGACY_WRITER_DIGEST = 'd00a5e75f92ddb1cbd283860593e0bf576a9f83761046ef0d98a49c80b56549d';
+const LEGACY_WRITER_DIGEST = 'e999d47b828a845dff97e9cdd070727f0e9fbaaf707ff7e1be28fc752c2c0d0b';
 /** E1 ana dalında ölçülen kanıt ve kapanış iletileri (sistem ve plan iletisi hariç) özeti; değişmemelidir. */
 const LEGACY_EVIDENCE_MESSAGES_DIGEST = 'b38cb5ef9dd23ef5f82d85ebaa55c0c2b999c307acd598db4e57f150b8c5bb33';
 
