@@ -541,6 +541,18 @@ test('sınırlı güvenin her gerekçesi ayrı söylenir', () => {
   }
 });
 
+test('gelişi bilinmeyen hafta, gelen işte olağandışı düşüş sayılmaz', () => {
+  const gelen = Array.from({ length: 13 }, (_, week) => Array.from({ length: 9 + (week % 3) }, (__, index) => gorev(`g${week}-${index}`, { created: -7 * (week + 1) }))).flat();
+  const { control, recent } = flowOutlook({ tasks: [...gelen, gorev('son', { finish: 0 })], today: TODAY });
+  assert.equal(recent.at(-1).done, 1);
+  assert.deepEqual(control.incoming.signals, []);
+  assert.deepEqual(control.incoming, controlChart([...recent.slice(0, -1).map((week) => week.incoming), null]));
+  const dizi = [9, 10, 11, 9, 10, 11, 9, 10, 11, 9, 10, 20];
+  const araya = controlChart([...dizi.slice(0, 5), null, ...dizi.slice(5)]);
+  assert.deepEqual([araya.center, araya.low, araya.high], [controlChart(dizi).center, controlChart(dizi).low, controlChart(dizi).high]);
+  assert.deepEqual(araya.signals.map(({ index }) => index), [12], 'işaret kendi haftasında kalır');
+});
+
 test('görevlerin sırası sonucu değiştirmez', () => {
   const tasks = karisikGorevler(8);
   const [first, second] = [tasks, karistir(tasks, 5)].map((list) => flowOutlook({ tasks: list, today: TODAY }));

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { act, createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import test from 'node:test';
 
 import { TODAY, gorev } from './helpers/akisFixtures.mjs';
@@ -796,6 +797,8 @@ test('gelişi bilinmeyen haftalar tabloda ve ipucunda sıfır iş gelmiş gibi y
   assert.deepEqual(flowLane({ outlook: model, past: 12 }).rows(0).map(([, value]) => value), ['—', 1]);
   assert.equal(controlLane({ outlook: model, measure: 'incoming', past: 12 }).rows(0)[0][1], '—');
   assert.equal(typeof gelen(outlook()), 'number');
+  const noktalar = (measure) => renderToStaticMarkup(controlLane({ outlook: model, measure, past: 12 }).draw({ xEnd: (offset) => 600 + offset * 40, step: 40, height: 120, left: 0, right: 600 })).split('<circle').length - 1;
+  assert.deepEqual([noktalar('incoming'), noktalar('done')], [0, 12], 'bilinmeyen hafta sıfır çizgisine konmaz');
 });
 
 test('hafta ve termin sütunları ekrandaki tarihle süzülür ve sıralanır', () => {
@@ -832,6 +835,13 @@ test('başlanan plan veri yenilenince durur, yalnız bakılan seçenek onu unutt
     await settle();
     assert.equal(kalan(), moves.length - 1, `${secenek}. seçeneğe bakmak planı unutturmaz`);
   }
+  const biten = { status: 'done', actualFinish: gorev('son', { finish: 0 }).actualFinish };
+  page.update({}, { tasks: devredilmis.map((task) => (task.id === job.id ? { ...task, ...biten } : task)) });
+  await settle();
+  assert.equal(kalan(), moves.length - 1, 'devredilen iş bitince planın kalanı sürer');
+  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, ...biten } : task)) });
+  await settle();
+  assert.equal(kalan(), undefined, 'devredilmeden biten iş planı başlatmış sayılmaz');
   act(() => denge.choose(0));
   page.update({}, { tasks: [...TASKS] });
   await settle();

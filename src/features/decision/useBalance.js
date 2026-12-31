@@ -25,10 +25,10 @@ function stillInside(previous, problem) {
  * önceki çözüm, bütün satırları hâlâ kapsamdaysa kendi sorunuyla ekranda kalır. `busy` yeni çözümün beklendiğini söyler.
  * `plans`, en son gösterilen plan ile daha önce başlanan plandır: devri yapılan plan sürer, yalnız bakılan seçenek onu unutturmaz.
  */
-function useSolution(problem, requested, plans) {
+function useSolution(problem, requested, plans, ownerOf) {
   const instant = Boolean(problem) && problem.jobs.length * problem.people.length <= INSTANT_SIZE;
-  const started = useMemo(() => (problem && plans.current.find((plan) => remainingMoves(plan, problem))) || null, [problem, plans]);
-  const remaining = useMemo(() => started && remainingMoves(started, problem), [started, problem]);
+  const started = useMemo(() => (problem && plans.current.find((plan) => remainingMoves(plan, problem, ownerOf))) || null, [problem, plans, ownerOf]);
+  const remaining = useMemo(() => started && remainingMoves(started, problem, ownerOf), [started, problem, ownerOf]);
   const ready = useMemo(() => (instant ? { problem, options: verifiedOptions(problem, null, remaining) } : null), [problem, instant, remaining]);
   const [solved, setSolved] = useState(null);
   const sliced = Boolean(problem) && !instant && requested;
@@ -68,7 +68,11 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     items, members, scope: new Set(tasks.map((task) => String(task.id))), toggled, canAssign: (task) => canAssign(stored.get(task.id)), candidatesFor
   })), [items, stored, members, tasks, toggled, canAssign, candidatesFor, pending]);
   const plans = useRef(EMPTY);
-  const { problem, options, started, busy } = useSolution(latest, requested, plans);
+  const ownerOf = useCallback((id) => {
+    const owners = stored.get(id)?.assigneeIds;
+    return owners?.length === 1 ? String(owners[0]) : null;
+  }, [stored]);
+  const { problem, options, started, busy } = useSolution(latest, requested, plans, ownerOf);
   const suggested = suggestedOption(options);
   // Sıra numarası yalnız seçildiği sorunun seçeneklerinde anlamlıdır; sorun değişince öneriye dönülür.
   const step = Math.min(chosen?.problem === problem ? chosen.index : suggested, Math.max(0, options.length - 1));

@@ -185,22 +185,22 @@ const NOTE_WIDTH = 150;
 /** Haftalık sayının alışılmış aralığı; dışına çıkan hafta halkayla ve sayısıyla işaretlenir. Çoğu haftası boş geçen sayıda aralık çizilmez. */
 export function controlLane({ outlook, measure, past, height }) {
   const limits = outlook.control?.[measure];
-  const values = outlook.recent.slice(-past).map((week) => ({ ...week, incoming: week.incoming + week.planned }));
+  const values = outlook.recent.slice(-past).map((week) => (measure === 'incoming' ? arrivedIn(outlook, week) : week.done));
   const skipped = outlook.recent.length - values.length;
-  const max = Math.max(limits?.high ?? 0, ...values.map((week) => week[measure]));
+  const max = Math.max(limits?.high ?? 0, ...values);
   const signals = new Map((limits?.signals ?? []).map((signal) => [signal.index - skipped, signal]));
   const label = measure === 'incoming' ? 'Gelen iş' : 'Biten iş';
   return {
     id: `control-${measure}`, title: label, height,
     rows: (offset) => {
-      const week = values[values.length - 1 + offset];
+      const value = values[values.length - 1 + offset];
       const signal = signals.get(values.length - 1 + offset);
-      return week ? [[label, measure === 'incoming' ? arrivedIn(outlook, outlook.recent.at(offset - 1)) ?? '—' : week.done, measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', usualRange(limits)]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
+      return value !== undefined ? [[label, value ?? '—', measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', usualRange(limits)]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
     },
     draw: ({ xEnd, step, height: size, left, right }) => {
       const ticks = niceTicks(max);
       const y = (value) => size - (value / ticks.at(-1)) * (size - TOP);
-      const points = values.map((week, index) => [xEnd(index - values.length + 1) - step / 2, y(week[measure])]);
+      const points = values.map((value, index) => [xEnd(index - values.length + 1) - step / 2, y(value)]);
       const spikes = [...signals].filter(([index, signal]) => signal.kind === 'spike' && points[index]);
       // Aralığın adı, işaretli haftanın bulunmadığı kenarda durur; iki kenar da doluysa ipucunda okunur.
       const free = (from, to) => !spikes.some(([index]) => points[index][0] > from && points[index][0] < to);
@@ -215,12 +215,13 @@ export function controlLane({ outlook, measure, past, height }) {
               {side && <text x={side === 'end' ? right - 6 : left + 6} y={y(limits.high) - 5} textAnchor={side} className="viz-label is-planned">{`Olağan aralık ${usualRange(limits)}`}</text>}
             </>
           ) : <text x={left + 6} y={TOP - 5} className="viz-label is-planned">Olağan aralık için çok seyrek</text>}
-          <path d={path(points)} className={`flow-measure is-${measure}`} />
+          <path d={path(points.filter((_, index) => values[index] != null))} className={`flow-measure is-${measure}`} />
           {points.map(([x, top], index) => {
+            if (values[index] == null) return null; // Gelişi bilinmeyen hafta sıfır çizgisine konmaz.
             const signal = signals.get(index);
             return <circle key={index} cx={x} cy={top} r={signal ? 5.5 : 3} className={`flow-point is-${measure}${signal ? ' is-signal' : ''}`} />;
           })}
-          {spikes.map(([index]) => <text key={index} x={points[index][0]} y={points[index][1] - 11} textAnchor="middle" className="viz-value">{values[index][measure]}</text>)}
+          {spikes.map(([index]) => <text key={index} x={points[index][0]} y={points[index][1] - 11} textAnchor="middle" className="viz-value">{values[index]}</text>)}
         </>
       );
     }

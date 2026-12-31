@@ -19,23 +19,25 @@ const median = (values) => {
 };
 
 /**
- * @param {number[]} values haftalık değerler, eskiden yeniye
+ * @param {Array<number|null>} values haftalık değerler, eskiden yeniye; bilinmeyen hafta `null`dır, hesaba ve işarete girmez
  * @returns {{center: number, low: number, high: number, signals: Array<{index: number, kind: string}>}|null}
  *   `spike` sınır dışında kalan tek hafta, `shift` ortanın aynı yanında kalan art arda
  *   sekiz haftanın sonuncusudur; yeterli hafta yoksa ya da haftaların çoğu boşsa `null`
  */
 export function controlChart(values) {
-  if (values.length < MIN_CONTROL_WEEKS) return null;
-  const center = median(values);
+  const known = values.filter((value) => value != null);
+  if (known.length < MIN_CONTROL_WEEKS) return null;
+  const center = median(known);
   // Çoğu haftası boş geçen sayıda her dolu hafta sınır dışı görünürdü; olağan aralık söylenmez.
-  if (!center || values.filter((value) => !value).length * 2 >= values.length) return null;
-  const changes = values.slice(1).map((value, index) => Math.abs(value - values[index]));
+  if (!center || known.filter((value) => !value).length * 2 >= known.length) return null;
+  const changes = known.slice(1).map((value, index) => Math.abs(value - known[index]));
   const reach = MEDIAN_FACTOR * median(changes) || MEAN_FACTOR * (changes.reduce((sum, value) => sum + value, 0) / changes.length);
   const low = Math.max(0, center - reach);
   const high = center + reach;
   const signals = [];
   let run = 0;
   values.forEach((value, index) => {
+    if (value == null) { run = 0; return; }
     const side = Math.sign(value - center);
     run = side && side === Math.sign(run) ? run + side : side;
     if (value > high || value < low) signals.push({ index, kind: 'spike', side });

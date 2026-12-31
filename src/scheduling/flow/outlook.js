@@ -113,7 +113,7 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
   const soon = risks.filter(({ item }) => item.due < RISK_DAYS);
   const measured = soon.filter(({ risk }) => risk);
 
-  const incoming = controlChart(recent.map((week) => week.incoming + week.planned));
+  const incoming = controlChart(recent.map((week) => arrivedIn(base, week)));
   const done = controlChart(recent.map((week) => week.done));
   const start = (flow.weeks[flow.firstWeek]?.end ?? 6) - 6;
   const observed = items.filter(({ finish, arrival }) => (finish == null || finish >= start) && !(arrival > 0));

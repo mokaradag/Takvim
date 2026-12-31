@@ -431,6 +431,14 @@ test('bitmiş dönemle sorulan öngörü ipucuyla onarılır; önceki sorunun ge
     assert.equal(answer.finishReason, 'stop', answer.content);
     assert.equal(plans.length, 0);
   });
+  await t.test('çakışan iki geçmiş dönemden kalan da kaldırılabilir', async (inner) => {
+    const plans = [{ ...past, dateFrom: '2026-10-01', dateTo: '2026-10-07' }, past, { scope: 'self', focus: ['forecast'] }];
+    const { ask } = phase4eConversation(inner, { sicil: lead, seed: decisionSupportSeed(TODAY), now: NOW, planner: () => planCall({ intent: 'rota', language: 'tr', analysis: plans.shift() }) });
+    const { answer } = await ask({ text: 'İşlerim nereye gidiyor?' });
+    assert.equal(answer.finishReason, 'stop', answer.content);
+    assert.ok(answer.content.includes('geçmişteki akış sürerse'), answer.content);
+    assert.equal(plans.length, 0);
+  });
   const follow = (previous, focus) => [...expandAnalysis(parseAnalysis({ scope: 'previous', focus }), { today: TODAY, previous: normalizeAnalysisContext({ v: 2, scope: 'self', subjects: [], ...previous }) })];
   for (const window of [{ relativeWindow: 'last_month' }, { relativeWindow: 'today' }, { dateFrom: '2026-10-01', dateTo: '2026-10-31' }]) {
     const parts = follow({ focus: ['completed'], ...window }, ['forecast']);
