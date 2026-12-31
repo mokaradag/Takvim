@@ -11,8 +11,11 @@ export const PRESSURE_WEEKS = 12;
 /** On iki haftalık ortalamanın %80 aralığı (Student t, 11 serbestlik derecesi). */
 const T80 = 1.363;
 
-/** Bu haftalarda bitenlerin hiçbirinin geldiği gün bilinmiyorsa akış yalnız azalır görünür; gelen iş sayılamaz. */
-export const arrivalsUnknown = (weeks, arrivals) => arrivals === 0 || (weeks.some((week) => week.done) && !weeks.some((week) => week.dated));
+/**
+ * Haftalardan birinde biten işlerin hiçbirinin geldiği gün bilinmiyorsa o haftanın geleni sıfır değil, bilinmeyendir; dönemin toplamı da
+ * söylenemez. Tempo, birikme, olağan aralık ve öngörü aynı kurala uyar.
+ */
+export const arrivalsUnknown = (weeks, arrivals) => arrivals === 0 || weeks.some((week) => week.done && !week.dated);
 
 /** `flow`, kolun haftalık akışıdır (bkz. weeklyFlow). */
 export function flowPressure({ weeks, firstWeek, arrivals }, count = PRESSURE_WEEKS) {

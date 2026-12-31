@@ -787,7 +787,7 @@ test('gelişi bilinmeyen kol temposuyla birlikte kayıt yok diye anlatılmaz', a
   assert.ok(textOf(kol.querySelector('.pressure-load')).includes('12 hafta'));
   click(kol);
   const ipucu = textOf(document.querySelector('.rich-tip'));
-  assert.ok(ipucu.includes('Haftada 1 iş bitti; gelen işlerin günü yazılı olmadığından net akış bilinmiyor.') && !ipucu.includes('kayıt yok'), ipucu);
+  assert.ok(ipucu.includes('Haftada 1 iş bitti; bazı işlerin geldiği gün yazılı olmadığından net akış bilinmiyor.') && !ipucu.includes('kayıt yok'), ipucu);
 });
 
 test('gelişi bilinmeyen haftalar tabloda ve ipucunda sıfır iş gelmiş gibi yazılmaz', () => {
@@ -799,6 +799,13 @@ test('gelişi bilinmeyen haftalar tabloda ve ipucunda sıfır iş gelmiş gibi y
   assert.equal(typeof gelen(outlook()), 'number');
   const noktalar = (measure) => renderToStaticMarkup(controlLane({ outlook: model, measure, past: 12 }).draw({ xEnd: (offset) => 600 + offset * 40, step: 40, height: 120, left: 0, right: 600 })).split('<circle').length - 1;
   assert.deepEqual([noktalar('incoming'), noktalar('done')], [0, 12], 'bilinmeyen hafta sıfır çizgisine konmaz');
+  const olcu = { xEnd: (offset) => 600 + offset * 40, step: 40, height: 120, left: 0, right: 600 };
+  const say = (html, parca) => html.split(parca).length - 1;
+  const sutunlar = (sonuc) => say(renderToStaticMarkup(flowLane({ outlook: sonuc, past: 12 }).draw(olcu)), 'flow-unknown');
+  assert.deepEqual([sutunlar(model), sutunlar(outlook())], [12, 0], 'bilinmeyen hafta sıfırdan ayırt edilir');
+  const bosluklu = outlook(Array.from({ length: 12 }, (_, index) => gorev(`c${index}`, { created: index === 5 ? null : -7 * index - 1, finish: -7 * index })));
+  const cizgi = renderToStaticMarkup(controlLane({ outlook: bosluklu, measure: 'incoming', past: 12 }).draw(olcu)).split('<path d="')[1].split('"')[0];
+  assert.equal(say(cizgi, 'M'), 2, 'çizgi bilinmeyen haftanın üstünden geçmez');
 });
 
 test('hafta ve termin sütunları ekrandaki tarihle süzülür ve sıralanır', () => {
@@ -847,6 +854,40 @@ test('başlanan plan veri yenilenince durur, yalnız bakılan seçenek onu unutt
   await settle();
   assert.equal(kalan(), undefined, 'geri alınan devrin planı sürmez');
   assert.equal(denge.plan.moves.length, moves.length, 'baştaki öneriye dönülür');
+
+  const ikisi = moves.slice(0, 2);
+  const devret = (yapilan, ek = {}) => TASKS.map((task) => { const move = yapilan.find(({ job: { id } }) => id === task.id); return move ? { ...task, assigneeIds: [move.to], ...ek } : task; });
+  for (const yapilan of [ikisi.slice(0, 1), ikisi]) { page.update({}, { tasks: devret(yapilan) }); await settle(); }
+  assert.equal(kalan(), moves.length - 2);
+  page.update({}, { tasks: devret(ikisi.slice(0, 1)) });
+  await settle();
+  assert.equal(kalan(), undefined, 'ikinci devir geri alınınca plan aynı devri yeniden önermez');
+
+  page.update({}, { tasks: [...TASKS] });
+  await settle();
+  page.update({}, { tasks: devret([denge.plan.moves[0]], { assigneeCount: 2 }) });
+  await settle();
+  assert.equal(kalan(), undefined, 'gizli ortak sorumlusu olan iş devredilmiş sayılmaz');
+});
+
+test('devir kaydedilirken başka seçeneğe bakmak planın kalanını unutturmaz', async (t) => {
+  let denge;
+  let bitir;
+  const Sonda = () => {
+    const { tasks, people } = useAppState();
+    denge = useBalance({ tasks, people, today: TODAY });
+    return null;
+  };
+  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }) });
+  await settle();
+  const { moves } = denge.plan;
+  const [{ job, from, to }] = moves;
+  act(() => { denge.assign(job.item.task, to, from); });
+  act(() => denge.choose(0));
+  await act(async () => bitir({ ok: true }));
+  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)) });
+  await settle();
+  assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, moves.length - 1);
 });
 
 test('şerit adının üstünde hafta seçilmez; daralan çizimde görünmeyen hafta seçili kalmaz', (t) => {

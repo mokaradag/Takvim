@@ -950,7 +950,7 @@ const TIMELINE_NOTE = `En çok ${REPORT_TIMELINE_ROWS.enCok} yaklaşan görev; k
 function trendNote(chart) {
   const ends = chart.cizim === 'yigilmis_alan'
     ? `${chart.seriler.map(({ ad, noktalar }) => `${ad} ${formatReportMeasure(noktalar[0].olcu)} → ${formatReportMeasure(noktalar.at(-1).olcu)}`).join(' · ')}. ` : '';
-  return `${ends}Gün sonu sayıları. Silinen görevler yer almaz; yeniden açılıp kapananlar son kapanışına kadar açık sayılır.`;
+  return `${ends}Gün sonu sayıları. Görevler rapor günündeki projesinde sayılır; silinenler yer almaz, yeniden açılıp kapananlar son kapanışına kadar açık sayılır.`;
 }
 
 /**

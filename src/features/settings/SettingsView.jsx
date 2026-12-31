@@ -127,7 +127,11 @@ function FontScaleRange({ value, onChange }) {
   return (
     <label ref={labelRef}>
       <RangeInput min={0.8} max={1.4} step={0.05} value={shown} aria-label="Yazı tipi ölçeği"
-        onChange={(event) => setDraft(parseFloat(event.target.value))} />
+        onChange={(event) => {
+          // Başladığı değere dönülünce her tarayıcı `change` yaymaz; taslak kalırsa sonraki değer gösterilmezdi.
+          const next = parseFloat(event.target.value);
+          setDraft(next === value ? null : next);
+        }} />
       <span className="tabular">%{Math.round(shown * 100)}</span>
     </label>
   );

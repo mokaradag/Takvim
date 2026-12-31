@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { TODAY, bilinenAkis, gorev, karistir, kayitlar, poisson } from './helpers/akisFixtures.mjs';
-import { flowAnswer } from '../src/features/decision/decisionText.js';
+import { changeAnswer, flowAnswer } from '../src/features/decision/decisionText.js';
 import { MIN_AT_RISK, workAging } from '../src/scheduling/flow/aging.js';
 import { controlChart } from '../src/scheduling/flow/control.js';
 import { calibrationBins, countDistribution, deadlineHistory, lateRisk, similarItems, validateDeadlines, wilson } from '../src/scheduling/flow/deadlines.js';
@@ -506,7 +506,7 @@ test('haftalık tempo dört haftadan sonra söylenir; gelişi hiç bilinmeyen i�
   assert.equal(ortak(Array.from({ length: 3 }, (_, index) => gorev(`g${index}`, { created: -7 * index - 1, finish: -7 * index }))).pace, null);
   const gelissiz = ortak(Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { finish: -7 * index })));
   assert.deepEqual(gelissiz.pace, { incoming: null, done: 1 });
-  assert.equal(flowAnswer(gelissiz), 'Haftada 1 iş bitiyor; gelen işlerin günü yazılı değil');
+  assert.equal(flowAnswer(gelissiz), 'Haftada 1 iş bitiyor; bazı işlerin geldiği gün yazılı değil');
   const eskiAcik = ortak([gorev('eski', { created: -100 }), ...Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { finish: -7 * index }))]);
   assert.deepEqual(eskiAcik.pace, { incoming: null, done: 1 }, 'bu haftalardan önce gelen iş, bitenlerin gelişini bilinir kılmaz');
 });
@@ -541,16 +541,20 @@ test('sınırlı güvenin her gerekçesi ayrı söylenir', () => {
   }
 });
 
-test('gelişi bilinmeyen hafta, gelen işte olağandışı düşüş sayılmaz', () => {
-  const gelen = Array.from({ length: 13 }, (_, week) => Array.from({ length: 9 + (week % 3) }, (__, index) => gorev(`g${week}-${index}`, { created: -7 * (week + 1) }))).flat();
-  const { control, recent } = flowOutlook({ tasks: [...gelen, gorev('son', { finish: 0 })], today: TODAY });
-  assert.equal(recent.at(-1).done, 1);
-  assert.deepEqual(control.incoming.signals, []);
-  assert.deepEqual(control.incoming, controlChart([...recent.slice(0, -1).map((week) => week.incoming), null]));
-  const dizi = [9, 10, 11, 9, 10, 11, 9, 10, 11, 9, 10, 20];
-  const araya = controlChart([...dizi.slice(0, 5), null, ...dizi.slice(5)]);
-  assert.deepEqual([araya.center, araya.low, araya.high], [controlChart(dizi).center, controlChart(dizi).low, controlChart(dizi).high]);
-  assert.deepEqual(araya.signals.map(({ index }) => index), [12], 'işaret kendi haftasında kalır');
+test('haftalardan birinin gelişi bilinmiyorsa gelen işe dayanan hiçbir sonuç söylenmez', () => {
+  const haftalik = (gelissiz) => Array.from({ length: 30 }, (_, week) => [0, 1].map((index) => gorev(`h${week}-${index}`, { created: gelissiz(week) ? null : -7 * week - 1, finish: -7 * week }))).flat();
+  const bak = (gelissiz) => flowOutlook({ tasks: haftalik(gelissiz), today: TODAY });
+  const tam = bak(() => false);
+  assert.ok(tam.forecast && tam.pace.incoming === 2 && flowPressure(tam.flow).state === 'steady');
+  const durumlar = { 'iki haftada bir': (week) => week % 2, 'son hafta': (week) => week === 0, 'son sekiz hafta': (week) => week < 8, 'yalnız eski haftalar': (week) => week > 20 };
+  for (const [ad, gelissiz] of Object.entries(durumlar)) {
+    const { forecast, readiness, pace, control, flow, recent, ...rest } = bak(gelissiz);
+    assert.deepEqual([forecast, readiness.reasons[0].id], [null, 'arrivals'], ad);
+    assert.equal(control?.incoming ?? null, null, ad);
+    assert.ok(!changeAnswer({ control, recent, ...rest }, TODAY).includes('gelen'), ad);
+    const yakin = ad !== 'yalnız eski haftalar';
+    assert.deepEqual([pace.incoming, pace.done, flowPressure(flow).state === 'unknown'], [yakin ? null : 2, 2, yakin], ad);
+  }
 });
 
 test('görevlerin sırası sonucu değiştirmez', () => {
@@ -707,7 +711,7 @@ test('gelişi yazılmamış işin bitişi kayıtların başladığı haftadır; 
   assert.equal(found.finished, 40);
   assert.equal(found.forecast, null, 'gelen iş bilinmeden yalnız azalan bir akış öngörülmez');
   assert.deepEqual(found.readiness, { state: 'insufficient', reasons: [{ id: 'arrivals' }] });
-  assert.equal(reasonText(found.readiness.reasons[0]), 'Kayıtlı haftalarda işlerin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.');
+  assert.equal(reasonText(found.readiness.reasons[0]), 'İşlerin geldiği gün yazılı olmayan haftalar var; öngörü için gelen iş de bilinmelidir.');
 });
 
 test('kayıtlardan önce gelmiş açık iş, gelişi yazılmamış bitişlerden öngörü kurdurmaz', () => {

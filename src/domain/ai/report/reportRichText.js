@@ -288,10 +288,11 @@ export function layoutHeadingsValid(entries, blocks) {
 
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
 
-/** Kayıttaki adın bileşen metni kurallarına uyan tek satırlık yazımı; anlam taşımayan görünmez karakterler atılır. */
+/** Kayıttaki adın bileşen metni kurallarına uyan tek satırlık yazımı; anlam taşımayan görünmez karakterler atılır, görünür karakter kalmazsa boştur. */
 export function visibleReportText(value) {
   const visible = [...sanitizeRichTextInput(value)].filter((char) => !IGNORABLE.test(char)).join('');
-  return visible.split(' ').filter(Boolean).join(' ').normalize('NFC').trim();
+  const text = visible.split(' ').filter(Boolean).join(' ').normalize('NFC').trim();
+  return hasRenderableReportText(text) ? text : '';
 }
 
 export function validComponentText(value) {

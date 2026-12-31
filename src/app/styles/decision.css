@@ -151,6 +151,13 @@
 .flow-column.is-load { fill: var(--flow-observed); }
 .flow-column.is-late { fill: var(--status-overdue); }
 
+/* Gelişi bilinmeyen hafta: sıfırdan ayırt edilsin diye tabanda kesikli bir iz. */
+.flow-unknown {
+  stroke: var(--text-dim);
+  stroke-width: 2;
+  stroke-dasharray: 2 2;
+}
+
 .flow-column.is-expected {
   fill-opacity: .3;
   stroke-width: 1;

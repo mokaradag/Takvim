@@ -49,7 +49,7 @@ function readiness({ weeks, finished, arrivals, quality, partial, backtest }) {
 const REASONS = new Map(Object.entries({
   weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Son ${HISTORY_WEEKS} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
-  arrivals: () => 'Kayıtlı haftalarda işlerin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.',
+  arrivals: () => 'İşlerin geldiği gün yazılı olmayan haftalar var; öngörü için gelen iş de bilinmelidir.',
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
   untested: () => 'Öngörü geçmiş haftalarla sınanamadı; ne kadar tuttuğu bilinmiyor.',
   skill: () => 'Geçmişte “bugünkü düzey sürer” demekten daha isabetli olmadı.',
@@ -80,7 +80,7 @@ export function flowBase(items, horizon) {
 /** Haftanın gelen iş sayısı; o hafta bitenlerin hiçbirinin geldiği gün bilinmiyorsa sıfır değil `null`dır. */
 export const arrivedIn = ({ flow }, week) => (arrivalsUnknown([week], flow.arrivals) ? null : week.incoming + week.planned);
 
-/** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Bu haftalarda gelişler bilinmiyorsa gelen `null`dır. */
+/** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Haftalardan birinin gelişi bilinmiyorsa gelen `null`dır. */
 function weeklyPace(recent, arrivals) {
   const weeks = recent.slice(-PACE_WEEKS.max);
   if (weeks.length < PACE_WEEKS.min) return null;
@@ -113,7 +113,7 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
   const soon = risks.filter(({ item }) => item.due < RISK_DAYS);
   const measured = soon.filter(({ risk }) => risk);
 
-  const incoming = controlChart(recent.map((week) => arrivedIn(base, week)));
+  const incoming = arrivalsUnknown(recent, flow.arrivals) ? null : controlChart(recent.map((week) => week.incoming + week.planned));
   const done = controlChart(recent.map((week) => week.done));
   const start = (flow.weeks[flow.firstWeek]?.end ?? 6) - 6;
   const observed = items.filter(({ finish, arrival }) => (finish == null || finish >= start) && !(arrival > 0));

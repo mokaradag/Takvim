@@ -42,7 +42,7 @@ export function outlookAnswer({ forecast, open, readiness }) {
 
 export function flowAnswer({ pace, readiness }) {
   if (!pace) return reasonText(readiness.reasons[0]);
-  if (pace.incoming === null) return `Haftada ${decimal(pace.done)} iş bitiyor; gelen işlerin günü yazılı değil`;
+  if (pace.incoming === null) return `Haftada ${decimal(pace.done)} iş bitiyor; bazı işlerin geldiği gün yazılı değil`;
   return `Haftada ${decimal(pace.incoming)} iş geliyor, ${decimal(pace.done)} iş bitiyor`;
 }
 

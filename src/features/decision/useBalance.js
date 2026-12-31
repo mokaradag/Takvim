@@ -38,7 +38,7 @@ function useSolution(problem, requested, plans, ownerOf) {
     return undefined;
   }, [problem, sliced, remaining]);
   const kept = useMemo(() => (sliced && solved && (solved.problem === problem || stillInside(solved.problem, problem)) ? solved : null), [sliced, solved, problem]);
-  return { ...(ready ?? kept ?? { problem, options: EMPTY }), started, busy: sliced && kept?.problem !== problem };
+  return { ...(ready ?? kept ?? { problem, options: EMPTY }), started, remaining, busy: sliced && kept?.problem !== problem };
 }
 
 /**
@@ -68,11 +68,13 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     items, members, scope: new Set(tasks.map((task) => String(task.id))), toggled, canAssign: (task) => canAssign(stored.get(task.id)), candidatesFor
   })), [items, stored, members, tasks, toggled, canAssign, candidatesFor, pending]);
   const plans = useRef(EMPTY);
+  const begun = useRef(null);
   const ownerOf = useCallback((id) => {
-    const owners = stored.get(id)?.assigneeIds;
-    return owners?.length === 1 ? String(owners[0]) : null;
+    const { assigneeIds = EMPTY, assigneeCount } = stored.get(id) ?? {};
+    // Kimliği bu oturuma kapalı ortak sorumlu varsa iş tek kişiye geçmiş sayılmaz.
+    return assigneeIds.length === 1 && !(assigneeCount > 1) ? String(assigneeIds[0]) : null;
   }, [stored]);
-  const { problem, options, started, busy } = useSolution(latest, requested, plans, ownerOf);
+  const { problem, options, started, remaining, busy } = useSolution(latest, requested, plans, ownerOf);
   const suggested = suggestedOption(options);
   // Sıra numarası yalnız seçildiği sorunun seçeneklerinde anlamlıdır; sorun değişince öneriye dönülür.
   const step = Math.min(chosen?.problem === problem ? chosen.index : suggested, Math.max(0, options.length - 1));
@@ -86,10 +88,20 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     return { ...option, rows, beyond: { before: rows.filter((row) => row.before.overflow).length, after: rows.filter((row) => row.after.overflow).length } };
   }, [problem, options, step, toggled]);
   // Kalanı gösteren seçenek kendi başına plan sayılmaz; geri alınan devir ancak baştaki plandan anlaşılır.
-  useEffect(() => { plans.current = [!plan?.kept && plan, started].filter(Boolean); }, [plan, started]);
+  useEffect(() => {
+    const left = new Set(remaining?.map(({ job }) => job.id));
+    const progress = started && { ...started, applied: new Set(started.moves.map(({ job }) => job.id).filter((id) => !left.has(id))) };
+    if (started && started.moves === begun.current?.moves) begun.current = null;
+    plans.current = [begun.current, !plan?.kept && plan, progress].filter(Boolean);
+  }, [plan, started, remaining]);
+  /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz. */
+  const assign = (task, to, from) => {
+    begun.current = plan.kept ? null : plan;
+    return quick.assign(task, to, from);
+  };
   const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);
   const choose = useCallback((index) => setChosen(index == null ? null : { problem, index }), [problem]);
   /** Büyük ekipte çözüm, Dengeleme gösterilince istenir. */
   const request = useCallback(() => setRequested(true), []);
-  return { items, pending, busy, problem, paceless: members.length >= 2 && !pending && !problem, options, suggested, step, plan, quick, choose, toggle, request };
+  return { items, pending, busy, problem, paceless: members.length >= 2 && !pending && !problem, options, suggested, step, plan, quick, assign, choose, toggle, request };
 }

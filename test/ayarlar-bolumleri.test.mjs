@@ -90,5 +90,9 @@ test('yazı tipi ölçeği sürüklerken sayfayı değiştirmez, seçim bitince 
     act(() => { slider.dispatchEvent(new window.Event('change', { bubbles: true })); });
     assert.deepEqual(uygulanan, [['fontScale', 1.3]]);
     assert.equal(slider.closest('label').textContent, '%130');
+    // Sürükleyip başladığı yere dönünce `change` gelmeyebilir; kaydırıcı sonraki önayarı yine gösterir.
+    for (const value of ['1.1', '1.3']) enter(slider, value);
+    act(() => { props().setTweak('fontScale', 1); });
+    assert.deepEqual([slider.value, slider.closest('label').textContent], ['1', '%100']);
   } finally { view.unmount(); }
 });

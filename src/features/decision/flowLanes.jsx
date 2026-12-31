@@ -8,7 +8,8 @@ import { arrivedIn } from '../../scheduling/flow/outlook.js';
  * turuncu yalnız bugün, kırmızı yalnız gecikmedir.
  */
 
-const path = (points) => points.map(([x, y], index) => `${index ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
+/** Bilinmeyen (`null`) nokta çizgiyi böler; iki yanındaki noktalar birleşmez. */
+const path = (points) => points.map((point, index) => (point ? `${points[index - 1] ? 'L' : 'M'}${point[0].toFixed(1)} ${point[1].toFixed(1)}` : '')).join('');
 const ribbon = (upper, lower) => `${path(upper)}${path([...lower].reverse()).replace('M', 'L')}Z`;
 
 function Grid({ ticks, y, left, right }) {
@@ -107,7 +108,8 @@ export function flowLane({ outlook, past, height, scenario = null }) {
         const kind = planned ? ' is-expected' : '';
         return (
           <g key={offset}>
-            <path d={bar(middle - column - 1, y(incoming), column, size - y(incoming))} className={`flow-column is-incoming${kind}`} />
+            {incoming == null ? <line x1={middle - column - 1} x2={middle - 1} y1={size - 2} y2={size - 2} className="flow-unknown" />
+              : <path d={bar(middle - column - 1, y(incoming), column, size - y(incoming))} className={`flow-column is-incoming${kind}`} />}
             <path d={bar(middle + 1, y(done), column, size - y(done))} className={`flow-column is-done${kind}`} />
           </g>
         );
@@ -115,7 +117,7 @@ export function flowLane({ outlook, past, height, scenario = null }) {
       return (
         <>
           <Grid ticks={ticks} y={y} left={left} right={right} />
-          {Array.from({ length: past }, (_, index) => index - past + 1).map((offset) => { const week = at(offset); return week && pair(offset, week.incoming + week.planned, week.done, false); })}
+          {Array.from({ length: past }, (_, index) => index - past + 1).map((offset) => { const week = at(offset); return week && pair(offset, arrivedIn(outlook, week), week.done, false); })}
           {future.map((week, index) => pair(index + 1, week.incoming[2], week.done[2], true))}
         </>
       );
@@ -214,8 +216,8 @@ export function controlLane({ outlook, measure, past, height }) {
               <line x1={left} x2={right} y1={y(limits.center)} y2={y(limits.center)} className="flow-center" />
               {side && <text x={side === 'end' ? right - 6 : left + 6} y={y(limits.high) - 5} textAnchor={side} className="viz-label is-planned">{`Olağan aralık ${usualRange(limits)}`}</text>}
             </>
-          ) : <text x={left + 6} y={TOP - 5} className="viz-label is-planned">Olağan aralık için çok seyrek</text>}
-          <path d={path(points.filter((_, index) => values[index] != null))} className={`flow-measure is-${measure}`} />
+          ) : <text x={left + 6} y={TOP - 5} className="viz-label is-planned">{values.includes(null) ? 'Gelişi bilinmeyen haftalar var; olağan aralık hesaplanmaz' : 'Olağan aralık için çok seyrek'}</text>}
+          <path d={path(points.map((point, index) => (values[index] == null ? null : point)))} className={`flow-measure is-${measure}`} />
           {points.map(([x, top], index) => {
             if (values[index] == null) return null; // Gelişi bilinmeyen hafta sıfır çizgisine konmaz.
             const signal = signals.get(index);

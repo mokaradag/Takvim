@@ -120,7 +120,7 @@ function* reachableOrder(moves, start) {
 
 /**
  * Yapılmaya başlanan planın kalanı, yeni sorunun işleriyle. `plan` baştaki bütün devirleri taşır: en az biri yapılmış ve
- * ötekiler hâlâ yapılabiliyor olmalıdır. Yapılan devir geri alındıysa ya da başka bir şey değiştiyse `null` döner.
+ * ötekiler hâlâ yapılabiliyor olmalıdır. Yapılan devir geri alındıysa (`plan.applied`) ya da başka bir şey değiştiyse `null` döner.
  * `ownerOf` görevin kayıttaki sorumlusudur: devredilen iş bitince ya da dengelemenin dışına çıkınca da yapılmış sayılır.
  */
 export function remainingMoves(plan, problem, ownerOf = () => null) {
@@ -129,7 +129,7 @@ export function remainingMoves(plan, problem, ownerOf = () => null) {
   for (const { job: { id }, from, to } of plan.moves) {
     const job = jobs.get(id);
     if ((job ? job.owner : ownerOf(id)) === to) continue;
-    if (job?.owner !== from || !job.candidates?.has(to)) return null;
+    if (job?.owner !== from || !job.candidates?.has(to) || plan.applied?.has(id)) return null;
     left.push({ job, from, to });
   }
   return left.length && left.length < plan.moves.length ? left : null;

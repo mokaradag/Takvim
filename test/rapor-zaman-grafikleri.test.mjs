@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { visibleReportText } from '../src/domain/ai/report/reportRichText.js';
 import { mountDom } from './helpers/clientDomHarness.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { all, componentChartLinks, parseDocxXml } from './helpers/docxXml.mjs';
@@ -49,6 +50,10 @@ async function wordeAktar(deps, view) {
   const exported = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
   return readZipEntries(Buffer.from(exported.buffer));
 }
+
+test('görünür karakteri olmayan görev adı boş sayılır; yerine yedek ad yazılır', () => {
+  assert.deepEqual(['\u2800', '\u200b \u2800', ' Plan\u200b  A '].map(visibleReportText), ['', '', 'Plan A']);
+});
 
 test('zaman grafiği ölçüleri görev tarihlerinden günlük sayılır; son gün kartlarla ve dönem toplamıyla aynıdır', async () => {
   for (const [senaryo, cetvel, gunSayisi] of [[AYLIK, AY, 10], [HAFTALIK, HAFTA, 7]]) {
@@ -274,7 +279,7 @@ test('Word: çizgi grafiklerinde başlıklı değer ekseni ve kılavuz çizgiler
       assert.equal(all(eksen, 'c:majorGridlines').length, 1);
     }
     const metin = all(parseDocxXml(parts.get('word/document.xml').toString('utf8'), 'document.xml'), 'w:p').map((p) => all(p, 'w:t').map((t) => t.textContent).join(''));
-    assert.ok(metin.includes('Gün sonu sayıları. Silinen görevler yer almaz; yeniden açılıp kapananlar son kapanışına kadar açık sayılır.'));
+    assert.ok(metin.includes('Gün sonu sayıları. Görevler rapor günündeki projesinde sayılır; silinenler yer almaz, yeniden açılıp kapananlar son kapanışına kadar açık sayılır.'));
     assert.ok(metin.every((satir) => !satir.startsWith('Ölçüm dönemi')), 'eksende yazan günler notta yinelenmez');
   });
 });

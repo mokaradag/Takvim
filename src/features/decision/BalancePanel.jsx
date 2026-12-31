@@ -160,7 +160,7 @@ export function MoveList({ balance }) {
           const confirming = confirmation === move;
           const transfer = () => {
             setConfirmation(null);
-            if (confirming) quick.assign(job.item.task, to, from);
+            if (confirming) balance.assign(job.item.task, to, from);
           };
           return (
             <li key={job.id}>
