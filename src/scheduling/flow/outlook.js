@@ -22,8 +22,9 @@ const CONTROL_WEEKS = 26;
 export const RISK_DAYS = 14;
 
 /** Sonucun güveni: yeterli, sınırlı ya da yetersiz; gerekçeler kullanıcıya olduğu gibi yazılır. */
-function readiness({ weeks, finished, quality, partial, backtest }) {
+function readiness({ weeks, finished, arrivals, quality, partial, backtest }) {
   const missing = [
+    weeks > 0 && !arrivals && { id: 'arrivals' },
     weeks < MIN_WEEKS && { id: 'weeks', value: Math.max(0, weeks), needed: MIN_WEEKS },
     finished < MIN_FINISHED && { id: 'finished', value: finished, needed: MIN_FINISHED }
   ].filter(Boolean);
@@ -45,6 +46,7 @@ function readiness({ weeks, finished, quality, partial, backtest }) {
 const REASONS = new Map(Object.entries({
   weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Son ${HISTORY_WEEKS} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
+  arrivals: () => 'Hiçbir işin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.',
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
   untested: () => 'Öngörü geçmiş haftalarla sınanamadı; ne kadar tuttuğu bilinmiyor.',
   skill: () => 'Geçmişte “bugünkü düzey sürer” demekten daha isabetli olmadı.',
@@ -63,9 +65,11 @@ export function flowBase(items, horizon) {
   const open = openItems(items);
   const weeks = flow.weeks.length - flow.firstWeek;
   const finished = flow.weeks.slice(flow.firstWeek).reduce((sum, week) => sum + week.done, 0);
+  // Gelişi hiç bilinmeyen akış yalnız azalır görünür; bitişler tek başına öngörü kurmaya yetmez.
+  const arrivals = items.some((item) => item.arrival != null);
   return {
-    items, open, flow, weeks, finished,
-    fit: weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,
+    items, open, flow, weeks, finished, arrivals,
+    fit: arrivals && weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,
     options: { open: open.length, planned: plannedArrivals(items, horizon), seed: MODEL_VERSION }
   };
 }
@@ -107,7 +111,7 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
 
   return {
     ...base, version: MODEL_VERSION, horizon, quality, workday, backtest, history,
-    readiness: readiness({ weeks: base.weeks, finished: base.finished, quality: sample, partial, backtest }),
+    readiness: readiness({ weeks: base.weeks, finished: base.finished, arrivals: base.arrivals, quality: sample, partial, backtest }),
     forecast: fit ? forecastFlow(fit, options) : null,
     control: incoming || done ? { incoming, done } : null,
     recent,

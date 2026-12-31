@@ -1064,11 +1064,11 @@ export async function buildExecutiveReportEvidence({
       || describeTaskScope(relevantProjectRows, { emptyComplete: scope.isAdmin || [...scope.projects.values()].every((entry) => entry.accessLevel === 'FULL' || entry.readGrant) });
     const requestedProjectIdSet = new Set(resolvedScope.projectIds);
 
-    // Yeniden doğrulama: rapordaki projelere veri anından sonra kapsama giren yeni görev açıldı mı? Kanıt bundan etkilenmez.
-    const hasAdditions = detectAdditions && projects.size > 0
+    // Yeniden doğrulama: raporun kapsamına veri anından sonra yeni görev açıldı mı? Kişi, birim ve tümü raporlarının
+    // kapsamı projelerle sınırlı değildir; raporda henüz geçmeyen projedeki görev de sayılır. Kanıt bundan etkilenmez.
+    const hasAdditions = detectAdditions
       && (await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
-        ...taskScope, projectId: null, projectIds: [...projects.keys()], createdAfterUtc: cutOffDate,
-        includeHasDescription: false, today: snapshotDay, maxRows: 1
+        ...taskScope, createdAfterUtc: cutOffDate, includeHasDescription: false, today: snapshotDay, maxRows: 1
       }))).facts.length > 0;
 
     // 5. Dönem hareket özetini tek sınırlı toplu sorguyla oku (ham not/JSON metni dönmez; silinen görevler dâhil tekilleştirilir).

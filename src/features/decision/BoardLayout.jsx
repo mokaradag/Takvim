@@ -2,7 +2,7 @@
 import { Icons } from '../../components/icons.jsx';
 import { WidgetPage } from '../dashboard/WidgetPage.jsx';
 import { AskAssistant } from './AskAssistant.jsx';
-import { balanceAnswer } from './BalancePanel.jsx';
+import { balanceAnswer, useBalanceRequest } from './BalancePanel.jsx';
 import { decisionPage } from './decisionCatalog.js';
 import { outlookAnswer } from './decisionText.js';
 import { AREAS, DECISION_VIEWS, MAIN_QUESTIONS } from './decisionViews.jsx';
@@ -16,6 +16,7 @@ const headlineOf = (area, data) => (area === 'forecast' ? outlookAnswer(data.out
 /** Pano: bilinen bileşen panosu; her alanın düzeni ayrı saklanır. */
 export function BoardLayout({ data, area, areas, onArea, ...board }) {
   const page = decisionPage('pano', area);
+  useBalanceRequest(data.balance, area === 'balance');
   // Ana sorunun bileşeni panodaysa yanıtı kendi başlığındadır; aynı cümle üstte yinelenmez.
   const answered = board.catalog.layoutFor(board.layout, page).some((item) => item.id === MAIN_QUESTIONS[area]);
   return (

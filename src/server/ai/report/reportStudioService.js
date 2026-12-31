@@ -443,7 +443,7 @@ function logEvidenceChange(before, after, hasAdditions) {
   });
 }
 
-/** Kanıt, kendi veri anıyla ve güncel yetkiyle yeniden toplandığında birebir aynı mı ve rapordaki projelere yeni görev eklenmemiş mi? */
+/** Kanıt, kendi veri anıyla ve güncel yetkiyle yeniden toplandığında birebir aynı mı ve raporun kapsamına yeni görev eklenmemiş mi? */
 async function evidenceUnchanged(entry, deps, signal) {
   let current;
   try {
@@ -452,6 +452,8 @@ async function evidenceUnchanged(entry, deps, signal) {
     // Toplama sürerken bir kayıt değişmiş, seçilen birimin adı değişmiş veya kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
     if (error instanceof ReportRequestError || (error instanceof ToolError && INCOMPLETE_COMPARISON_CODES.has(error.code))
       || (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED')) return null;
+    // Seçilen kısmi projenin son görünen görevi taşınmış ya da silinmiştir; yetki kaybıysa bunu görünürlük denetimi bulur.
+    if (error instanceof ToolError && error.code === TOOL_ERROR_CODES.NOT_FOUND) return false;
     throw error;
   }
   const { evidencePackage, serverContext } = current;

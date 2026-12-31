@@ -3205,6 +3205,31 @@ test('Geciken kalan hak okuması hakkı azaltır, yenilenen kayıt durumunu geri
   });
 });
 
+test('Üst üste binen kalan hak okumalarında sonra gelen kayıt değişikliği uyarısı kaybolmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const answers = [Promise.withResolvers(), Promise.withResolvers()];
+    let reads = -1;
+    const studio = studioClient(t, 'binen-kalan-hak', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draft.kimlik }] });
+      if (reads < 0) return Response.json({ taslak: { ...draft, kayitlarDegisti: false } });
+      return answers[reads++].promise;
+    });
+    await setImmediate();
+    studio.select('duzenle');
+    const { refreshRefinementQuota } = studio.get('refreshRefinementQuota');
+    reads = 0;
+    const waiting = [refreshRefinementQuota(draft.kimlik), refreshRefinementQuota(draft.kimlik)];
+    for (const [index, kayitlarDegisti] of [false, true].entries()) {
+      answers[index].resolve(Response.json({ taslak: { ...draft, kayitlarDegisti } }));
+      await waiting[index];
+    }
+    assert.equal(studio.get('refreshRefinementQuota').draft.kayitlarDegisti, true);
+  });
+});
+
 test('Vazgeçilen kayıtlı yerleşim oturum, kapsam ve önceki taslak geri geldiğinde uygulanmaz', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });

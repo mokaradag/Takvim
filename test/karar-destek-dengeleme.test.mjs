@@ -7,7 +7,7 @@ import { balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, week
 import { flowHistory } from '../src/scheduling/flow/history.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
 
-import { balanceProblem, improvesQueue, solveInSlices, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
+import { balanceProblem, readyMoves, solveInSlices, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
 
 const delayOf = (problem, moves) => [...queuesOf(problem, moves).values()].reduce((sum, queue) => sum + queue.delay, 0);
 
@@ -150,6 +150,14 @@ test('eşit kazançta iş, o projede çalışmış kişiye gider', () => {
 
 /* ── Yapılamayan durumlar ────────────────────────────────────── */
 
+test('proje deneyimi, eşiği tam karşılayan taşımanın önüne geçmez', () => {
+  // İki taşıma dörder yerine toplam dört hafta kazandırır; deneyimsiz kişiye gitmeleri daha az taşıyan planı öne çıkarmamalı.
+  const people = [['a', [0, 1, 0, 0]], ['b', [0, 1, 0, 0]], ['a', [0, 0, 1, 0]], ['a', [0, 1, 1, 0]], ['a', [0, 1, 1, 0]]].map(([project, slots], index) => ({ id: `k${index}`, projects: new Set([project]), slots }));
+  const jobs = [['k4', 0, 'b', '1234'], ['k2', 0, 'a', '02'], ['k2', 0, 'a', '13'], ['k4', 1, 'a', '1234'], ['k2', 1, 'b', '34'], ['k0', 1, 'a', '12']]
+    .map(([owner, week, project, open], index) => ({ id: `i${index}`, owner, week, due: week * 7, project, candidates: new Set([...open].map((id) => `k${id}`)) }));
+  assert.deepEqual(balanceWork({ people, jobs }).map(({ threshold, delay, moves }) => [threshold, delay, moves.length]), [[null, 9, 0], [2, 5, 2]]);
+});
+
 test('taşınacak iş ya da kazanç yoksa öneri uydurulmaz', () => {
   const slots = [2, 2, 2, 2];
   const people = ['a', 'b'].map((id) => ({ id, projects: new Set(), slots }));
@@ -250,27 +258,101 @@ test('başlamamış işin devri kimsenin temposunu değiştirmez', () => {
   assert.deepEqual([...build('1')], [...build('2')]);
 });
 
-test('bütün devirleri sırayla yapılamayan plan seçenek değildir', () => {
+test('başlamış ya da bitmiş işi olmayan kişi bütün pencere boyunca gözlenmiş sayılır', () => {
+  const steady = Array.from({ length: 20 }, (_, index) => gorev(`a${index}`, { created: -139, finish: -7 * index, assigneeIds: ['1'] }));
+  const waiting = Array.from({ length: 10 }, (_, index) => gorev(`b${index}`, { created: -80, due: 3, assigneeIds: ['2'] }));
+  const pace = (tasks) => observedPace(kayitlar(tasks), ['1', '2']).get('2');
+  assert.deepEqual(pace([...steady, ...waiting]), { pace: 4 / 16, known: false });
+  assert.deepEqual(pace(steady), pace([...steady, ...waiting]), 'başlamamış iş verilince de değişmez');
+});
+
+/** Devirlerin her adımı gecikmeyi azaltan bir sırası var mı? Bütün sıralar denenir; uygulamadaki aramadan bağımsızdır. */
+function siraVar(problem, waiting, done = []) {
+  const now = delayOf(problem, done);
+  const overflow = (moves, id) => queuesOf(problem, moves).get(id).overflow;
+  return !waiting.length || waiting.some((move) => {
+    const next = [...done, move];
+    return delayOf(problem, next) < now && !overflow(next, move.to) && siraVar(problem, waiting.filter((other) => other !== move), next);
+  });
+}
+
+/** Gösterilen sıradaki her adım gecikmeyi azaltır ve plan söylenen gecikmeye ulaşır. */
+function siraylaYap(problem, { moves, delay }) {
+  let before = delayOf(problem, []);
+  moves.forEach((_, index) => {
+    const after = delayOf(problem, moves.slice(0, index + 1));
+    assert.ok(after < before, `${index + 1}. devir gecikmeyi azaltmalı`);
+    before = after;
+  });
+  assert.equal(before, delay);
+}
+
+test('sırası bulunan her plan gösterilir, bulunmayan gösterilmez; devirler uygulanacak sıradadır', () => {
   const random = createRandom(11);
-  let hidden = 0;
-  for (let round = 0; round < 400; round += 1) {
+  const seen = { shown: 0, hidden: 0, waiting: 0 };
+  for (let round = 0; round < 500; round += 1) {
     const problem = rastgeleSorun(random);
     const shown = verifiedOptions(problem);
-    hidden += balanceWork(problem).length - shown.length;
-    for (const { moves, delay } of shown) {
-      let waiting = [...moves];
-      const done = [];
-      const delayNow = () => delayOf(problem, done);
-      while (waiting.length) {
-        const next = waiting.find((move) => delayOf(problem, [...done, move]) < delayNow());
-        assert.ok(next, 'gösterilen planın kalan devirlerinden biri her zaman yapılabilir');
-        done.push(next);
-        waiting = waiting.filter((move) => move !== next);
+    const solved = balanceWork(problem);
+    assert.deepEqual(shown.map(({ delay }) => delay), solved.filter(({ moves }) => siraVar(problem, moves)).map(({ delay }) => delay));
+    seen.hidden += solved.length - shown.length;
+    for (const option of shown) {
+      siraylaYap(problem, option);
+      const ready = readyMoves(problem, option.moves);
+      if (option.moves.length) assert.ok(ready.has(option.moves[0]), 'ilk devir her zaman yapılabilir');
+      for (const move of option.moves) {
+        const rest = option.moves.filter((other) => other !== move);
+        if (ready.has(move)) assert.ok(siraVar(problem, rest, [move]), 'açılan devir kalanları engellemez');
+        else seen.waiting += 1;
       }
-      assert.equal(delayNow(), delay);
+      seen.shown += 1;
     }
   }
-  assert.ok(hidden > 0, 'örneklerde ulaşılamayan plan da vardır');
+  assert.ok(seen.shown > 500 && seen.hidden > 0 && seen.waiting > 0, JSON.stringify(seen));
+});
+
+/** Tempoları ve termin haftaları verilen, bütün işleri herkese açık sorun; `fixed` taşınmaz. */
+function kuyruklar(paces, movable, fixed = {}) {
+  const candidates = new Set(Object.keys(paces));
+  const jobsOf = (source, kind, extra) => Object.entries(source).flatMap(([owner, weeks]) => weeks.map((week, index) => ({ id: `${owner}-${kind}${index}`, owner, week, due: week * 7 + 1, project: 'p', ...extra })));
+  return {
+    people: Object.entries(paces).map(([id, pace]) => ({ id, projects: new Set(), slots: weeklySlots(pace, 26) })),
+    jobs: [...jobsOf(movable, 'h', { candidates }), ...jobsOf(fixed, 's', { candidates: null })]
+  };
+}
+
+test('termin sırası tıkansa da başka sırayla tamamlanan plan kaybolmaz', () => {
+  // Termini en yakın devir (c → b) önce yapılırsa plan 4 haftada takılır; a → b ile başlayınca 3 haftaya iner.
+  const problem = kuyruklar({ a: 0.6, b: 1.8, c: 1.2 }, {}, { c: [0, 0] });
+  const is = (id, owner, to, due) => ({ id, owner, week: 0, due, project: 'p', candidates: new Set([to]) });
+  problem.jobs.push(is('x', 'c', 'b', -1), is('y', 'c', 'a', 4), is('z', 'a', 'b', 6));
+  const best = verifiedOptions(problem).at(-1);
+  assert.deepEqual([delayOf(problem, []), best.delay, best.moves.length], [7, 3, 3]);
+  siraylaYap(problem, best);
+  assert.notEqual(best.moves[0].job.id, 'x');
+  assert.ok(!readyMoves(problem, best.moves).has(best.moves.find(({ job }) => job.id === 'x')), 'kalanı engelleyen devir önce açılmaz');
+});
+
+test('açık tutulan devirlerin hangisi yapılırsa yapılsın söylenen gecikmeye ulaşılabilir', () => {
+  const start = kuyruklar({ a: 0.25, b: 1, c: 0.5 }, { a: [4, 4], b: [0, 5, 6], c: [0, 3] }, { b: [5], c: [0, 2] });
+  const visit = (problem, promised, depth = 0) => {
+    const options = verifiedOptions(problem);
+    const best = options.at(-1);
+    assert.ok(best.delay <= promised, `${depth}. adımda ${promised} hafta söylenmişti, en iyi ${best.delay}`);
+    for (const { job, to } of readyMoves(problem, best.moves)) {
+      visit({ ...problem, jobs: problem.jobs.map((item) => (item.id === job.id ? { ...item, owner: to } : item)) }, best.delay, depth + 1);
+    }
+  };
+  visit(start, verifiedOptions(start).at(-1).delay);
+});
+
+test('bin işlik iki kişilik ekipte her seçeneğin sırası bulunur', () => {
+  const weeks = (from) => Array.from({ length: 500 }, (_, index) => (index + from) % 8);
+  const problem = kuyruklar({ a: 12, b: 40 }, { a: weeks(0), b: weeks(3) });
+  const [solved, shown] = [balanceWork(problem), verifiedOptions(problem)];
+  assert.ok(shown.length > 1);
+  assert.equal(shown.length, solved.length);
+  shown.forEach((option) => siraylaYap(problem, { ...option, moves: option.moves.slice(0, 40), delay: delayOf(problem, option.moves.slice(0, 40)) }));
 });
 
 test('dilimlerle çözülen büyük sorun aynı seçenekleri verir; bırakılan çözüm sonuç yazmaz', async () => {
@@ -294,10 +376,7 @@ test('hiçbir devri tek başına yapılamayan plan önerilmez', () => {
   const swap = solved.find((option) => option.moves.length === 2 && option.delay === 10);
   assert.ok(swap, 'çözücü iki karşılıklı devirle kazanç bulur');
   const shown = verifiedOptions(problem);
-  assert.ok(!shown.includes(swap), 'başlanamayan plan seçenek değildir');
-  const queues = queuesOf(problem);
-  const row = (id) => ({ slots: problem.people.find((person) => person.id === id).slots, before: queues.get(id) });
-  for (const option of shown) if (option.moves.length) assert.ok(option.moves.some((move) => improvesQueue(row(move.from), row(move.to), move.job.week)));
+  assert.ok(!shown.some(({ delay }) => delay === swap.delay), 'başlanamayan plan seçenek değildir');
   assert.equal(shown[0].moves.length, 0, 'bugünkü dağılım her zaman gösterilir');
 });
 

@@ -12,9 +12,17 @@ const EMPTY = Object.freeze([]);
 /** Bu büyüklüğe kadar (iş × kişi) çözüm birkaç milisaniyedir ve sayfa açılırken hazırdır. */
 const INSTANT_SIZE = 8000;
 
+const idsOf = ({ people, jobs }) => [people, jobs].map((rows) => new Set(rows.map((row) => row.id)));
+
+/** Önceki sorundaki herkes ve her iş yeni sorunda da duruyor mu? Durmuyorsa eski satırlar artık görülmemesi gereken bir adı taşıyabilir. */
+function stillInside(previous, problem) {
+  const [people, jobs] = idsOf(problem);
+  return previous.people.every(({ id }) => people.has(id)) && previous.jobs.every(({ id }) => jobs.has(id));
+}
+
 /**
- * Sorunun seçenekleri. Küçük sorun çizimle birlikte çözülür. Büyüğü kısa dilimlerle çözülür ve bu sırada
- * önceki çözüm kendi sorunuyla birlikte ekranda kalır; `busy` yeni çözümün beklendiğini söyler.
+ * Sorunun seçenekleri. Küçük sorun çizimle birlikte çözülür. Büyüğü kısa dilimlerle çözülür; bu sırada
+ * önceki çözüm, bütün satırları hâlâ kapsamdaysa kendi sorunuyla ekranda kalır. `busy` yeni çözümün beklendiğini söyler.
  */
 function useSolution(problem, requested) {
   const instant = Boolean(problem) && problem.jobs.length * problem.people.length <= INSTANT_SIZE;
@@ -26,8 +34,8 @@ function useSolution(problem, requested) {
     setSolved(null);
     return undefined;
   }, [problem, sliced]);
-  const shown = ready ?? (sliced ? solved : null) ?? { problem, options: EMPTY };
-  return { ...shown, busy: sliced && shown.problem !== problem };
+  const kept = useMemo(() => (sliced && solved && (solved.problem === problem || stillInside(solved.problem, problem)) ? solved : null), [sliced, solved, problem]);
+  return { ...(ready ?? kept ?? { problem, options: EMPTY }), busy: sliced && kept?.problem !== problem };
 }
 
 /**
@@ -65,17 +73,11 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     if (!option) return null;
     const [before, after] = [queuesOf(problem), queuesOf(problem, option.moves)];
     const labels = personLabels(problem.people.map(({ person }) => person));
-    const rows = problem.people.map((member) => ({ ...member, person: { ...member.person, name: labels.get(member.id) }, before: before.get(member.id), after: after.get(member.id) }))
+    const rows = problem.people.map((member) => ({ ...member, receives: toggled.get(member.id) ?? member.known, person: { ...member.person, name: labels.get(member.id) }, before: before.get(member.id), after: after.get(member.id) }))
       .sort((left, right) => right.before.delay - left.before.delay || right.before.weeks - left.before.weeks);
     return { ...option, rows, beyond: { before: rows.filter((row) => row.before.overflow).length, after: rows.filter((row) => row.after.overflow).length } };
-  }, [problem, options, step]);
-  const toggle = useCallback((id) => {
-    setToggled((current) => {
-      const next = new Map(current);
-      next.set(id, !latest.people.find((member) => member.id === id).receives);
-      return next;
-    });
-  }, [latest]);
+  }, [problem, options, step, toggled]);
+  const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);
   const choose = useCallback((index) => setChosen(index == null ? null : { problem, index }), [problem]);
   /** Büyük ekipte çözüm, Dengeleme gösterilince istenir. */
   const request = useCallback(() => setRequested(true), []);

@@ -625,6 +625,42 @@ test('260 günden eski işin karşılaştırması da yapılır', () => {
   }
 });
 
+test('olağandışı iş, yaşına ondan az benzer ulaşsa da payı desteklenen önceki günden okunur', () => {
+  const everyDay = (day) => day;
+  for (const [size, left] of [[50, 4], [100, 9], [100, 10]]) {
+    const items = Array.from({ length: size }, (_, index) => ({ planned: false, arrival: -1, finish: index < left ? null : -1 }));
+    const { rows } = workAging(items, openItems(items), everyDay);
+    assert.equal(rows.length, left);
+    for (const row of rows) {
+      near(row.share, left / size, 1e-12);
+      assert.deepEqual([row.age, row.unusual, row.half], [2, true, 1]);
+    }
+  }
+  const few = Array.from({ length: 9 }, (_, index) => ({ planned: false, arrival: -1, finish: index ? -1 : null }));
+  assert.deepEqual(workAging(few, openItems(few), everyDay).rows.map(({ share, unusual }) => [share, unusual]), [[null, false]], 'önceki gün de desteklenmiyorsa sonuç söylenmez');
+});
+
+test('pencere tatil günü başlasa da görülmeyen bitişler süreyi uzun göstermez', () => {
+  // 25 Aralık 2026 cuma: pencere cumartesi açılır. Her gün gelen işlerin yarısı ilk gün biter.
+  const today = new Date(2026, 11, 25);
+  const count = workdayCounter(today, HOLIDAY_FREE);
+  assert.equal(count(HISTORY_START), count(HISTORY_START - 1), 'pencerenin ilk günü iş günü değildir');
+  const cohort = (arrival) => Array.from({ length: 20 }, (_, index) => ({ planned: false, arrival, finish: index % 2 ? arrival : arrival + 7 }));
+  const items = [...Array.from({ length: 6 }, (_, index) => cohort(HISTORY_START - 1 - index)).flat(), ...cohort(-30)];
+  const [first] = workAging(items, [], count).curves.get(false).points;
+  assert.deepEqual([first.atRisk, first.survival], [20, 0.5]);
+});
+
+test('gelişi yazılmamış işin bitişi kayıtların başladığı haftadır; öngörü yine de uydurulmaz', () => {
+  const tasks = Array.from({ length: 40 }, (_, index) => gorev(`s${index}`, { finish: -index * 5 }));
+  assert.equal(weeklyFlow(kayitlar(tasks)).firstWeek, weekIndex(-195));
+  const found = flowOutlook({ tasks, today: TODAY });
+  assert.equal(found.finished, 40);
+  assert.equal(found.forecast, null, 'gelen iş bilinmeden yalnız azalan bir akış öngörülmez');
+  assert.deepEqual(found.readiness, { state: 'insufficient', reasons: [{ id: 'arrivals' }] });
+  assert.equal(reasonText(found.readiness.reasons[0]), 'Hiçbir işin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.');
+});
+
 test('geçersiz gün taşmaz ve erken tamamlanan tekrar geçmişte bilinen gününde görünür', () => {
   const items = kayitlar([gorev(1, { created: -23, finish: -12, recurrenceOccurrenceDate: '2026-12-23', targetFinish: '2026-02-30' })]);
   assert.equal(items[0].due, null);

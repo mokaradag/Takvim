@@ -150,7 +150,8 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
     const index = weekIndex(finish, count);
     weeks[index].done += 1;
     changes[index] -= 1;
-    if (dated) first = Math.min(first, index);
+    // Gelişi yazılmamış işin bitişi de günü bilinen bir kayıttır.
+    first = Math.min(first, index);
   }
   let open = before + undated;
   weeks.forEach((week, index) => { open += changes[index]; week.open = open; });

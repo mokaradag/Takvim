@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useReportDetailRevision, useReportScopeKey } from '../../state/hooks/index.js';
 import { Icons } from '../../components/icons';
 import { KpiTaskModal } from './KpiTaskModal.jsx';
@@ -26,6 +26,7 @@ export function WidgetPage(props) {
 
 function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange, arrival = null, onArrivalClose = null }) {
   const [editing, setEditing] = useState(false);
+  const editRef = useRef(null);
   const [detail, setDetail] = useState(null);
   const revision = useReportDetailRevision(detail?.ids);
   const [enlarged, setEnlarged] = useState(arrival);
@@ -50,7 +51,7 @@ function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange,
     <HomeProvider value={board}>
       <header className="board-head">
         {head}
-        <button type="button" className={`btn${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing((value) => !value)}>
+        <button ref={editRef} type="button" className={`btn${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing((value) => !value)}>
           {editing ? <Icons.Check size={14} /> : <Icons.Edit size={14} />}{editing ? 'Bitti' : 'Düzenle'}
         </button>
       </header>
@@ -72,6 +73,7 @@ function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange,
           widget={catalog.widgetById(enlarged.id)}
           view={views[enlarged.id]}
           opener={enlarged.opener}
+          fallbackFocusRef={editRef}
           blocked={Boolean(detail)}
           onClose={() => { setEnlarged(null); onArrivalClose?.(); }}
         />

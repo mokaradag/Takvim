@@ -1701,8 +1701,8 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     if (!isCurrent(current) || current.kimlik !== id) return;
     const result = await loadStudioDraft(id);
     if (!isCurrent(current)) return;
-    // Beklerken taslağın durumu yenilendiyse bu okuma eskimiştir; yalnız kalan hakkı geçerlidir.
-    if (result.ok) updateRefinementQuota(id, result.taslak.model.kalanDuzeltme, draftRef.current === current ? result.taslak : {});
+    // Beklerken taslağın durumu yenilendiyse bu okuma eskimiştir; yalnız kalan hakkı ve geri dönmeyen değişiklik bilgisi geçerlidir.
+    if (result.ok) updateRefinementQuota(id, result.taslak.model.kalanDuzeltme, draftRef.current === current || result.taslak.kayitlarDegisti ? result.taslak : {});
     else if (invalidFromFailure(result)) handleFailure(result);
   }, [handleFailure, isCurrent, updateRefinementQuota]);
 

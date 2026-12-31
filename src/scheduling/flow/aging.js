@@ -17,7 +17,8 @@ export const MIN_AT_RISK = 10;
 
 function durationCurve(items, workday) {
   const spells = items.filter((item) => item.arrival != null && item.arrival > COUNTED_FROM && item.arrival <= 0 && (item.finish == null || item.finish >= HISTORY_START)).map(({ arrival, finish }) => ({
-    enter: arrival < HISTORY_START ? workdaysBetween(workday, arrival, HISTORY_START) : 1,
+    // Pencereden önce biten iş görülmez; önce gelmiş iş, görülmeyenlerin ulaşabildiği en uzun süreden sonra gözlenir.
+    enter: arrival < HISTORY_START ? Math.max(1, workdaysBetween(workday, arrival, HISTORY_START - 1)) + 1 : 1,
     // Hafta sonu gelip aynı gün biten iş de bir gün sürmüş sayılır.
     exit: Math.max(1, workdaysBetween(workday, arrival, finish ?? 0)), event: finish != null
   }));
@@ -35,9 +36,10 @@ export function workAging(items, open, workday) {
   const rows = open.filter((item) => item.arrival != null).map((item) => {
     const curve = curves.get(item.planned);
     const age = Math.max(1, workdaysBetween(workday, item.arrival, 0));
-    // `age` gününe açık ulaşan işlerin payı, bir önceki günün sonundaki paydır.
+    // `age` gününe açık ulaşan işlerin payı, bir önceki günün sonundaki paydır; desteği de o güne kadar aranır.
+    // `age` gününün kendi risk kümesi aranmaz: olağandışı iş zaten çok az benzerin ulaştığı yaştadır.
     const lowerBound = item.arrival <= COUNTED_FROM;
-    const enough = !lowerBound && age <= curve.supported;
+    const enough = !lowerBound && curve.supported > 0 && age <= curve.supported + 1;
     const share = enough ? (age === 1 ? 1 : curve.points[age - 2].survival) : null;
     return {
       item, age, lowerBound, share, unusual: share != null && share <= UNUSUAL_SHARE + Number.EPSILON,

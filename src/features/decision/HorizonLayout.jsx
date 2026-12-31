@@ -7,7 +7,7 @@ import { forecastFlow } from '../../scheduling/flow/forecast.js';
 import { Legend, useHome, useSize } from '../dashboard/widgets/parts.jsx';
 import { WidgetPage } from '../dashboard/WidgetPage.jsx';
 import { AskAssistant } from './AskAssistant.jsx';
-import { BalancePart, Frontier, balanceAnswer, limitsText } from './BalancePanel.jsx';
+import { BalancePart, Frontier, balanceAnswer, limitsText, useBalanceRequest } from './BalancePanel.jsx';
 import { decisionPage } from './decisionCatalog.js';
 import { DecisionHost } from './DecisionHost.jsx';
 import { LANES, resolveLanes } from './decisionLayouts.js';
@@ -36,7 +36,7 @@ function LaneMenu({ lanes, chosen, offered, onChange }) {
             <input type="checkbox" checked={lanes.includes(id)} disabled={id === 'open'} onChange={() => onChange((lanes.includes(id) ? lanes.filter((item) => item !== id) : [...lanes, id]).join(','))} />{label}
           </label>
         ))}
-        {chosen && <button type="button" className="btn ghost sm" onClick={() => onChange('')}><Icons.Undo size={13} aria-hidden="true" />Önerilene dön</button>}
+        {chosen && <button type="button" className="btn ghost sm" onClick={() => { trigger.current.focus(); onChange(''); }}><Icons.Undo size={13} aria-hidden="true" />Önerilene dön</button>}
       </div>
     </details>
   );
@@ -196,6 +196,7 @@ function BalanceSide({ data, proposed, onProposed }) {
 /** Ufuk: geçmiş, bugün ve gelecek tek zaman çizgisinde; varsayım ve dengeleme aynı çizimi değiştirir. */
 export function HorizonLayout({ data, area, areas, onArea, arrival, catalog, layout, onLayoutChange, lanes: laneChoice, onLanesChange, ...board }) {
   const [proposed, setProposed] = useState(true);
+  useBalanceRequest(data.balance, area === 'balance');
   const lanes = useMemo(() => resolveLanes(laneChoice, data.level), [laneChoice, data.level]);
   // Verisi olmayan katman ne çizilir ne de menüde sunulur; kullanıcının seçimi yine de korunur.
   const offered = useMemo(() => {

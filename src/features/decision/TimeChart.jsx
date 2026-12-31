@@ -83,7 +83,7 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
   const openWeek = (element, offset = active) => { if (offset != null && week?.note(offset)) week.open(offset, element); };
   const onKeyDown = (event) => {
     const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (event.key === 'Escape' && active != null) { event.stopPropagation(); setActive(null); return; }
+    if (event.key === 'Escape' && active != null) { event.preventDefault(); event.stopPropagation(); setActive(null); return; }
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openWeek(event.currentTarget); return; }
     if (!move) return;
     event.preventDefault();

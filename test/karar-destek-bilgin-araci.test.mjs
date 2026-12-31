@@ -8,14 +8,18 @@ import { createAiStack } from './helpers/aiStack.mjs';
 import { callRotaTool } from './helpers/aiToolFixtures.mjs';
 import { DECISION_PROFILES, decisionSupportSeed, decisionSupportSnapshot } from './helpers/decisionSupportSeed.mjs';
 import { phase4eConversation } from './helpers/phase4eScenario.mjs';
-import { verifyRequested } from './helpers/requestScenario.mjs';
+import { parsedRequest, verifyRequested } from './helpers/requestScenario.mjs';
 
 const { evidenceNotes } = await import('../src/features/ai/assistant/assistantPresentation.js');
 const { narrativeValue } = await import('../src/domain/ai/evidenceNarrative.js');
-const { expandAnalysis } = await import('../src/server/ai/tools/analysisPlan.js');
+const { normalizeAnalysisContext } = await import('../src/domain/ai/analysisContext.js');
+const { analysisHints, expandAnalysis, parseAnalysis } = await import('../src/server/ai/tools/analysisPlan.js');
+const { derivedReads, requestCapabilityProblems } = await import('../src/server/ai/tools/requestPopulation.js');
+const { createToolScope } = await import('../src/server/ai/tools/toolScope.js');
 const { flowOutlook, reasonText } = await import('../src/scheduling/flow/outlook.js');
 const { flowPressure } = await import('../src/scheduling/flow/pressure.js');
 
+const planCall = (plan) => ({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: plan }] });
 const TODAY = '2026-11-18';
 const NOW = new Date(`${TODAY}T09:00:00Z`);
 const { lead, member, director, newcomer, projectLead } = DECISION_PROFILES;
@@ -123,7 +127,7 @@ test('yanıt aralığı söz gibi değil olasılık olarak söyler ve kesilen li
   const { answer } = await answerTo(t, lead, { scope: 'team', focus: ['forecast'] }, 'tr');
   assert.ok(answer.includes(`Bugün ekibinizde **${data.openNow}** açık iş var; geçmişteki akış sürerse **8** hafta sonra açık iş sayısı büyük olasılıkla **${data.forecastOpenLow}** ile **${data.forecastOpenHigh}** arasında olur, orta tahmin **${data.forecastOpen}**. Yalnızca size ait işler bu sayılara girmez. Kilometre taşları bu sayılara girmez.`), answer);
   assert.ok(answer.includes(`Toplam ${data.measuredDeliveries} görevden, gecikme olasılığı en yüksek olandan başlayarak ilk 5 tanesi aşağıda.`), answer);
-  assert.ok(data.atRisk.every((row) => answer.includes(`%${row.lateProbabilityPercent.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`)));
+  assert.ok(data.atRisk.slice(0, 5).every((row) => answer.includes(`%${row.lateProbabilityPercent.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`)));
   assert.ok(answer.includes('yalnızca bugünkü gidişi anlatır. Kişi sayısı, tempo ya da iş miktarı değişirse ne olacağını Karar Destek sayfasındaki Senaryolar bölümünde'), 'koşullu bir sorunun yanıtı sanılmaz');
 });
 
@@ -155,10 +159,12 @@ test('proje ile kişi birlikte seçilince kesişim ve istenen kısmi hafta korun
 
 test('yalnız eksiksiz risk sıralamasının görevleri gösterim sırasıyla takip kümesine alınır', async (t) => {
   const { data } = await forecastFor(t, lead, { assignee: 'team' });
-  const ids = data.atRisk.slice(0, 2).map((row) => row.taskId);
-  assert.equal(ids.length, 2);
-  for (const complete of [true, false]) await t.test(complete ? 'tam liste' : 'kesilmiş liste', async (inner) => {
+  // Yedi teslimin tümü okunur, yanıt ilk beşini gösterir: "bunlar" gösterilen beşidir.
+  for (const [name, count] of [['tam liste', 2], ['ilk beşi gösterilen tam liste', 7], ['kesilmiş liste', null]]) await t.test(name, async (inner) => {
     const seed = decisionSupportSeed(TODAY);
+    const complete = count != null;
+    const ids = data.atRisk.slice(0, count ?? 0).map((row) => row.taskId);
+    assert.equal(ids.length, count ?? 0);
     if (complete) {
       for (const task of seed.tasks) {
         if (task.Status !== 'done' && task.TargetFinish >= TODAY && !ids.includes(task.TaskId)) task.TargetFinish = '2027-01-12';
@@ -168,7 +174,7 @@ test('yalnız eksiksiz risk sıralamasının görevleri gösterim sırasıyla ta
     const result = await ask({ text: 'Ekibimin öngörüsü nedir?', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'team', focus: ['forecast'] } } });
     const row = result.evidence.find((entry) => entry.data?.atRisk);
     assert.equal(row.complete, complete);
-    assert.deepEqual(result.evidence.find((entry) => entry.resultScope)?.resultScope?.taskIds, complete ? ids : undefined);
+    assert.deepEqual(result.evidence.find((entry) => entry.resultScope)?.resultScope?.taskIds, complete ? ids.slice(0, 5) : undefined);
   });
 });
 
@@ -203,8 +209,10 @@ async function sentencesFor(t, sicil, args) {
   const stack = createAiStack(t, { sicil, seed: decisionSupportSeed(TODAY) });
   const { ledger, result } = await callRotaTool(stack, sicil, 'rota_work_forecast', args, { now: NOW });
   assert.equal(result.ok, true);
+  const { projectId, personSicil, ...filters } = args;
+  const entities = [...(projectId ? [{ type: 'project', id: projectId }] : []), ...(personSicil ? [{ type: 'person', id: String(personSicil) }] : [])];
   return { data: result.data, say: (metrics, locale = 'tr') => {
-    const verdict = verifyRequested(ledger, metrics.map((metric) => `data.${PATHS[metric]}`), { operation: 'value', metrics, population: { tool: 'rota_work_forecast' }, filters: args }, { locale, today: TODAY });
+    const verdict = verifyRequested(ledger, metrics.map((metric) => `data.${PATHS[metric]}`), { operation: 'value', metrics, population: { tool: 'rota_work_forecast' }, filters, ...(entities.length ? { entities } : {}) }, { locale, today: TODAY });
     assert.equal(verdict.ok, true, JSON.stringify(verdict.issues));
     return verdict.normalized;
   } };
@@ -218,6 +226,53 @@ test('tek başına istenen her öngörü ölçüsü adı, değeri ve kapsamıyla
     if (Number.isFinite(data[path]) && data[path] !== 0) assert.ok(text.includes(`**${data[path].toLocaleString('tr-TR')}**`), `${metric}: ${text}`);
     assert.ok(say([metric], 'en'), metric);
   }
+});
+
+test('aralığın ya da gecikmenin tek ucu istenince de iki dilde tam cümle kurulur', async (t) => {
+  const { data, say } = await sentencesFor(t, lead, { assignee: 'team' });
+  const { openNow: now, forecastOpen: middle, forecastOpenLow: low, forecastOpenHigh: high, expectedLateLow: lateLow, expectedLateHigh: lateHigh } = data;
+  assert.ok([now, middle, low, high, lateLow, lateHigh].every((value) => value > 1));
+  const cases = [
+    [['forecast.weeks', 'forecast.open'], `Geçmişteki akış sürerse **8** hafta sonra açık iş için orta tahmin **${middle}**.`,
+      `If past flow continues, the middle estimate is **${middle}** open tasks in **8** weeks.`],
+    [['forecast.now', 'forecast.low'], `Bugün ekibinizde **${now}** açık iş var; geçmişteki akış sürerse 13 Ocak 2027 sonunda açık iş sayısı büyük olasılıkla en az **${low}** olur.`,
+      `Your team has **${now}** open tasks today; if past flow continues, there will probably be at least **${low}** open tasks by the end of`],
+    [['forecast.weeks', 'forecast.open', 'forecast.high'], `Geçmişteki akış sürerse **8** hafta sonra açık iş sayısı büyük olasılıkla en çok **${high}** olur, orta tahmin **${middle}**.`,
+      `If past flow continues, there will probably be at most **${high}** open tasks in **8** weeks, with a middle estimate of **${middle}**.`],
+    [['forecast.lateLow'], `Önümüzdeki 14 günün ölçülebilen teslimlerinde geciken sayısı büyük olasılıkla en az **${lateLow}** olur.`,
+      `Among measured deliveries due in the next 14 days, at least **${lateLow}** will probably be late.`],
+    [['forecast.lateHigh'], `Önümüzdeki 14 günün ölçülebilen teslimlerinde geciken sayısı büyük olasılıkla en çok **${lateHigh}** olur.`,
+      `Among measured deliveries due in the next 14 days, at most **${lateHigh}** will probably be late.`]
+  ];
+  for (const [metrics, turkish, english] of cases) {
+    assert.ok(say(metrics).includes(turkish), say(metrics));
+    assert.ok(say(metrics, 'en').includes(english), say(metrics, 'en'));
+  }
+});
+
+test('yüklemi olmayan kapsam satırı kapsamı ad olarak yazar', async (t) => {
+  const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
+  const person = SEED.people.find((row) => row.Sicil === member).DisplayName;
+  for (const [sicil, args, turkish, english] of [
+    [member, { assignee: 'me' }, 'sorumlusu olduğunuz işler', 'tasks assigned to you'],
+    [lead, { assignee: 'team' }, 'ekibinizin işleri', 'your team'],
+    [lead, { assignee: 'team', teamLevel: 'unit' }, 'biriminizin işleri', 'your unit'],
+    [projectLead, { projectId: project.ProjectId }, `**${project.ProjectName}** projesinin işleri`, `the **${project.ProjectName}** project`],
+    [lead, { personSicil: member }, `**${person}** sorumluluğundaki işler`, `tasks assigned to **${person}**`],
+    [member, {}, 'görebildiğiniz görevler', 'your visible tasks']
+  ]) {
+    const { say } = await sentencesFor(t, sicil, args);
+    assert.ok(say(['forecast.weeks']).includes(`Kapsam: ${turkish}`), say(['forecast.weeks']));
+    assert.ok(say(['forecast.weeks'], 'en').includes(`Scope: ${english}`), say(['forecast.weeks'], 'en'));
+  }
+});
+
+test('kişi öngörüsü kişiyi adıyla anar; kullanıcının görebildiği bütün işler gibi yazılmaz', async (t) => {
+  const { data, say } = await sentencesFor(t, lead, { personSicil: member });
+  const person = SEED.people.find((row) => row.Sicil === member).DisplayName;
+  assert.equal(data.filters.assignee, 'person');
+  assert.ok(say(['forecast.now']).includes(`Bugün **${person}** sorumluluğunda **${data.openNow}** açık iş var`), say(['forecast.now']));
+  assert.ok(say(['forecast.now'], 'en').includes(`**${person}** has **${data.openNow}** open`), say(['forecast.now'], 'en'));
 });
 
 test('seçilmeyen gecikme sınırı geçmiş eksikliği, seçilmeyen ölçülen sayı genel aralık diye yazılmaz', async (t) => {
@@ -302,6 +357,95 @@ test('öngörünün gelecek dönemi, yanındaki kritik iş ve kilometre taşı o
     const parts = [...expandAnalysis({ scope: 'team', ...window, focus: ['forecast', focus] }, { today: TODAY })].filter((part) => part.population.tool !== 'rota_work_forecast');
     assert.ok(parts.some((part) => part.filters.dateTo === '2026-12-02'), `${focus}: ${JSON.stringify(parts)}`);
   }
+});
+
+test('kritik iş ya da kilometre taşı da istenince dönem yalnız onlara uygulanır; bugünkü durum daralmaz', () => {
+  const window = { dateFrom: TODAY, dateTo: '2026-12-02' };
+  const reads = (focus, extra = {}) => [...expandAnalysis({ scope: 'team', ...window, focus, ...extra }, { today: TODAY })].filter((part) => part.population.tool !== 'rota_work_forecast');
+  const dated = (part) => part.filters.dateFrom === TODAY && part.filters.dateTo === '2026-12-02';
+  for (const deadline of ['critical', 'milestones', 'upcoming', 'schedule']) for (const state of ['overview', 'workload', 'status', 'overdue']) {
+    const alone = reads([state]).length ? [...expandAnalysis({ scope: 'team', focus: [state] }, { today: TODAY })] : [];
+    const parts = reads(['forecast', deadline, state]);
+    assert.equal(parts.filter(dated).length, 1, `${deadline} + ${state}: ${JSON.stringify(parts)}`);
+    assert.ok(alone.every((part) => parts.some((other) => JSON.stringify(other) === JSON.stringify(part))), `${deadline} + ${state}: ${JSON.stringify(parts)}`);
+  }
+  const [self, team] = ['me', 'team'].map((assignee) => [...expandAnalysis({ scope: 'self', focus: ['forecast', 'critical'], ...window, also: [{ scope: 'team' }] }, { today: TODAY })]
+    .filter((part) => part.population.tool !== 'rota_work_forecast' && part.filters.assignee === assignee));
+  for (const parts of [self, team]) {
+    assert.ok(parts.some((part) => part.filters.priority && dated(part)), JSON.stringify(parts));
+    assert.ok(parts.filter((part) => !part.filters.priority).every((part) => !part.filters.dateTo), JSON.stringify(parts));
+  }
+});
+
+test('öngörünün aynı okumadan gelen bölümleri bütçede tek yer tutar; başka okumaların sınırı değişmez', async (t) => {
+  const people = SEED.people.filter((row) => teamOf(lead).has(String(row.Sicil))).slice(0, 2).map((row) => row.DisplayName);
+  const wide = [
+    { scope: 'team', focus: ['forecast', 'overdue', 'upcoming', 'workload', 'status'] },
+    { scope: 'person', names: people, focus: ['forecast', 'overdue'] },
+    { scope: 'self', also: [{ scope: 'team' }], focus: ['forecast', 'overdue'] }
+  ];
+  for (const analysis of wide) await t.test(analysis.scope, async (inner) => {
+    const parts = [...expandAnalysis(parseAnalysis(analysis), { today: TODAY })];
+    assert.ok(parts.length > 6, JSON.stringify(parts));
+    const { ask } = phase4eConversation(inner, { sicil: lead, seed: decisionSupportSeed(TODAY), now: NOW });
+    const { answer } = await ask({ text: `${people.join(' ve ')} için gecikenler ve gidişat`, plan: { intent: 'rota', language: 'tr', analysis } });
+    assert.equal(answer.finishReason, 'stop', JSON.stringify(analysis) + answer.content);
+    assert.ok(answer.content.includes('büyük olasılıkla'), answer.content);
+  });
+  assert.throws(() => expandAnalysis({ scope: 'person', names: ['A', 'B'], focus: ['forecast', 'priority', 'schedule', 'deadlines'] }, { today: TODAY }),
+    (error) => error.details.includes('$.analysis.focus:requestBudget'));
+});
+
+test('bitmiş dönemle sorulan öngörü ipucuyla onarılır; önceki sorunun geçmiş dönemi öngörü takibine geçmez', async (t) => {
+  assert.ok(analysisHints(['$.analysis.dateTo:futureWindow']).some((hint) => hint.includes('forecast') && hint.includes('kaldırılmalı')));
+  const past = { scope: 'self', focus: ['forecast'], relativeWindow: 'last_week' };
+  for (const repaired of [{ scope: 'self', focus: ['forecast'] }, { scope: 'self', focus: ['forecast'], dateTo: '2026-12-16' }]) await t.test(repaired.dateTo ?? 'dönemsiz', async (inner) => {
+    const plans = [past, repaired];
+    const { ask } = phase4eConversation(inner, { sicil: lead, seed: decisionSupportSeed(TODAY), now: NOW, planner: () => planCall({ intent: 'rota', language: 'tr', analysis: plans.shift() }) });
+    const { answer } = await ask({ text: 'İşlerim nereye gidiyor?' });
+    assert.equal(answer.finishReason, 'stop', answer.content);
+    assert.equal(plans.length, 0);
+  });
+  const follow = (previous, focus) => [...expandAnalysis(parseAnalysis({ scope: 'previous', focus }), { today: TODAY, previous: normalizeAnalysisContext({ v: 2, scope: 'self', subjects: [], ...previous }) })];
+  for (const window of [{ relativeWindow: 'last_month' }, { relativeWindow: 'today' }, { dateFrom: '2026-10-01', dateTo: '2026-10-31' }]) {
+    const parts = follow({ focus: ['completed'], ...window }, ['forecast']);
+    assert.ok(parts.length === 3 && parts.every((part) => part.filters.assignee === 'me' && !part.filters.dateTo), JSON.stringify(parts));
+  }
+  assert.ok(follow({ focus: ['upcoming'], dateFrom: TODAY, dateTo: '2026-12-16' }, ['forecast']).every((part) => part.filters.dateTo === '2026-12-16'), 'gelecekteki dönem takipte sürer');
+});
+
+test('öngörünün listesi istenen ilk sekizi ve en düşük üçü karşılayacak kadar okunur', () => {
+  const reads = (rank) => derivedReads(parsedRequest({ operation: 'rank', metrics: ['task.title', 'task.lateProbability'], rank: { metric: 'task.lateProbability', ...rank },
+    population: { tool: 'rota_work_forecast', collection: 'atRisk' }, filters: { assignee: 'team' } }, { today: TODAY }), [], { today: TODAY });
+  for (const rank of [{ order: 'desc', limit: 8 }, { order: 'asc', limit: 3 }]) assert.deepEqual(reads(rank), [{ name: 'rota_work_forecast', args: { assignee: 'team' } }]);
+});
+
+test('ölçülen teslimlerin tamamı aracın kendi sınırında okunur', async (t) => {
+  const { data } = await forecastFor(t, lead, { assignee: 'team' });
+  assert.equal(data.atRisk.length, Math.min(10, data.measuredDeliveries));
+  assert.ok(data.atRisk.length > 5);
+});
+
+test('öngörünün desteklemediği sorumlu koşulu okuma yapılmadan nedeniyle reddedilir', () => {
+  const problemsOf = (assignee) => requestCapabilityProblems(parsedRequest({ operation: 'value', metrics: ['forecast.now'], population: { tool: 'rota_work_forecast' }, filters: { assignee } }, { today: TODAY }));
+  const rejected = problemsOf('unassigned');
+  assert.ok(rejected.problems.includes('$.filters.assignee:unsupported') && rejected.hints.some((hint) => hint.includes('rota_work_forecast')));
+  for (const assignee of ['me', 'team']) assert.deepEqual(problemsOf(assignee).problems, []);
+});
+
+test('kendi işlerinin öngörüsünden sonra görev okuması bütün görünür işlere genişleyemez', () => {
+  const after = (args) => {
+    const scope = createToolScope({ today: TODAY });
+    scope.establish([{ name: 'rota_work_forecast', arguments: JSON.stringify(args) }], [{ content: '{"ok":true,"data":{}}' }]);
+    return (next, tool = 'rota_task_search') => scope.validate(tool, next);
+  };
+  for (const root of [{ assignee: 'me' }, { assignee: 'team' }, { assignee: 'team', teamLevel: 'unit' }]) for (const tool of ['rota_task_search', 'rota_task_analytics']) {
+    assert.doesNotThrow(() => after(root)(root, tool), JSON.stringify(root));
+    assert.doesNotThrow(() => after(root)({ ...root, deadline: 'overdue' }, tool), JSON.stringify(root));
+    assert.throws(() => after(root)({}, tool), { code: 'UNSUPPORTED_SCOPE' }, JSON.stringify(root));
+  }
+  assert.throws(() => after({ assignee: 'team', teamLevel: 'unit' })({ assignee: 'team' }), { code: 'UNSUPPORTED_SCOPE' });
+  assert.doesNotThrow(() => after({})({}));
 });
 
 test('geçmiş dönem yalnız bütün çözümleme öngörüyse reddedilir', () => {

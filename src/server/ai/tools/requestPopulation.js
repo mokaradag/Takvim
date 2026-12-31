@@ -652,6 +652,11 @@ export function requestCapabilityProblems(request, { allowedTextFields = [], dec
     problems.push('$.filters.assignee:unsupported');
     hints.push('filters.assignee (rota_workload_summary): yalnızca team (ekip); kendi görevleriniz için rota_task_analytics');
   }
+  // Öngörü kişinin kendisi ya da ekibi için hesaplanır; aracın taşımadığı koşul okuma üretmeden düşmez.
+  if (tool.name === 'rota_work_forecast' && request.filters.assignee != null && !tool.parameters.properties.assignee.enum.includes(request.filters.assignee)) {
+    problems.push('$.filters.assignee:unsupported');
+    hints.push('filters.assignee (rota_work_forecast): yalnızca me ya da team; bütün görünür görevler için koşul yazma, sorumlusuz görevler için rota_task_analytics');
+  }
   const active = Object.entries(request.filters).filter(([, value]) => value != null).map(([key]) => key);
   const fieldTools = (metric) => [...new Set((request.fields || []).filter((field) => field.metric === metric).map((field) => field.tool))];
   const AGGREGATE_ACTIVITY_METRICS = new Set(['activity.createdTasks', 'activity.deletedTasks', 'activity.updatedTasks', 'activity.reopenedTasks']);

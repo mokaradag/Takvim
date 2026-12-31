@@ -11,7 +11,7 @@ import { TOOL_LIMITS } from './toolLimits.js';
 import { requestSchema, populationShape, SERVER_EXPANDED_METRICS } from './requestDeclaration.js';
 import { getRotaTool } from './toolRegistry.js';
 import { effectiveCollection, effectiveSort, readKey } from './requestPopulation.js';
-import { analysisSchema, analysisWindows, ANALYSIS_LIMITS, canonicalFocus, expandAnalysis, normalizedBrief, parseAnalysis, resolveAnalysisBrief, TEMPORAL_FOCUS } from './analysisPlan.js';
+import { analysisSchema, analysisWindows, ANALYSIS_LIMITS, canonicalFocus, expandAnalysis, normalizedBrief, parseAnalysis, plannedReads, resolveAnalysisBrief, TEMPORAL_FOCUS } from './analysisPlan.js';
 import { expandedAnswerDetail } from '../../../domain/ai/answerDetail.js';
 
 /**
@@ -399,13 +399,13 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
     const initial = expand(reserve);
     let expanded = initial;
     let { parts: analysisParts, kept, merged } = merge(expanded);
-    while (kept.length > reserve && analysisParts.length + kept.length > ANALYSIS_LIMITS.maxParts && reserve < ANALYSIS_LIMITS.maxParts) {
+    while (kept.length > reserve && plannedReads([...analysisParts, ...kept]) > ANALYSIS_LIMITS.maxParts && reserve < ANALYSIS_LIMITS.maxParts) {
       reserve = kept.length;
       expanded = expand(reserve);
       ({ parts: analysisParts, kept, merged } = merge(expanded));
     }
     const sections = [...analysisParts, ...kept];
-    if (sections.length > ANALYSIS_LIMITS.maxParts) throw invalidArguments(['$.analysis.focus:requestBudget']);
+    if (plannedReads(sections) > ANALYSIS_LIMITS.maxParts) throw invalidArguments(['$.analysis.focus:requestBudget']);
     const [request, ...additionalRequests] = sections;
     // Bölümlerin özet sahipliği (kapsam ve yön): sunum başlıkları ve takip bağlamı bunu kullanır; açık istek bölümü özetin değildir.
     const optionalOnly = (expanded.optionalParts || []).filter((index) => !merged.includes(index));

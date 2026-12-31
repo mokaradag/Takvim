@@ -5,7 +5,7 @@ import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { HoverListCard } from '../../components/ui-extras.jsx';
 import { StatusIcon } from '../../components/ui.jsx';
-import { ORGANIZATION_PATH_SEPARATOR, createEmptyOrgFilter, orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
+import { ORGANIZATION_PATH_SEPARATOR, orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
 import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
 import { HEALTH_LABELS, distinctRows, measurementDay, isLate, isOpen, percent, projectComparison } from '../dashboard/homeMetrics.js';
@@ -386,8 +386,8 @@ function disambiguateUnitRows(rows) {
   });
 }
 
-/** Raporlar kurumsal süzgeç uygulamaz; listede seçili kalan birim öngörüyü de daraltmamalıdır. */
-const UNFILTERED_OUTLOOK = decisionLink('outlook', 'Öngörü (rapor tarih süzgeci uygulanmaz)', { organization: createEmptyOrgFilter() });
+/** Raporlar ortak kurumsal süzgeci uygular; Karar Destek de onu okur. Yalnız tarih süzgeci taşınmaz. */
+const UNDATED_OUTLOOK = decisionLink('outlook', 'Öngörü (rapor tarih süzgeci uygulanmaz)');
 const reused = (id, view) => ({ ...HOME_VIEWS[id], ...view });
 const FLOW_LEGEND = [...FLOW_BANDS].reverse().map((band) => [band.key, band.label]);
 
@@ -422,7 +422,7 @@ export const REPORT_VIEWS = Object.freeze({
   },
   flow: {
     View: FlowChart,
-    link: UNFILTERED_OUTLOOK,
+    link: UNDATED_OUTLOOK,
     select: ({ tasks, today }) => ({ flow: cumulativeFlow(tasks, today) }),
     finding: ({ flow }) => {
       const last = flow.days.at(-1);
@@ -444,7 +444,7 @@ export const REPORT_VIEWS = Object.freeze({
   },
   curve: HOME_VIEWS.curve,
   trend: reused('trend', {
-    link: UNFILTERED_OUTLOOK,
+    link: UNDATED_OUTLOOK,
     select: (home) => home.tasks.length ? HOME_VIEWS.trend.select(home) : { weeks: [], unknown: 0 },
     finding: ({ weeks }) => !weeks.length ? 'Bu kapsamda görev yok' : `Son 7 günde ${weeks.at(-1).done.length} iş bitti, son ${weeks.length} haftanın ortalaması ${weeklyAverage(weeks).toLocaleString('tr-TR')}`,
     about: ({ unknown, weeks }) => `Yedi günlük dönemlerde tamamlanan görevler (dar kartta son 7 hafta çizilir, ortalama ${weeks.length} haftadandır). Bir görev, gerçekleşen bitiş tarihinde sayılır.${unknown ? ` Bitiş tarihi girilmemiş ${unknown} tamamlanmış görev grafikte yer almaz.` : ''}`

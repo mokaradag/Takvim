@@ -838,7 +838,8 @@ function pinAnalysisRepair(turn, plan, details) {
     // Geçerli adlı karşılaştırmanın yanındaki bozuk tarih çifti bir bütün olarak kaldırılabilir; adlı dönem yoksa geçerli kardeş sabit kalır.
     if (/^\$\.analysis\.compare(?:From|To)$/.test(path) && reason !== 'required' && (existing?.raw || plan.analysis).compare != null) for (const key of ['compareFrom', 'compareTo']) paths.add(key);
     // Geçmiş dönemle yaklaşan iş: ipucunun önerdiği iki düzeltme açılır — dönem alanları kaldırılabilir ya da `upcoming` yönü çıkarılabilir.
-    if (path === '$.analysis.dateTo' && reason === 'past') for (const key of ['relativeWindow', 'dateFrom', 'dateTo']) paths.add(key);
+    // Öngörünün geçmiş dönemi de aynı üç alandan gelir.
+    if (path === '$.analysis.dateTo' && ['past', 'futureWindow'].includes(reason)) for (const key of ['relativeWindow', 'dateFrom', 'dateTo']) paths.add(key);
     // Gelecekteki ikinci dönem: ikinci dönemin iki gösterimi de açılır (geçerli birincil dönem ve yönler sabit kalır).
     if (/^\$\.analysis\.compare(?:From)?$/.test(path) && reason === 'futureWindow') for (const key of ['compare', 'compareFrom', 'compareTo']) paths.add(key);
     if (path === '$.analysis.compareFrom' && reason === 'required') {
@@ -2025,7 +2026,8 @@ function completedResultScope(turn, verdict, displayed = null) {
     const indexes = request.operation === 'rank'
       ? (rankedRowIndexes(request, entry.tool, entry.payload, collection, collection) || [])
       : rows.map((_, index) => index);
-    if (risk && (!entry.payload.complete || entry.payload.truncated || indexes.length !== rows.length
+    // İstenen ilk N, tam okunan listeden kısaysa gösterge yalnızca gösterilen satırlardır.
+    if (risk && (!entry.payload.complete || entry.payload.truncated || !indexes.length && rows.length
       || rows.length !== entry.payload.data.measuredDeliveries || rows.some((row) => !row.taskId)
       || rows.length !== new Set(rows.map((row) => row.taskId)).size)) return null;
     // Geçmiş okuyucusu yalnız kanıtın kendi sırasındaki kesintisiz başı kabul eder.

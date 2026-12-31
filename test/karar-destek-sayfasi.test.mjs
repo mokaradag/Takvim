@@ -11,7 +11,7 @@ import { decisionCatalog } from '../src/features/decision/decisionCatalog.js';
 import { LANES, resolveDecisionLayout, resolveLanes } from '../src/features/decision/decisionLayouts.js';
 import { decisionLink } from '../src/features/decision/decisionLink.js';
 import { breakdownsOf, focusOfLevel, personLabels, resolveBreakdown } from '../src/features/decision/decisionScope.js';
-import { agingAnswer, chanceOf, goalAnswer, pressureAnswer, questionForAssistant, signed, signedPercent, usualRange } from '../src/features/decision/decisionText.js';
+import { agingAnswer, chanceOf, goalAnswer, outlookAnswer, pressureAnswer, questionForAssistant, signed, signedPercent, usualRange } from '../src/features/decision/decisionText.js';
 import { createEmptyOrgFilter, orgKeyFor } from '../src/domain/organization/organizationHierarchy.js';
 import { reasonText } from '../src/scheduling/flow/outlook.js';
 import { sharedOutlook } from '../src/features/decision/sharedOutlook.js';
@@ -377,7 +377,7 @@ test('en çok üç senaryo kurulur; her biri kendi varsayımını taşır, kald�
   click(button('Kaldır', host));
   assert.deepEqual(tabs(), ['Senaryo A', 'Senaryo B', 'Senaryo ekle']);
   click(button('Sıfırla', host));
-  assert.ok(textOf(host.querySelector('.course-answers')).includes('Bir varsayımı değiştirin'));
+  assert.ok(textOf(host.querySelector('.course-answers h2')).includes('Bir varsayımı değiştirin'));
 });
 
 /* ── Dengeleme ───────────────────────────────────────────────── */
@@ -663,6 +663,71 @@ test('taşan kuyrukta kaydırıcı gecikmenin alt sınır olduğunu sesli söyle
   assert.ok(host.querySelector('[aria-label="Taşıma seçeneği"]').getAttribute('aria-valuetext').includes('taşıma, en az 4341 hafta gecikme'));
 });
 
+/** Beş kişiye dağılmış, çözümü dilimlere bölünecek kadar çok açık iş. */
+const KALABALIK = [...TASKS, ...Array.from({ length: 1700 }, (_, index) => ({ ...TASKS[0], ...gorev(`c${index}`, { created: -6, due: 1 + (index % 40), assigneeIds: [index % 3 ? '4' : String(1 + (index % 5))] }), task: `Kalabalık iş ${index}`, sorumlu: [] }))];
+const bekle = async (ready) => { for (let round = 0; round < 150 && !ready(); round += 1) await settle(); assert.ok(ready(), 'beklenen durum oluşmadı'); };
+
+test('büyük ekipte hesap, panodaki tek bileşen tablodayken de başlar; beklerken bunu yazar', async (t) => {
+  const catalog = decisionCatalog('lead');
+  const page = 'pano-denge';
+  const { host } = mountPage(t, { view: 'pano', tasks: KALABALIK, layout: catalog.storeLayout('', page, [{ id: 'frontier', size: '5x5' }]), intent: { question: 'balance' } });
+  click(host.querySelector('[data-widget="frontier"] [aria-label$="tabloyu göster"]'));
+  assert.ok(host.querySelector('[data-widget="frontier"] table'));
+  await bekle(() => textOf(host.querySelector('.board-head')).includes('Öneri hesaplanıyor…'));
+  await bekle(() => !textOf(host.querySelector('[data-widget="frontier"] table')).includes('Kayıt yok'));
+  assert.ok(!textOf(host).includes('Öneriyi görmek için açın'));
+});
+
+test('kapsamdan çıkan kişi ve iş, yeni öneri hesaplanırken ekranda kalmaz; kişi seçimi eski satırda da çalışır', async (t) => {
+  const { host, update } = mountPage(t, { view: 'pano', tasks: KALABALIK, intent: { question: 'balance' } });
+  const rows = () => [...host.querySelectorAll('.balance-rows li')];
+  const pick = () => rows()[0].querySelector('.balance-pick');
+  await bekle(() => rows().length === 5);
+  const before = pick().getAttribute('aria-pressed');
+  click(pick());
+  assert.equal(rows().length, 5, 'yalnız seçim değişince önceki öneri beklerken durur');
+  assert.notEqual(pick().getAttribute('aria-pressed'), before);
+  await bekle(() => !textOf(host).includes('Öneri yeniden hesaplanıyor…'));
+  assert.ok(textOf(host).includes('Derya Şen'));
+  update({}, { assignmentScopeSicils: ['1', '2', '3', '5'], tasks: [...KALABALIK, ...KALABALIK.slice(-1700).map((task) => ({ ...task, id: `${task.id}-ek`, assigneeIds: ['1'] }))] });
+  assert.equal(rows().length, 0);
+  assert.equal(host.querySelector('.move-list'), null);
+  await bekle(() => rows().length === 4);
+  assert.ok(!textOf(host.querySelector('.balance-rows')).includes('Derya Şen'));
+});
+
+test('kendini kaldıran düğmeler klavye odağını sayfanın başına düşürmez', async (t) => {
+  const { host } = mountPage(t, { intent: { question: 'balance' }, lanes: 'open' });
+  await settle();
+  const press = (node) => { act(() => node.focus()); click(node); };
+  slide('Taşıma seçeneği', 0, host);
+  press(button('Öneriye dön', host));
+  assert.equal(document.activeElement, host.querySelector('[aria-label="Taşıma seçeneği"]'));
+  press(button('Devret', host));
+  press(button('Vazgeç', host));
+  assert.equal(textOf(document.activeElement), 'Devret');
+  click(button('Öngörü', host));
+  const menu = host.querySelector('.lane-menu');
+  act(() => { menu.open = true; });
+  press(button('Önerilene dön', menu));
+  assert.equal(document.activeElement, menu.querySelector('summary'));
+});
+
+test('büyütülmüş çizimde Escape önce haftayı bırakır; başka sayfadan açılan pencere kapanınca odak sayfada kalır', async (t) => {
+  const { host } = mountPage(t, { intent: { question: 'rates', focus: 'all' } });
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const plot = dialog().querySelector('.flow-plot');
+  act(() => plot.focus());
+  key('ArrowLeft', plot);
+  assert.ok(dialog().querySelector('.flow-tip'));
+  key('Escape', plot);
+  assert.ok(dialog() && !dialog().querySelector('.flow-tip'), 'ilk Escape yalnız haftayı bırakır');
+  key('Escape', plot);
+  assert.equal(dialog(), null);
+  await settle();
+  assert.equal(document.activeElement, button('Düzenle', host));
+});
+
 /* ── Kırılım, çizim ve senaryo ayrıntıları ───────────────────── */
 
 test('kolun açık iş listesi güncel kolla yenilenir', (t) => {
@@ -763,13 +828,13 @@ test('geciken işlerin yaşı, geciken iş göstermeyen soruya bağlanmaz; rapor
   for (const view of Object.values(REPORT_VIEWS)) if (view.link) assert.ok(view.link.label.includes('rapor tarih süzgeci uygulanmaz'));
 });
 
-test('raporun öngörü bağlantısı, listede seçili kalan birime daralmaz', async (t) => {
+test('raporun öngörü bağlantısı, raporu da daraltan ortak birim seçimini korur', async (t) => {
   const intent = Object.values(REPORT_VIEWS).map((view) => view.link?.intent({})).find((found) => found?.question === 'outlook');
-  assert.deepEqual(intent, { question: 'outlook', focus: 'all', organization: createEmptyOrgFilter() });
+  assert.deepEqual(intent, { question: 'outlook', focus: 'all' });
   const answer = (inner, props) => textOf(mountPage(inner, props).host.querySelector('.course-answers h2'));
-  let all;
-  await t.test('birim seçili değil', (inner) => { all = answer(inner, { intent: { question: 'outlook', focus: 'all' } }); });
-  await t.test('birim seçili', (inner) => assert.equal(answer(inner, { organization: birim('Sınama'), intent }), all));
+  const unit = TASKS.filter((task) => task.assigneeIds.includes('4'));
+  await t.test('birim seçili', (inner) => assert.equal(answer(inner, { organization: birim('Sınama'), intent }), outlookAnswer(outlook(unit))));
+  await t.test('birim seçili değil', (inner) => assert.equal(answer(inner, { intent }), outlookAnswer(outlook())));
 });
 
 test('kapatılan büyük görünüm düzen değişince yeniden açılmaz', (t) => {
@@ -812,6 +877,9 @@ test('olağan aralık hiçbir durumda ters yazılmaz', () => {
   assert.equal(usualRange({ low: 0.3, high: 4.7 }), '1–4');
   assert.equal(usualRange({ low: 1.2, high: 1.8 }), '1,2–1,8');
   assert.equal(usualRange({ low: 2, high: 2 }), '2–2');
+  // Sınırlar içeri yuvarlanır; dışarıda kalan 1 ve 2 yazılan aralığa girmez.
+  assert.equal(usualRange({ low: 1.031, high: 1.969 }), '1,1–1,9');
+  assert.equal(usualRange({ low: 1.452, high: 1.476 }), '1,46–1,47');
 });
 
 test('geçmişi yetmeyen kol tıkalı kolların önüne geçmez', (t) => {

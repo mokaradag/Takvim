@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { RangeInput } from '../../components/RangeInput.jsx';
 import { Avatar } from '../../components/ui.jsx';
@@ -7,7 +7,7 @@ import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { fmt } from '../../scheduling/dates/index.js';
 import { QUEUE_WEEKS } from '../../scheduling/flow/allocation.js';
 import { EmptyNote, useHome, useSize } from '../dashboard/widgets/parts.jsx';
-import { improvesQueue } from './balanceProblem.js';
+import { readyMoves } from './balanceProblem.js';
 import { decimal } from './decisionText.js';
 import { niceTicks } from './TimeChart.jsx';
 
@@ -21,11 +21,11 @@ const missingText = ({ paceless }) => (paceless ? 'Ekibinizde son 12 haftada bit
 /** Kazandıran seçenekler varken taşımasız seçenek kullanıcının kendi seçimidir. */
 export const movesDeclined = ({ options, plan }) => !plan.moves.length && options.length > 1;
 
-export function balanceAnswer({ problem, options, plan, suggested, pending, paceless }) {
+export function balanceAnswer({ problem, options, plan, suggested, pending, busy, paceless }) {
   if (pending) return 'Öneriyi görmek için açın';
   if (!problem) return missingText({ paceless });
   if (!problem.jobs.length) return 'Kuyruk hesabına giren iş yok';
-  if (!plan) return 'Öneriyi görmek için açın';
+  if (!plan) return busy ? 'Öneri hesaplanıyor…' : 'Öneriyi görmek için açın';
   const now = options[0].delay;
   if (!now && !plan.beyond.before) return 'Dağılım yeterli: işler sorumlusunun temposuna sığıyor';
   const today = delayText(now, plan.beyond.before);
@@ -36,19 +36,22 @@ export function balanceAnswer({ problem, options, plan, suggested, pending, pace
 }
 
 /**
- * Çözüme dayanan bölüm. Büyük ekipte çözüm yarım saniyeyi bulabilir; bu yüzden
- * ancak bölüm gösterilince ve bekleme yazısı çizildikten sonra istenir.
+ * Büyük ekipte hazırlık yarım saniyeyi bulabilir; bu yüzden ancak Dengeleme gösterilince ve bekleme yazısı
+ * çizildikten sonra istenir. İstek alanındır: bileşen tabloya çevrilmiş ya da çıkarılmış olsa da hesap başlar.
  */
-export function BalancePart({ balance, children }) {
-  const { problem, plan, request } = balance;
-  const waiting = balance.pending || (Boolean(problem) && !plan);
+export function useBalanceRequest({ request }, shown) {
   useEffect(() => {
-    if (!waiting) return undefined;
+    if (!shown) return undefined;
     let timer = null;
     const frame = requestAnimationFrame(() => { timer = setTimeout(request); });
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
-  }, [waiting, request]);
-  if (!problem && !waiting) return <EmptyNote missing>{missingText(balance)}.</EmptyNote>;
+  }, [shown, request]);
+}
+
+/** Çözüme dayanan bölüm. */
+export function BalancePart({ balance, children }) {
+  const { problem, plan } = balance;
+  if (!problem && !balance.pending) return <EmptyNote missing>{missingText(balance)}.</EmptyNote>;
   if (!plan) return <p className="widget-empty" role="status">Öneri hesaplanıyor…</p>;
   return <>{balance.busy && <p className="activity-note" role="status">Öneri yeniden hesaplanıyor…</p>}{children}</>;
 }
@@ -56,6 +59,7 @@ export function BalancePart({ balance, children }) {
 /** Verimli seçenekler: her nokta, o kadar taşımayla ulaşılabilen en az gecikmedir. */
 export function Frontier({ balance }) {
   const [ref, width, height] = useSize();
+  const box = useRef(null);
   const { options, step, suggested, choose, plan } = balance;
   const [left, right, bottom, top] = [34, 14, 26, 14];
   const yTicks = niceTicks(options[0].delay);
@@ -64,11 +68,13 @@ export function Frontier({ balance }) {
   const y = (value) => top + (1 - value / yTicks.at(-1)) * (height - top - bottom);
   const line = options.map((option, index) => `${index ? 'L' : 'M'}${x(option.moves.length)} ${y(option.delay)}`).join('');
   const { moves, delay } = options[step];
+  // Düğme öneriye dönünce kalkar; odak aynı seçimi yapan kaydırıcıya geçer.
+  const backToSuggested = () => { box.current.querySelector('input').focus(); choose(null); };
   return (
-    <div className="frontier">
+    <div className="frontier" ref={box}>
       <div className="frontier-pick">
         <span><b>{moves.length}</b>taşıma</span><span><b>{delayText(delay, plan.beyond.after)}</b>hafta gecikme</span>
-        {step !== suggested && <button type="button" className="btn ghost sm" onClick={() => choose(null)}><Icons.Undo size={13} />Öneriye dön</button>}
+        {step !== suggested && <button type="button" className="btn ghost sm" onClick={backToSuggested}><Icons.Undo size={13} />Öneriye dön</button>}
       </div>
       <div className="frontier-plot" ref={ref}>
         {width > 0 && (
@@ -124,7 +130,7 @@ export function BalanceRows({ balance }) {
               ))}
             </span>
             <span className="balance-count"><b>{now.dues.length}{!same && <><Icons.ArrowRight size={11} aria-hidden="true" />{next.dues.length}</>} iş</b><small>{now.delay || next.delay ? `gecikme ${delayText(now.delay, now.overflow)}${same ? '' : ` → ${delayText(next.delay, next.overflow)}`} hafta` : 'gecikme yok'}</small></span>
-            <button type="button" className="balance-pick" aria-pressed={row.receives} title={row.receives ? 'Yeni iş alabilir' : 'Yeni iş verilmiyor'} aria-label={`${row.person.name}: yeni iş alabilir`} onClick={() => toggle(row.id)}>{row.receives ? <Icons.UserPlus size={14} /> : <Icons.Close size={14} />}</button>
+            <button type="button" className="balance-pick" aria-pressed={row.receives} title={row.receives ? 'Yeni iş alabilir' : 'Yeni iş verilmiyor'} aria-label={`${row.person.name}: yeni iş alabilir`} onClick={() => toggle(row.id, !row.receives)}>{row.receives ? <Icons.UserPlus size={14} /> : <Icons.Close size={14} />}</button>
           </li>
         );
       })}
@@ -138,10 +144,11 @@ const Person = ({ person }) => <span className="move-person"><Avatar name={perso
 
 export function MoveList({ balance }) {
   const { openTask } = useHome();
-  const { plan, quick } = balance;
+  const { plan, quick, problem } = balance;
   const rows = new Map(plan.rows.map((row) => [row.id, row]));
   const [confirmation, setConfirmation] = useState(null);
   const [limit, setLimit] = useState(50);
+  const ready = useMemo(() => readyMoves(problem, plan.moves, limit), [problem, plan.moves, limit]);
   return (
     <div className="move-list">
       <ActionNotice notice={quick.notice} onDismiss={quick.dismiss} />
@@ -150,22 +157,21 @@ export function MoveList({ balance }) {
         {plan.moves.slice(0, limit).map((move) => {
           const { job, from, to } = move;
           const [giver, taker] = [rows.get(from), rows.get(to)];
-          const allowed = improvesQueue(giver, taker, job.week);
           const confirming = confirmation === move;
           const transfer = () => {
             setConfirmation(null);
-            if (confirming && improvesQueue(giver, taker, job.week)) quick.assign(job.item.task, to, from);
+            if (confirming) quick.assign(job.item.task, to, from);
           };
           return (
             <li key={job.id}>
               <button type="button" className="move-task" onClick={() => openTask(job.item.task)}><b>{job.item.task.task}</b><small>Termin {fmt(job.item.task.targetFinish)}</small></button>
               <span className="move-way"><Person person={giver.person} /><Icons.ArrowRight size={13} aria-label="kişisinden" /><Person person={taker.person} /></span>
               <small className="move-why">{giver.person.name} işlerini {queueTime(giver.before)}, {taker.person.name} {queueTime(taker.before)} bitiriyor{taker.projects.has(job.project) ? '; bu projede çalışmış' : ''}.</small>
-              {allowed ? <span>
+              {ready.has(move) ? <span>
                 <button type="button" className="btn sm" disabled={quick.busy || balance.busy} aria-label={`${job.item.task.task}: ${taker.person.name} kişisine ${confirming ? 'devri onayla' : 'devret'}`}
                   onClick={confirming ? transfer : () => setConfirmation(move)}>{confirming ? 'Devri onayla' : 'Devret'}</button>
-                {confirming && <button type="button" className="btn sm" onClick={() => setConfirmation(null)}>Vazgeç</button>}
-              </span> : <small>Tek başına gecikmeyi azaltmıyor. Önce diğer devirlerle kuyruk değişmeli.</small>}
+                {confirming && <button type="button" className="btn sm" onClick={(event) => { event.currentTarget.previousElementSibling.focus(); setConfirmation(null); }}>Vazgeç</button>}
+              </span> : <small>Önce listede üstündeki devirler yapılmalı; tek başına gecikmeyi azaltmıyor ya da kalan devirleri engelliyor.</small>}
             </li>
           );
         })}

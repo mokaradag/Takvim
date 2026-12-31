@@ -102,16 +102,19 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
   );
 }
 
-/** Bileşenin geniş görünümü: satır sınırı olmadan, aynı tanım ve tabloyla. */
-export function WidgetWindow({ widget, view, opener, onClose, blocked = false }) {
+/**
+ * Bileşenin geniş görünümü: satır sınırı olmadan, aynı tanım ve tabloyla. Başka sayfadan gelişte açan düğme yoktur;
+ * kapanınca odak `fallbackFocusRef` ögesine geçer.
+ */
+export function WidgetWindow({ widget, view, opener, fallbackFocusRef, onClose, blocked = false }) {
   const { id, name } = widget;
   const { home, model, finding, about, legend } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const ref = useRef(null);
-  const restoreFocusRef = useRef(opener);
+  const openerRef = useRef(opener);
   const resumeFocusRef = useRef(null);
   const selectedTask = useSelectedTask();
-  useModalFocusTrap({ resumeFocusRef, containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
+  useModalFocusTrap({ resumeFocusRef, containerRef: ref, initialFocusRef: ref, restoreFocusRef: opener ? openerRef : fallbackFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
   const { View } = view;
   const more = view.more?.(model);
   return (

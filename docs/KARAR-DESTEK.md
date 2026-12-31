@@ -49,7 +49,7 @@ tutulmaz; bir işin kaç saat istediği kayıtlı değildir. Bu yüzden **birim 
 
 | Koşul | Sonuç |
 | --- | --- |
-| 12 haftadan kısa kayıt ya da bitiş günü bilinen 20'den az iş | Öngörü, senaryo ve duyarlılık çizilmez; **Yetersiz veri** ve neyin eksik olduğu yazar |
+| 12 haftadan kısa kayıt, bitiş günü bilinen 20'den az iş ya da hiçbir işin geldiği günün yazılı olmaması | Öngörü, senaryo ve duyarlılık çizilmez; **Yetersiz veri** ve neyin eksik olduğu yazar |
 | 26 haftadan kısa kayıt; geçmiş haftalarla sınanamayan öngörü; geçmişte tabandan iyi çıkmayan öngörü; geçmişte %65'in altında tutan aralık; tarihsiz işlerin %10'u aşması; kısmi erişimli proje | Öngörü verilir, **Sınırlı güven** ve nedeni yazar |
 | Hiçbiri | **Yeterli veri** |
 
@@ -119,9 +119,9 @@ uzunu son haftada toplanır, gecikmesi alt sınır olduğu için `+` ile yazıl�
 **Doğrulama.** Çözüm, düğüm gizilleriyle en iyi olduğu kanıtlandıysa ve kısıtlarla gecikme kişi kişi, çözücünün iç durumu kullanılmadan
 yeniden hesaplanıp tutuyorsa gösterilir. Kanıtlanamayan seçenek gösterilmez. Devirler tek tek onaylandığı için, her adımı gecikmeyi
 azaltan bir sırayla tamamlanamayan seçenek de gösterilmez. "En iyi" sözü yalnız bu modelin içindedir. Büyük ekipte hesap kısa dilimlere
-bölünür; yenisi hazır olana dek önceki öneri ekranda kalır ve devir kapalıdır.
+bölünür; yenisi hazır olana dek önceki öneri ekranda kalır ve devir kapalıdır. Kapsamdan bir kişi ya da iş çıktıysa önceki öneri de kalkar.
 
-**Devret** tek başına gecikmeyi azaltan bir işi listede onay isteyerek devreder. Diğer öneriler kuyruk değişince yeniden değerlendirilir. Toplu uygulama ve kendiliğinden atama yoktur.
+**Devret**, tek başına gecikmeyi azaltan ve kalan önerilerin sırasını bozmayan bir işi listede onay isteyerek devreder. Diğer öneriler kuyruk değişince yeniden değerlendirilir. Toplu uygulama ve kendiliğinden atama yoktur.
 
 ## 6. Sayfa
 

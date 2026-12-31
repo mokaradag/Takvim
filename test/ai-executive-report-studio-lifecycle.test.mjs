@@ -361,13 +361,17 @@ test('yeniden doğrulama: kısmi projede görünen son görev silinir ya da taş
     'kapsam dışına devredildi': [(db, task) => handOver(db, task), false],
     'silindi ve proje kapatıldı': [(db, task) => { db.tasks.splice(db.tasks.indexOf(task), 1); db.projects.find(({ ProjectId }) => ProjectId === UFUK).IsActive = 0; }, false]
   };
-  for (const [label, [change, kept]] of Object.entries(cases)) await withStudioStack({ seed: singleTaskSeed() }, async ({ deps, stack }) => {
-    const { view } = await generate(deps);
-    change(stack.db, reportedTask(stack, view, (row) => row.ProjectId === UFUK));
-    const read = svc.readStudioDraft({ draftId: view.kimlik, deps });
-    if (kept) assert.equal((await read).kayitlarDegisti, true, label);
-    else await assert.rejects(read, (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki', label);
-  });
+  // Proje açıkça seçildiğinde yeniden toplama seçilen projeyi bulamaz; karar yine görünürlüğündür.
+  for (const kapsam of [CONFIG.istek.kapsam, { tur: 'proje', kimlikler: [UFUK] }]) {
+    for (const [name, [change, kept]] of Object.entries(cases)) await withStudioStack({ seed: singleTaskSeed() }, async ({ deps, stack }) => {
+      const label = `${kapsam.tur} · ${name}`;
+      const { view } = await generate(deps, withConfig({ istek: { kapsam } }));
+      change(stack.db, reportedTask(stack, view, (row) => row.ProjectId === UFUK));
+      const read = svc.readStudioDraft({ draftId: view.kimlik, deps });
+      if (kept) assert.equal((await read).kayitlarDegisti, true, label);
+      else await assert.rejects(read, (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki', label);
+    });
+  }
 });
 
 test('erişilemeyen projede silinmiş görev raporu düşürmez; o proje kapatılırsa taslak geçersiz olur', async () => {
@@ -444,10 +448,10 @@ test('üretim: model yazım sırasında kapatılırsa yetki kaybı değil model 
   });
 });
 
-test('yeniden doğrulama: ekibe başka projede yeni görev verilmesi taslağı ne siler ne işaretler', async () => {
+test('yeniden doğrulama: ekibe raporda geçmeyen projede görev verilirse taslak kalır ve işaretlenir; proje raporu etkilenmez', async () => {
   const { CAN, DENIZ } = REPORT_BENCH_USERS;
-  await withStudioStack({}, async ({ deps, stack, advance }) => {
-    const { view } = await generate(deps);
+  for (const [kapsam, marked] of [[CONFIG.istek.kapsam, true], [{ tur: 'kisi', kimlikler: [String(CAN)] }, true], [{ tur: 'proje', kimlikler: [REPORT_BENCH_PROJECTS.KUZEY] }, false]]) await withStudioStack({}, async ({ deps, stack, advance }) => {
+    const { view } = await generate(deps, withConfig({ istek: { kapsam } }));
     advance(60_000);
     const createdAt = deps.now().toISOString();
     const task = { ...stack.db.tasks[0], TaskId: '61000000-0000-4000-8000-0000000000ff', ProjectId: REPORT_BENCH_PROJECTS.ATLAS, Title: 'Yeni görev',
@@ -455,7 +459,8 @@ test('yeniden doğrulama: ekibe başka projede yeni görev verilmesi taslağı n
     stack.db.tasks.push(task);
     stack.db.taskAssignees.push({ TaskId: task.TaskId, Sicil: CAN });
     const read = await svc.readStudioDraft({ draftId: view.kimlik, deps });
-    assert.equal(read.kayitlarDegisti, false);
+    assert.equal(read.kayitlarDegisti, marked, kapsam.tur);
+    assert.deepEqual(read.belge, view.belge);
   });
 });
 

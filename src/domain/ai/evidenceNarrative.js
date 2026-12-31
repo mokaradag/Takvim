@@ -263,7 +263,7 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
  * Akış öngörüsü: bugünkü sayı, dönem sonundaki olası aralık ve haftalık akış tek anlatıdır; öngörü hiçbir zaman kesin sayı gibi
  * yazılmaz. Geçmiş yetersizse (`null`) yalnızca bugünkü sayı ve öngörünün neden verilmediği söylenir.
  */
-function forecastSentences({ entries, used }, { scope, locale, qualifiers, filters, info, project, mark = null }) {
+function forecastSentences({ entries, used }, { scope, scopeName, locale, qualifiers, filters, info, project, mark = null }) {
   const en = locale === 'en';
   // Yalnız cümleye giren olgu kullanılmış sayılır; eşi seçilmeyen ölçü genel etiket ve değerle yazılır.
   const find = (rel) => entries.find((entry) => entry.rel === rel && !used.has(entry))?.fact;
@@ -294,8 +294,14 @@ function forecastSentences({ entries, used }, { scope, locale, qualifiers, filte
     say(today, en ? `if past flow continues, there will probably be ${between(low, high)} open tasks ${time}${known(middle) ? `, with a middle estimate of ${shown(middle)}` : ''}`
       : `geçmişteki akış sürerse ${time} açık iş sayısı büyük olasılıkla ${between(low, high)} olur${known(middle) ? `, orta tahmin ${shown(middle)}` : ''}`);
   } else if (partial) {
-    const single = [middle, low, high].filter((fact) => known(fact)).map((fact) => `${labelOf(fact, locale)}: ${shown(fact)}`);
-    say(today, `${when()} ${single.join(', ')}`);
+    // Aralığın seçilen tek ucu yine olasılıktır; orta tahmin tek başına da kesin sayı gibi yazılmaz.
+    const time = when();
+    const edge = known(low) ? low : known(high) ? high : null;
+    const bound = !edge ? '' : en ? `${edge === low ? 'at least' : 'at most'} ${shown(edge)} open ${englishTasks(edge)}` : `en ${edge === low ? 'az' : 'çok'} ${shown(edge)}`;
+    const estimate = !known(middle) ? '' : en ? `middle estimate ${edge ? 'of' : 'is'} ${shown(middle)}` : `orta tahmin ${shown(middle)}`;
+    say(today, !edge ? (en ? `if past flow continues, the ${estimate} open ${englishTasks(middle)} ${time}` : `geçmişteki akış sürerse ${time} açık iş için ${estimate}`)
+      : en ? `if past flow continues, there will probably be ${bound} ${time}${estimate ? `, with a ${estimate}` : ''}`
+        : `geçmişteki akış sürerse ${time} açık iş sayısı büyük olasılıkla ${bound} olur${estimate ? `, ${estimate}` : ''}`);
   } else if (low || high || middle) {
     say(today, readiness ? (en ? `the history for a forecast is ${grade()}` : `öngörü için geçmiş ${grade()}`) : (en ? 'there is not enough history for a forecast' : 'öngörü için yeterli geçmiş yok'));
     // Geçmişin yetmediği söylendi; yalnız ona bağlı boş ölçüler ayrıca yazılmaz.
@@ -340,14 +346,16 @@ function forecastSentences({ entries, used }, { scope, locale, qualifiers, filte
   if (lates.length) {
     // Teslim cümlesine girmeyen gecikme sayısının hangi teslimleri kapsadığı ayrıca söylenir.
     const head = en ? 'among measured deliveries due in the next 14 days' : 'önümüzdeki 14 günün ölçülebilen teslimlerinde';
-    say('', lates.length < 2 ? `${head} ${labelOf(lates[0], locale)}: ${shown(lates[0])}`
-      : lateHigh.value === 0 ? (en ? `${head}, a delay is unlikely` : `${head} gecikme beklenmiyor`)
+    const edge = lates.length < 2 ? lates[0] : null;
+    say('', edge === lateLow && edge.value === 0 ? (en ? `${head}, there may be no delays` : `${head} hiç gecikme olmayabilir`)
+      : edge && edge.value ? (en ? `${head}, ${edge === lateLow ? 'at least' : 'at most'} ${shown(edge)} will probably be late` : `${head} geciken sayısı büyük olasılıkla en ${edge === lateLow ? 'az' : 'çok'} ${shown(edge)} olur`)
+      : (edge ?? lateHigh).value === 0 ? (en ? `${head}, a delay is unlikely` : `${head} gecikme beklenmiyor`)
         : en ? `${head}, ${lateLow.value === lateHigh.value ? shown(lateHigh) : between(lateLow, lateHigh)} will probably be late`
           : `${head} geciken sayısı büyük olasılıkla ${lateLow.value === lateHigh.value ? shown(lateHigh) : between(lateLow, lateHigh)} olur`);
     spend(...lates);
   }
   const alone = entries.some((entry) => !used.has(entry) && !entry.rel.includes('.'));
-  if (!today && (sentences.length || alone)) sentences.unshift(`${en ? 'Scope' : 'Kapsam'}: ${scope}${qualifiers}.`);
+  if (!today && (sentences.length || alone)) sentences.unshift(`${en ? 'Scope' : 'Kapsam'}: ${scopeName}${qualifiers}.`);
   if (info?.partial) sentences.push(en ? 'Access is partial. Only visible tasks are counted.' : 'Erişim kısmi. Yalnız görünen işler sayıldı.');
   if (info?.missingDeadlines && due) sentences.push(en ? 'Open tasks without deadlines are excluded from delivery risk.' : 'Termini olmayan açık işler teslim riski hesabına katılmadı.');
   if (known(weeks) && info?.end && filters?.dateTo && info.end !== filters.dateTo && (forecast || partial)) {
@@ -402,7 +410,12 @@ function analyticsTitleMark(record, mark) {
   return factEntityBind(fact) ? mark(fact, 'title', record) || '' : '';
 }
 
-function scopePhrase(record, locale, { named = false, projects = null, mark = null } = {}) {
+/** Ekip kapsamının adı: İngilizcesi, Türkçede cümle içindeki biçimi ve ad biçimi. */
+const TEAM_SCOPES = Object.freeze({ team: ['your team', 'ekibinizde', 'ekibinizin işleri'], unit: ['your unit', 'biriminizde', 'biriminizin işleri'],
+  department: ['your department', 'bölümünüzde', 'bölümünüzün işleri'], directorate: ['your directorate', 'direktörlüğünüzde', 'direktörlüğünüzün işleri'] });
+
+/** Kaydın kapsamı, sayının önünde okunacak biçimde; `noun`: yüklemsiz satırda tek başına okunacak ad biçimi. */
+function scopePhrase(record, locale, { named = false, projects = null, mark = null, noun = false } = {}) {
   const subject = temporalGroup(record) ? canonicalGroupLabel(record.entries[0]?.fact, record.subject, locale) : record.subject;
   const code = record.tool === 'rota_portfolio_summary' && record.entries[0]?.fact.semantic?.row?.projectCode;
   const name = () => strong(`${analyticsTitleMark(record, mark)}${escapedFactText(code ? `${code} · ${subject}` : subject)}`);
@@ -425,7 +438,7 @@ function scopePhrase(record, locale, { named = false, projects = null, mark = nu
   const groupBy = groupDimension(record);
   if (projectSubject(record)) {
     if (named && groupBy !== 'project') return locale === 'en' ? 'the project' : 'projede';
-    return locale === 'en' ? `the ${name()} project` : `${name()} projesinde`;
+    return locale === 'en' ? `the ${name()} project` : noun ? `${name()} projesinin işleri` : `${name()} projesinde`;
   }
   if (record.kind === 'person') return locale === 'en' ? name() : `${name()} için`;
   // Sorumluya göre grubun satırı bir kişidir ("**X** üzerinde"), "grubunda" değil; sorumlusuz/çözülemeyen satır kişi değildir.
@@ -438,15 +451,14 @@ function scopePhrase(record, locale, { named = false, projects = null, mark = nu
   // ile karıştırılmaz ve ölçütte ayrıca "Sorumlu: Ben/Ekibiniz" diye yinelenmez (bkz. `assigneeScoped`).
   const filters = record.entries.find(({ fact }) => fact.semantic?.filters?.assignee)?.fact.semantic.filters;
   if (filters?.assignee === 'team') {
-    const team = { unit: ['your unit', 'biriminizde'], department: ['your department', 'bölümünüzde'],
-      directorate: ['your directorate', 'direktörlüğünüzde'] }[filters.teamLevel] || ['your team', 'ekibinizde'];
-    return locale === 'en' ? team[0] : team[1];
+    return (TEAM_SCOPES[filters.teamLevel] || TEAM_SCOPES.team)[locale === 'en' ? 0 : noun ? 2 : 1];
   }
-  if (filters?.assignee === 'me') return locale === 'en' ? 'you' : 'sorumlusu olduğunuz';
+  if (filters?.assignee === 'me') return noun ? (locale === 'en' ? 'tasks assigned to you' : 'sorumlusu olduğunuz işler') : locale === 'en' ? 'you' : 'sorumlusu olduğunuz';
   // Aşama F: sunucunun kimlikle çözdüğü tek kişi doğal öznedir ("**X** sorumluluğunda …"); ölçütte yinelenmez.
   const person = resolvedPerson(filters);
+  if (person && noun) return locale === 'en' ? `tasks assigned to ${strong(escapedFactText(person))}` : `${strong(escapedFactText(person))} sorumluluğundaki işler`;
   if (person) return locale === 'en' ? strong(escapedFactText(person)) : `${strong(escapedFactText(person))} sorumluluğunda`;
-  return locale === 'en' ? 'your visible tasks' : 'görebildiğiniz görevler arasında';
+  return locale === 'en' ? 'your visible tasks' : noun ? 'görebildiğiniz görevler' : 'görebildiğiniz görevler arasında';
 }
 
 /** Kişi sorumlu koşulunun sunucu tarafından çözülmüş adı; çözülemeyen kişinin genel etiketi doğal özne değildir. */
@@ -541,7 +553,7 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
     const scoped = !projectSubject(record) && (['me', 'team'].includes(filters?.assignee) || resolvedPerson(filters)) ? ['assignee', 'teamLevel', 'person', 'personSicil'] : [];
     const omit = [...scoped, 'dateTo', ...(projectSubject(record) ? ['project'] : [])];
     qualified = true;
-    sentences.push(...forecastSentences({ entries: record.entries, used }, { scope: scopePhrase(record, locale, { mark }), locale, qualifiers: qualifierText(record.entries, locale, { omit }), filters, info: record.entries[0]?.fact.semantic?.forecast, project: projectSubject(record), mark }));
+    sentences.push(...forecastSentences({ entries: record.entries, used }, { scope: scopePhrase(record, locale, { mark }), scopeName: scopePhrase(record, locale, { mark, noun: true }), locale, qualifiers: qualifierText(record.entries, locale, { omit }), filters, info: record.entries[0]?.fact.semantic?.forecast, project: projectSubject(record), mark }));
   }
 
   const totals = take((rel, fact) => {

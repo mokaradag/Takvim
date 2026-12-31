@@ -15,10 +15,17 @@ export const decimal = (value) => value.toLocaleString('tr-TR', { maximumFractio
 export const signed = (value, format = decimal) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${format(Math.abs(value))}`;
 export const signedPercent = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}%${whole(Math.abs(value))}`;
 export const range = ([low, , , , high]) => `${whole(low)}–${whole(high)}`;
-/** Haftalık sayının olağan aralığı; aralıkta hiç tam sayı yoksa sınırlar ondalıklı yazılır. */
+/**
+ * Haftalık sayının olağan aralığı. Sınırlar hep içeri yuvarlanır ki dışarıda kalan hafta yazılan aralığa
+ * girmesin; aralıkta tam sayı yoksa ilk yeten ondalığa inilir.
+ */
 export function usualRange({ low, high }) {
-  const [first, last] = [Math.ceil(low), Math.floor(high)];
-  return first <= last ? `${first}–${last}` : `${decimal(low)}–${decimal(high)}`;
+  for (const digits of [0, 1, 2]) {
+    const scale = 10 ** digits;
+    const [first, last] = [Math.ceil(low * scale) / scale, Math.floor(high * scale) / scale];
+    if (first <= last) return [first, last].map((value) => value.toLocaleString('tr-TR', { maximumFractionDigits: digits })).join('–');
+  }
+  return `${decimal(low)}–${decimal(high)}`;
 }
 export const weekLabel = (today, end) => `${fmtAxisDate(addDays(today, end - 6))} – ${fmtAxisDate(addDays(today, end))}`;
 

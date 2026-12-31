@@ -25,20 +25,21 @@ export const QUEUE_WEEKS = 26;
  * ortalamasına yaslanır. Gözlem süresi, her yüklemede bulunan işlerden okunur: başlamış
  * açık işler ve geçmiş penceresinde bitenler. Sonradan yüklenen eski kayıt tempoyu değiştirmez.
  * Başlamamış iş sayılmaz: devredilebilir ve devredildiği kişinin temposunu değiştirmemelidir.
+ * Ne başladığı ne bitirdiği işi olan kişi bütün pencere boyunca gözlenmiş sayılır.
  */
 export function observedPace(items, personIds, weeks = 12) {
   const since = 1 - weeks * 7;
-  const people = new Map(personIds.map((id) => [id, { done: 0, first: 0 }]));
+  const people = new Map(personIds.map((id) => [id, { done: 0, first: null }]));
   for (const { task, arrival, finish } of items) {
     if (finish == null ? arrival > 0 || task.status !== 'in_progress' : finish < HISTORY_START) continue;
     for (const id of task.assigneeIds || []) {
       const person = people.get(String(id));
       if (!person) continue;
-      person.first = Math.min(person.first, arrival ?? since);
+      person.first = Math.min(person.first ?? 0, arrival ?? since);
       if (finish != null && finish >= since) person.done += 1;
     }
   }
-  const seen = (person) => Math.min(weeks, Math.ceil((1 - person.first) / 7));
+  const seen = ({ first }) => (first == null ? weeks : Math.min(weeks, Math.ceil((1 - first) / 7)));
   const rows = [...people.values()].filter((person) => person.done);
   const total = rows.reduce((sum, person) => sum + seen(person), 0);
   const average = total ? rows.reduce((sum, person) => sum + person.done, 0) / total : 0;
@@ -65,17 +66,36 @@ export const dueWeek = (due) => (Math.max(0, Math.ceil(due / 7) - 1));
  * termin haftasına göre geciken iş sayısı ve son işin bittiği hafta. `overflow`, kuyruğun son haftaya
  * sığmadığını söyler: gecikme ve bitiş en az bu kadardır.
  */
-export function queueOf(dues, slots) {
-  const late = new Array(slots.length).fill(0);
-  let [delay, week, used] = [0, 0, 0];
-  for (const due of [...dues].sort((left, right) => left - right)) {
-    while (week < slots.length - 1 && used >= slots[week]) { week += 1; used = 0; }
-    used += 1;
-    if (week <= due) continue;
-    delay += week - due;
-    late[due] += 1;
+export const queueOf = (dues, slots) => queueOfCounts(countWeeks(dues), slots);
+
+/** Termin haftalarına göre iş sayısı. */
+export function countWeeks(dues) {
+  const counts = [];
+  for (const due of dues) {
+    while (counts.length <= due) counts.push(0);
+    counts[due] += 1;
   }
-  return { delay, late, weeks: dues.length ? week + 1 : 0, overflow: used > slots[week] };
+  return counts;
+}
+
+/** `queueOf` sonucu, termin haftalarına göre iş sayılarından. */
+export function queueOfCounts(counts, slots) {
+  const late = new Array(slots.length).fill(0);
+  const last = slots.length - 1;
+  let [delay, week, used, total] = [0, 0, 0, 0];
+  counts.forEach((count, due) => {
+    total += count;
+    for (let left = count; left > 0;) {
+      while (week < last && used >= slots[week]) { week += 1; used = 0; }
+      const taken = week < last ? Math.min(left, slots[week] - used) : left;
+      used += taken;
+      left -= taken;
+      if (week <= due) continue;
+      delay += (week - due) * taken;
+      late[due] += taken;
+    }
+  });
+  return { delay, late, weeks: total ? week + 1 : 0, overflow: used > slots[week] };
 }
 
 /** Kapasiteli ve maliyetli ağ; her okun geri oku kendisinden sonraki numaradadır (`ok ^ 1`). */
@@ -273,8 +293,10 @@ const totalDelay = (queues) => [...queues.values()].reduce((sum, queue) => sum +
  * @param {Array<{id, slots: number[], projects: Set}>} problem.people
  * @returns {Array<{threshold: number|null, moves: Array<{job, from, to}>, delay: number, proven: boolean}>}
  */
-export function balanceWork(problem) {
-  const steps = balanceSteps(problem);
+export const balanceWork = (problem) => runSteps(balanceSteps(problem));
+
+/** Adım adım çözümü ara vermeden bitirir. */
+export function runSteps(steps) {
   let step = steps.next();
   while (!step.done) step = steps.next();
   return step.value;
@@ -282,8 +304,9 @@ export function balanceWork(problem) {
 
 /** `balanceWork` çözümünün kısa adımları; seçenekler son adımda döner. */
 export function* balanceSteps({ jobs, people }) {
-  // Bir haftalık kazanç, bütün eşitlik bozucuların toplamından ağırdır: kazancı tam `threshold`
-  // olan taşıma yapılır (2 indirim), aynı projede çalışmış kişi yeğlenir (ötekine 1 ek).
+  // Bir haftalık kazanç, bütün eşitlik bozucuların toplamından ağırdır. Kazancı tam `threshold`
+  // olan taşıma yapılır (`transfer` indirim); bu indirim, aynı projede çalışmış kişiyi yeğleten
+  // bütün farkların (ötekine 1 ek) toplamından da ağırdır.
   const transfer = jobs.length + 1;
   const unit = transfer * transfer;
   const groups = groupJobs(jobs);
@@ -295,7 +318,7 @@ export function* balanceSteps({ jobs, people }) {
   const priced = groups.filter((group) => group.hub);
   for (let threshold = priced.length ? Math.max(...people.map((person) => person.slots.length)) : -1; threshold >= 0; threshold -= 1) {
     // Son çözümde bir haftalık kazanç tüm devirlerden, bir devir de tüm deneyim farklarından ağırdır.
-    for (const group of priced) network.reprice(group.leave, threshold ? threshold * unit - 2 : transfer);
+    for (const group of priced) network.reprice(group.leave, threshold ? threshold * unit - transfer : transfer);
     yield* network.improve(potential);
     const moves = readMoves(state);
     if (moves.length === options.at(-1).moves.length) continue;

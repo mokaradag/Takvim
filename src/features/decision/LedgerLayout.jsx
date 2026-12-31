@@ -5,7 +5,7 @@ import { Icons } from '../../components/icons.jsx';
 import { removeWidget } from '../dashboard/widgetCatalog.js';
 import { Legend, SelectContext, drawnLegend, useHome } from '../dashboard/widgets/parts.jsx';
 import { AskAssistant } from './AskAssistant.jsx';
-import { BalancePart, BalanceRows, Frontier, MoveList } from './BalancePanel.jsx';
+import { BalancePart, BalanceRows, Frontier, MoveList, useBalanceRequest } from './BalancePanel.jsx';
 import { DecisionHost } from './DecisionHost.jsx';
 import { AREAS, DECISION_VIEWS } from './decisionViews.jsx';
 import { RecoveryPlan, ScenarioLevers, ScenarioTable } from './ScenarioPanel.jsx';
@@ -49,6 +49,7 @@ function Stage({ id, onOpen, available, focused }) {
   // Bölüm her soruda yeniden kurulur; geçişi yapan düğme söküldüğü için odak yeni sorunun başlığına geçer.
   useEffect(() => { if (focused) heading.current.focus(); }, [focused]);
   const view = DECISION_VIEWS[id];
+  useBalanceRequest(home.balance, view.area === 'balance');
   const model = view.select(home);
   const [table, setTable] = useState(false);
   const about = typeof view.about === 'function' ? view.about(model) : view.about;

@@ -38,11 +38,11 @@ const workForecast = {
       assignee: { type: 'string', enum: ['me', 'team'], description: 'me = kendi görevleriniz; team = yönetim kapsamınızdaki çalışanlar (yalnızca yöneticiler).' },
       teamLevel: { type: 'string', enum: Object.keys(TEAM_LEVELS), description: 'Yalnızca assignee team ile: unit = birim, department = müdürlük/bölüm, directorate = direktörlük.' },
       dateTo: DATE_PROPERTY(`Öngörünün son günü (verilmezse ${DEFAULT_WEEKS} hafta sonrası, en çok ${MAX_WEEKS} hafta).`),
-      limit: LIMIT_PROPERTY(10, 5)
+      limit: LIMIT_PROPERTY(10, 10)
     }
   },
   async handler(args, call) {
-    const { limit = 5, dateTo = null, ...selectors } = args;
+    const { limit = 10, dateTo = null, ...selectors } = args;
     if (selectors.assignee && selectors.personSicil != null) throw invalidArguments(['$.personSicil:conflict']);
     const days = dateTo ? daysBetween(call.today, dateTo) : DEFAULT_WEEKS * 7;
     if (days < 1 || days > MAX_WEEKS * 7) throw invalidArguments(['$.dateTo:range']);
@@ -77,7 +77,7 @@ const workForecast = {
       } }),
       data: {
         filters: {
-          ...(filters.assignee === 'me' || filters.assignee === 'team' ? { assignee: filters.assignee } : {}), ...(filters.teamLevel ? { teamLevel: filters.teamLevel } : {}),
+          ...(filters.assignee !== 'any' ? { assignee: filters.assignee } : {}), ...(filters.teamLevel ? { teamLevel: filters.teamLevel } : {}),
           ...(filters.projectId ? { projectId: filters.projectId, project: filters.project } : {}),
           ...(filters.personSicil != null ? { personSicil: filters.personSicil, person: filters.person } : {}), ...(dateTo ? { dateTo } : {})
         },
