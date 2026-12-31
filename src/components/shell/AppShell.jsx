@@ -55,6 +55,7 @@ import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { TaskOrganizationFilterProvider } from '../../features/tasks/TaskOrganizationFilterContext.jsx';
 import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
+import { useArrival } from './useArrival.js';
 import { PopoversSuspended, hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
 import { ASSISTANT_PAGE_ONLY_QUERY, resolveAssistantPlace } from './assistantPlace.js';
@@ -311,6 +312,7 @@ export default function AppShell() {
     wasOpen.current = assistantOpen;
   }, [assistantOpen, keepFocus]);
   const stageOpen = welcome.open || Boolean(brief);
+  const arrival = useArrival(stageOpen);
   const screen = useScreenView({ preference: t.fullscreenView, openAtStart: t.fullscreenOnOpen, ready: !stageOpen && !signOutState.signingOut, headingRef: pageHeading });
   // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin kendiliğinden açılmaz.
   useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); } }, [stageOpen, signOutState.signingOut]);
@@ -648,7 +650,7 @@ export default function AppShell() {
     <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
     {stage}
     {(!stage || studioMounted || assistantLoaded) && (
-    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}${screen.focused ? ' is-focus-view' : ''}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
+    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}${screen.focused ? ' is-focus-view' : ''}${arrival}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
       <ColumnOrderProvider stored={t.columnOrders} method={t.columnOrdering} onChange={changeColumnOrders}>

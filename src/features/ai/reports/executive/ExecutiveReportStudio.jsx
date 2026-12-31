@@ -55,6 +55,7 @@ import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
 import { StudioDownload } from './StudioDownload.jsx';
 import StudioLazyPanel from '../../../reports/StudioLazyPanel.jsx';
+import { StudioLoading } from '../../../reports/StudioOpening.jsx';
 
 // ProseMirror düzenleyicisi yalnızca Düzenle aşamasına girildiğinde yüklenir (Raporlar ve diğer sayfalar etkilenmez).
 const loadStudioWorkspace = () => import('./StudioWorkspace.jsx');
@@ -2154,7 +2155,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     </Banner>}
 
     <div className="ers-stage">
-      {verifyingDraft && !generation && stage !== 'yapilandir' && <StudioLoading label="Taslak yetkisi doğrulanıyor" />}
+      {verifyingDraft && !generation && stage !== 'yapilandir' && <StudioLoading inline label="Taslak yetkisi doğrulanıyor" />}
       {drafting && <StudioDraft report={report} workshop={workshop} loading={loadingSaved} scopeMissing={!config.istek.kapsam?.kimlikler?.length}
         stages={generation?.stages ?? null} progress={stage === 'olustur' ? progressLayout : null} onOpen={withdrawing ? null : openConfigurePanel} draftLabel={draftLabel}>
         {stage === 'yapilandir' ? <StudioConfigure report={report} options={options.data} config={config} onChange={changeConfig}
@@ -2167,7 +2168,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
           : <StudioGenerating generation={generation} onCancel={cancelGeneration} layout={progressLayout} />}
       </StudioDraft>}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !verifyingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
-        fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
+        fallback={<StudioLoading inline label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', arriving: arrivedDraft === draft.kimlik, workshop, outlineOverlay, panelDrawer: room.includes('panel-cekmece'), draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           onInspectedSession: (session) => {
@@ -2219,11 +2220,4 @@ function StudioState({ icon, title, text, onRetry }) {
       {onRetry && <button type="button" className="btn" onClick={onRetry}><Icons.Refresh size={14} aria-hidden="true" /> Yeniden dene</button>}
     </div>
   </section>;
-}
-
-function StudioLoading({ label = 'Stüdyo hazırlanıyor' }) {
-  return <div className="ers-loading" role="status">
-    <span className="ers-loading-bar" aria-hidden="true"><span /></span>
-    <span>{label}…</span>
-  </div>;
 }

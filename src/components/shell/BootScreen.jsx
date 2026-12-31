@@ -13,7 +13,9 @@ function BootTerrain({ moving, leaving }) {
     const context = canvas?.getContext?.('2d');
     if (!context) return undefined;
     openedAt.current ??= performance.now();
-    const leftAt = leaving ? performance.now() : null;
+    // Uygulama kurulurken geçen süre harekete sayılmaz; çıkış ilk çizilen kareden sonra başlar.
+    let leftAt = null;
+    let drawn = false;
     let frame = 0;
 
     const draw = () => {
@@ -21,6 +23,8 @@ function BootTerrain({ moving, leaving }) {
       const { clientWidth: width, clientHeight: height } = canvas;
       if (moving) frame = requestAnimationFrame(draw);
       if (!width || !height) return;
+      if (leaving && drawn) leftAt ??= now;
+      drawn = true;
       const density = Math.min(2, window.devicePixelRatio || 1);
       const [pixelWidth, pixelHeight] = [Math.round(width * density), Math.round(height * density)];
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -62,8 +66,11 @@ function Curtain({ title, message, actions = null, terrain = true, leaving = fal
 
   useEffect(() => {
     if (!leaving) return undefined;
-    const timer = setTimeout(onLeft, reduced ? 0 : LEAVE_MS);
-    return () => clearTimeout(timer);
+    if (reduced) { onLeft(); return undefined; }
+    let timer;
+    // Süre ilk kareden sayılır: uygulama kurulurken geçen zaman geçişi yarıda kesmez.
+    const frame = requestAnimationFrame(() => { timer = setTimeout(onLeft, LEAVE_MS); });
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [leaving, onLeft, reduced]);
 
   return (

@@ -693,3 +693,154 @@
   color: var(--text-muted);
   font-size: 13px;
 }
+
+/* Ortadaki sayfada yazılmış satır sayısı; ara değeri olduğu için satır çizilerek yazılır. */
+@property --written {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 5;
+}
+
+/* ── Stüdyo açılışı ───────────────────────────────────────────
+   Rapor çarkı: yedi yüz, yedi rapor parçası. Çark adım adım döner; öne gelen yüz yanar, parçası çizilir ve ortadaki
+   sayfaya bir satır yazılır. Stüdyo hazır olunca perde büyüyen çarkla birlikte çözülür. */
+.studio-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.studio-curtain.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.report-opening {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 22px;
+  padding: 24px;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.report-wheel {
+  --wheel-step: 1s;
+  --wheel-turn: calc(var(--wheel-step) * 7);
+  --wheel-face: rgb(37 82 176);
+  --wheel-now: var(--brand-orange);
+
+  width: min(300px, 62vw);
+  height: auto;
+  overflow: visible;
+}
+
+.report-wheel-turn { --spin: -360deg; }
+.report-wheel-page { --written: 5; }
+.report-wheel-stone { fill: var(--wheel-face); }
+.report-wheel-face:nth-child(odd) { --wheel-face: rgb(24 61 143); }
+.report-wheel-face:first-child { --wheel-face: rgb(58 108 208); }
+
+.report-wheel-part, .report-wheel-page path {
+  fill: none;
+  stroke: white;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.report-wheel-page rect {
+  fill: var(--bg-elev);
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
+}
+
+.report-wheel-page path {
+  stroke: var(--text-dim);
+  stroke-width: 2.6;
+}
+.report-wheel-page path:first-of-type { stroke: var(--text); }
+.report-wheel-page path:last-of-type { stroke: var(--brand-orange); }
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) {
+    .studio-curtain {
+      transition: opacity .56s ease-in-out;
+
+      @starting-style { opacity: 0; }
+    }
+
+    .studio-curtain .report-wheel { transition: scale .62s cubic-bezier(.5, 0, .75, .4), rotate .62s cubic-bezier(.5, 0, .75, .4); }
+
+    .studio-curtain.is-leaving .report-wheel {
+      scale: 1.55;
+      rotate: calc(360deg / -7);
+    }
+
+    .report-wheel-turn { animation: report-wheel-turn var(--wheel-turn) .7s cubic-bezier(.6, 0, .2, 1) infinite; }
+
+    .report-wheel-face { animation: report-wheel-gather .55s calc(var(--i) * 55ms) cubic-bezier(.2, .8, .25, 1) backwards; }
+
+    .report-wheel-stone { animation: report-wheel-now var(--wheel-turn) calc(var(--i) * var(--wheel-step) + .3s) linear infinite; }
+
+    .report-wheel-part {
+      --spin: 360deg;
+
+      stroke-dasharray: 1;
+      animation:
+        report-wheel-turn var(--wheel-turn) .7s cubic-bezier(.6, 0, .2, 1) infinite,
+        report-wheel-draw var(--wheel-turn) calc(var(--i) * var(--wheel-step) + .3s) linear infinite;
+    }
+
+    .report-wheel-page path {
+      stroke-dasharray: 1;
+      stroke-dashoffset: clamp(0, 1 - var(--written) + var(--i), 1);
+    }
+
+    .report-wheel-page { animation: report-page-write var(--wheel-turn) .7s ease-out infinite both; }
+  }
+}
+
+/* Her adımda çark bir yüz döner ve durur; parçalar ters yönde dönerek dik kalır. */
+@keyframes report-wheel-turn {
+  0%, 8.6% { rotate: calc(var(--spin) * 0 / 7); }
+  14.29%, 22.89% { rotate: calc(var(--spin) * 1 / 7); }
+  28.57%, 37.17% { rotate: calc(var(--spin) * 2 / 7); }
+  42.86%, 51.46% { rotate: calc(var(--spin) * 3 / 7); }
+  57.14%, 65.74% { rotate: calc(var(--spin) * 4 / 7); }
+  71.43%, 80.03% { rotate: calc(var(--spin) * 5 / 7); }
+  85.71%, 94.31% { rotate: calc(var(--spin) * 6 / 7); }
+  100% { rotate: var(--spin); }
+}
+
+@keyframes report-wheel-gather {
+  from {
+    opacity: 0;
+    translate: calc(var(--x) * 34) calc(var(--y) * 34);
+  }
+}
+
+@keyframes report-wheel-now {
+  0%, 20% { fill: var(--wheel-face); }
+  5.7%, 14.29% { fill: var(--wheel-now); }
+}
+
+@keyframes report-wheel-draw {
+  0%, 5% { stroke-dashoffset: 0; }
+  5.01% { stroke-dashoffset: 1; }
+  12.5%, 100% { stroke-dashoffset: 0; }
+}
+
+@keyframes report-page-write {
+  0% { --written: 0; }
+  7%, 14.29% { --written: 1; }
+  21.3%, 28.57% { --written: 2; }
+  35.6%, 42.86% { --written: 3; }
+  49.9%, 57.14% { --written: 4; }
+  64.1%, 100% { --written: 5; }
+}
