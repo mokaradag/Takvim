@@ -18,6 +18,8 @@ let openedAtStart = false;
  */
 export function useScreenView({ preference, openAtStart, ready, headingRef }) {
   const mode = resolveScreenView(preference);
+  const latestMode = useRef(mode);
+  useEffect(() => { latestMode.current = mode; }, [mode]);
   const fullscreen = useBrowserFullscreen();
   const [focused, setFocused] = useState(false);
   const [refused, setRefused] = useState(false);
@@ -107,7 +109,7 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
     document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => {
       if (!document.fullscreenElement) return;
       setStarting(false);
-      if (mode === 'ikisi') setFocused(true);
+      if (latestMode.current === 'ikisi') setFocused(true);
     }, () => {});
     // Pencere sürükleme tıklamasını bastırdıktan sonra, iç denetimlerden önce yakala.
     document.addEventListener('click', start, true);

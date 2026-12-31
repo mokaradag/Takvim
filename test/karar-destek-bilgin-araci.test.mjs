@@ -77,14 +77,14 @@ test('proje ve kişi süzgeci yalnızca o işleri sayar', async (t) => {
 
 test('çalışan ekip öngörüsü alamaz; görmediği işler kendi öngörüsüne ve notlarına sızmaz', async (t) => {
   const team = await forecastFor(t, member, { assignee: 'team' });
-  assert.equal(team.ok ? team.data.openNow : 0, 0, JSON.stringify(team));
+  assert.deepEqual([team.ok, team.error?.code], [false, 'UNSUPPORTED_SCOPE']);
   const own = await forecastFor(t, member, {});
   const work = workOf(new Set([String(member)]));
   const partial = partialFor(member, work);
   assert.ok(partial > 0);
   assertSameAsPage(own.data, pageOutlook(work, { partial }));
   const colleague = await forecastFor(t, member, { personSicil: projectLead });
-  assert.equal(colleague.ok ? colleague.data.openNow : 0, 0, JSON.stringify(colleague));
+  assert.deepEqual([colleague.ok, colleague.data?.openNow], [true, 0]);
 });
 
 test('gecikebilecek teslimler kişi adı taşımaz, olasılığa göre sıralıdır ve kesildiği açıkça bildirilir', async (t) => {
@@ -137,7 +137,7 @@ test('İngilizce yanıtın öngörü cümlelerinde Türkçe metin kalmaz', async
   assert.ok(answer.includes(`Your team has **${data.openNow}** open tasks today; if past flow continues, there will probably be between **${data.forecastOpenLow}** and **${data.forecastOpenHigh}** open tasks in **12** weeks`), answer);
   assert.ok(answer.includes('Confidence in this forecast is **limited; '));
   const prose = answer.split('\n').filter((line) => !line.startsWith('|')).join('\n').split('Karar Destek').join('');
-  assert.ok(Array.from(prose).every((character) => !'çğıöşüİ'.includes(character)));
+  assert.ok(Array.from(prose).every((character) => !'çğıöşüÇĞİÖŞÜ'.includes(character)));
 });
 
 test('geçmiş yetersizken yanıt nedenini söyler, sayı uydurmaz', async (t) => {
@@ -223,7 +223,9 @@ test('tek başına istenen her öngörü ölçüsü adı, değeri ve kapsamıyla
     const text = say([metric]);
     assert.ok(text.includes('sorumlusu olduğunuz') || text.includes('Sorumlusu olduğunuz'), `${metric}: ${text}`);
     if (Number.isFinite(data[path]) && data[path] !== 0) assert.ok(text.includes(`**${data[path].toLocaleString('tr-TR')}**`), `${metric}: ${text}`);
-    assert.ok(say([metric], 'en'), metric);
+    const english = say([metric], 'en');
+    assert.ok(english.includes('tasks assigned to you') || english.includes('You have'), `${metric}: ${english}`);
+    if (Number.isFinite(data[path]) && data[path] !== 0) assert.ok(english.includes(`**${data[path].toLocaleString('en')}**`), `${metric}: ${english}`);
   }
   const ortalama = ['forecast.incoming', 'forecast.completed'];
   assert.ok(say(ortalama).includes('Kayıtlı son haftalarda (en çok 12) ortalama haftada'), 'dört haftalık kayıtta da doğru dönem yazılır');

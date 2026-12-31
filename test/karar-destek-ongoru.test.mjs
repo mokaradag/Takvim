@@ -11,7 +11,7 @@ import { backtestFlow, fitFlow, forecastFlow } from '../src/scheduling/flow/fore
 import { HISTORY_START, HISTORY_WEEKS, flowHistory, openItems, plannedArrivals, weekIndex, weeklyFlow, workdayCounter, workdaysBetween } from '../src/scheduling/flow/history.js';
 import { flowOutlook, reasonText } from '../src/scheduling/flow/outlook.js';
 import { flowPressure } from '../src/scheduling/flow/pressure.js';
-import { createRandom, quantile, seedOf } from '../src/scheduling/flow/random.js';
+import { createRandom, quantile } from '../src/scheduling/flow/random.js';
 import { hazardTable, survivalCurve, survivalDay } from '../src/scheduling/flow/survival.js';
 
 const HOLIDAY_FREE = { timezone: 'Europe/Istanbul', workingWeekdays: [1, 2, 3, 4, 5], holidays: [], exceptions: [] };
@@ -554,7 +554,6 @@ test('görevlerin sırası sonucu değiştirmez', () => {
 test('öngörü girdiyi değiştirmez', () => {
   const tasks = karisikGorevler(9, 200).map((task) => Object.freeze({ ...task, assigneeIds: Object.freeze(task.assigneeIds) }));
   assert.doesNotThrow(() => flowOutlook({ tasks: Object.freeze(tasks), today: TODAY }));
-  assert.equal(seedOf('akis-1'), seedOf('akis-1'));
 });
 
 test('benzer örneği olmayan teslim sıfır gecikme olarak sayılmaz', () => {
@@ -696,7 +695,16 @@ test('gelişi yazılmamış işin bitişi kayıtların başladığı haftadır; 
   assert.equal(found.finished, 40);
   assert.equal(found.forecast, null, 'gelen iş bilinmeden yalnız azalan bir akış öngörülmez');
   assert.deepEqual(found.readiness, { state: 'insufficient', reasons: [{ id: 'arrivals' }] });
-  assert.equal(reasonText(found.readiness.reasons[0]), 'Hiçbir işin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.');
+  assert.equal(reasonText(found.readiness.reasons[0]), 'Kayıtlı haftalarda işlerin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.');
+});
+
+test('kayıtlardan önce gelmiş açık iş, gelişi yazılmamış bitişlerden öngörü kurdurmaz', () => {
+  const bitenler = (gelis) => Array.from({ length: 24 }, (_, index) => gorev(`b${index}`, { created: gelis, finish: -7 * Math.floor(index / 2) }));
+  const eski = gorev('eski', { created: -400 });
+  const found = flowOutlook({ tasks: [eski, ...bitenler(null)], today: TODAY });
+  assert.equal(found.forecast, null, 'gelen iş sıfır sayılıp eriyen bir yığın öngörülmez');
+  assert.equal(found.readiness.reasons[0].id, 'arrivals');
+  assert.ok(flowOutlook({ tasks: [eski, ...bitenler(-120)], today: TODAY }).forecast, 'gelişi bilinen yığın gerçekten eriyorsa öngörü sürer');
 });
 
 test('günü gelmemiş tekrar, geçmişte işlerin geldiği günün bilindiğini göstermez', () => {

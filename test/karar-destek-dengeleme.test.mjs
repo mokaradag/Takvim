@@ -359,14 +359,14 @@ test('başlanan planın kalanı her devirden sonra öneri olarak kalır ve söyl
     const { job, to } = kalan.moves[0];
     problem = { ...problem, jobs: problem.jobs.map((item) => (item.id === job.id ? { ...item, owner: to } : item)) };
     solverAlone = Math.max(solverAlone, verifiedOptions(problem).at(-1).delay);
-    const options = verifiedOptions(problem, null, remainingMoves(kalan, problem));
+    const options = verifiedOptions(problem, null, remainingMoves(plan, problem));
     const next = options[suggestedOption(options)];
     assert.deepEqual([next.delay, next.moves.length], [14, plan.moves.length - adim], `${adim}. devirden sonra`);
     siraylaYap(problem, next);
     assert.deepEqual(options.map((option) => option.moves.length), options.map((option) => option.moves.length).sort((left, right) => left - right));
     assert.ok(options.every((option, index) => !index || option.delay < options[index - 1].delay));
     // Aynı kayıtlar yeniden yüklenince (hiçbir devir yapılmadan) kalan plan yine sürer.
-    assert.equal(remainingMoves(next, problem).length, next.moves.length);
+    assert.equal(remainingMoves(plan, { ...problem }).length, next.moves.length);
     kalan = next;
   }
   assert.ok(solverAlone > 14, 'kalan plan verilmeseydi söylenen sonuca ulaşılamazdı');

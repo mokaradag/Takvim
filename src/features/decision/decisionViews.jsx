@@ -1,5 +1,6 @@
 'use client';
 import { fmt, fmtISO, addDays } from '../../scheduling/dates/index.js';
+import { arrivedIn } from '../../scheduling/flow/outlook.js';
 import { useHome } from '../dashboard/widgets/parts.jsx';
 import { count, share, text } from '../dashboard/widgets/index.jsx';
 import { BREAKDOWNS } from './decisionScope.js';
@@ -49,7 +50,7 @@ export const DECISION_VIEWS = Object.freeze({
     select: ({ outlook, today }) => ({ outlook, today }), finding: ({ outlook }) => flowAnswer(outlook),
     legend: [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ['is-expected', 'Beklenen', forecasted]],
     about: 'İş, oluşturulduğu gün gelmiş sayılır; tekrarlayan iş kendi günü geldiğinde sayılır.',
-    table: ({ outlook, today }) => ({ rows: [...outlook.recent].reverse(), columns: [weekRow(today), count('in', 'Gelen', (week) => week.incoming + week.planned), count('done', 'Biten', (week) => week.done), count('open', 'Açık kalan', (week) => week.open)] })
+    table: ({ outlook, today }) => ({ rows: [...outlook.recent].reverse(), columns: [weekRow(today), count('in', 'Gelen', (week) => arrivedIn(outlook, week), { render: (week) => arrivedIn(outlook, week) ?? '—' }), count('done', 'Biten', (week) => week.done), count('open', 'Açık kalan', (week) => week.open)] })
   },
   risk: {
     View: RiskList, fluid: true, question: 'Hangi teslimler riskli?', area: 'forecast', icon: 'Alert',

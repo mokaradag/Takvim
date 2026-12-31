@@ -23,11 +23,12 @@ function stillInside(previous, problem) {
 /**
  * Sorunun seçenekleri. Küçük sorun çizimle birlikte çözülür. Büyüğü kısa dilimlerle çözülür; bu sırada
  * önceki çözüm, bütün satırları hâlâ kapsamdaysa kendi sorunuyla ekranda kalır. `busy` yeni çözümün beklendiğini söyler.
- * `plans`, en son gösterilen plan ile daha önce başlanan planın kalanıdır: devri yapılan plan sürer, yalnız bakılan seçenek onu unutturmaz.
+ * `plans`, en son gösterilen plan ile daha önce başlanan plandır: devri yapılan plan sürer, yalnız bakılan seçenek onu unutturmaz.
  */
 function useSolution(problem, requested, plans) {
   const instant = Boolean(problem) && problem.jobs.length * problem.people.length <= INSTANT_SIZE;
-  const remaining = useMemo(() => problem && plans.current.reduce((found, plan) => found ?? remainingMoves(plan, problem), null), [problem, plans]);
+  const started = useMemo(() => (problem && plans.current.find((plan) => remainingMoves(plan, problem))) || null, [problem, plans]);
+  const remaining = useMemo(() => started && remainingMoves(started, problem), [started, problem]);
   const ready = useMemo(() => (instant ? { problem, options: verifiedOptions(problem, null, remaining) } : null), [problem, instant, remaining]);
   const [solved, setSolved] = useState(null);
   const sliced = Boolean(problem) && !instant && requested;
@@ -37,7 +38,7 @@ function useSolution(problem, requested, plans) {
     return undefined;
   }, [problem, sliced, remaining]);
   const kept = useMemo(() => (sliced && solved && (solved.problem === problem || stillInside(solved.problem, problem)) ? solved : null), [sliced, solved, problem]);
-  return { ...(ready ?? kept ?? { problem, options: EMPTY }), remaining, busy: sliced && kept?.problem !== problem };
+  return { ...(ready ?? kept ?? { problem, options: EMPTY }), started, busy: sliced && kept?.problem !== problem };
 }
 
 /**
@@ -67,7 +68,7 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     items, members, scope: new Set(tasks.map((task) => String(task.id))), toggled, canAssign: (task) => canAssign(stored.get(task.id)), candidatesFor
   })), [items, stored, members, tasks, toggled, canAssign, candidatesFor, pending]);
   const plans = useRef(EMPTY);
-  const { problem, options, remaining, busy } = useSolution(latest, requested, plans);
+  const { problem, options, started, busy } = useSolution(latest, requested, plans);
   const suggested = suggestedOption(options);
   // Sıra numarası yalnız seçildiği sorunun seçeneklerinde anlamlıdır; sorun değişince öneriye dönülür.
   const step = Math.min(chosen?.problem === problem ? chosen.index : suggested, Math.max(0, options.length - 1));
@@ -80,7 +81,8 @@ export function useBalance({ tasks, people, today, insidePeople }) {
       .sort((left, right) => right.before.delay - left.before.delay || right.before.weeks - left.before.weeks);
     return { ...option, rows, beyond: { before: rows.filter((row) => row.before.overflow).length, after: rows.filter((row) => row.after.overflow).length } };
   }, [problem, options, step, toggled]);
-  useEffect(() => { plans.current = [plan, remaining && { moves: remaining, kept: true }].filter(Boolean); }, [plan, remaining]);
+  // Kalanı gösteren seçenek kendi başına plan sayılmaz; geri alınan devir ancak baştaki plandan anlaşılır.
+  useEffect(() => { plans.current = [!plan?.kept && plan, started].filter(Boolean); }, [plan, started]);
   const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);
   const choose = useCallback((index) => setChosen(index == null ? null : { problem, index }), [problem]);
   /** Büyük ekipte çözüm, Dengeleme gösterilince istenir. */

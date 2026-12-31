@@ -115,6 +115,27 @@ test('girişteki tıklama geçerliyken ya da kurum izin verdiyse açılışta ta
   }
 });
 
+test('açılış isteği beklerken değişen tercih geçerlidir', async (t) => {
+  const { useScreenView: yeniYukleme } = await import('../src/components/shell/useScreenView.js?yukleme=degisen-tercih');
+  const tarayici = browser(t);
+  const iste = document.documentElement.requestFullscreen;
+  let ac;
+  const bekleyen = new Promise((resolve) => { ac = resolve; });
+  document.documentElement.requestFullscreen = async (options) => { await bekleyen; return iste(options); };
+  let screen;
+  const kabuk = mountDom(function Sayfa({ preference }) {
+    const headingRef = React.useRef(null);
+    screen = yeniYukleme({ preference, openAtStart: true, ready: true, headingRef });
+    return React.createElement('h1', { ref: headingRef, tabIndex: -1 }, 'Plan');
+  }, { preference: 'ikisi' });
+  t.after(kabuk.unmount);
+  kabuk.render({ preference: 'tarayici' });
+  ac();
+  await settle();
+  assert.equal(tarayici.isOpen(), true);
+  assert.deepEqual([screen.active, screen.focused], [true, false], 'kenar çubuğu yerinde kalır');
+});
+
 test('tarayıcı tam ekranı açılır, menü yerinde kalır; çıkış düğmesi görünür ve odak başlığa döner', async (t) => {
   const tarayici = browser(t);
   const kabuk = open(t, { preference: 'tarayici' });

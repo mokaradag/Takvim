@@ -49,7 +49,7 @@ function readiness({ weeks, finished, arrivals, quality, partial, backtest }) {
 const REASONS = new Map(Object.entries({
   weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Son ${HISTORY_WEEKS} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
-  arrivals: () => 'Hiçbir işin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.',
+  arrivals: () => 'Kayıtlı haftalarda işlerin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.',
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
   untested: () => 'Öngörü geçmiş haftalarla sınanamadı; ne kadar tuttuğu bilinmiyor.',
   skill: () => 'Geçmişte “bugünkü düzey sürer” demekten daha isabetli olmadı.',
@@ -68,14 +68,17 @@ export function flowBase(items, horizon) {
   const open = openItems(items);
   const weeks = flow.weeks.length - flow.firstWeek;
   const finished = flow.weeks.slice(flow.firstWeek).reduce((sum, week) => sum + week.done, 0);
-  // Gelişi hiç bilinmeyen akış yalnız azalır görünür; bitişler tek başına öngörü kurmaya yetmez.
-  const arrivals = flow.arrivals > 0;
+  // Bitişler tek başına öngörü kurmaya yetmez; kayıtlardan önce gelmiş açık iş de gelişleri bilinir kılmaz.
+  const arrivals = !arrivalsUnknown(flow.weeks.slice(flow.firstWeek), flow.arrivals);
   return {
     items, open, flow, weeks, finished, arrivals,
     fit: arrivals && weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,
     options: { open: open.length, planned: plannedArrivals(items, horizon), seed: MODEL_VERSION }
   };
 }
+
+/** Haftanın gelen iş sayısı; o hafta bitenlerin hiçbirinin geldiği gün bilinmiyorsa sıfır değil `null`dır. */
+export const arrivedIn = ({ flow }, week) => (arrivalsUnknown([week], flow.arrivals) ? null : week.incoming + week.planned);
 
 /** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Bu haftalarda gelişler bilinmiyorsa gelen `null`dır. */
 function weeklyPace(recent, arrivals) {

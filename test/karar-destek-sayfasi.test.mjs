@@ -23,7 +23,7 @@ const { useBalance } = await import('../src/features/decision/useBalance.js');
 const { useAppState } = await import('../src/state/AppStateProvider');
 const { DecisionView } = await import('../src/features/decision/DecisionView.jsx');
 const { DECISION_VIEWS, applicableQuestions } = await import('../src/features/decision/decisionViews.jsx');
-const { deliveryLane } = await import('../src/features/decision/flowLanes.jsx');
+const { controlLane, deliveryLane, flowLane } = await import('../src/features/decision/flowLanes.jsx');
 const { OUTLOOK_WIDGETS } = await import('../src/features/decision/outlookWidgets.jsx');
 const { HOME_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
 const { REPORT_VIEWS } = await import('../src/features/reports/reportViews.jsx');
@@ -789,6 +789,15 @@ test('gelişi bilinmeyen kol temposuyla birlikte kayıt yok diye anlatılmaz', a
   assert.ok(ipucu.includes('Haftada 1 iş bitti; gelen işlerin günü yazılı olmadığından net akış bilinmiyor.') && !ipucu.includes('kayıt yok'), ipucu);
 });
 
+test('gelişi bilinmeyen haftalar tabloda ve ipucunda sıfır iş gelmiş gibi yazılmaz', () => {
+  const model = outlook([gorev('eski', { created: -100 }), ...Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { finish: -7 * index }))]);
+  const gelen = (sonuc) => { const { rows, columns } = DECISION_VIEWS.rates.table({ outlook: sonuc, today: TODAY }); return columns.find(({ key: id }) => id === 'in').render(rows[0]); };
+  assert.equal(gelen(model), '—');
+  assert.deepEqual(flowLane({ outlook: model, past: 12 }).rows(0).map(([, value]) => value), ['—', 1]);
+  assert.equal(controlLane({ outlook: model, measure: 'incoming', past: 12 }).rows(0)[0][1], '—');
+  assert.equal(typeof gelen(outlook()), 'number');
+});
+
 test('hafta ve termin sütunları ekrandaki tarihle süzülür ve sıralanır', () => {
   const model = outlook();
   const hafta = DECISION_VIEWS.rates.table({ outlook: model, today: TODAY });
@@ -799,7 +808,7 @@ test('hafta ve termin sütunları ekrandaki tarihle süzülür ve sıralanır', 
   assert.equal(sutun.value(termin.rows[0]), termin.rows[0].item.task.targetFinish);
 });
 
-test('başlanan plan, yalnız bakılan seçenek ve veri yenilemesinden sonra da seçeneklerde durur', async (t) => {
+test('başlanan plan veri yenilenince durur, yalnız bakılan seçenek onu unutturmaz, geri alınan devir onu bitirir', async (t) => {
   let denge;
   const Sonda = () => {
     const { tasks, people } = useAppState();
@@ -823,6 +832,11 @@ test('başlanan plan, yalnız bakılan seçenek ve veri yenilemesinden sonra da 
     await settle();
     assert.equal(kalan(), moves.length - 1, `${secenek}. seçeneğe bakmak planı unutturmaz`);
   }
+  act(() => denge.choose(0));
+  page.update({}, { tasks: [...TASKS] });
+  await settle();
+  assert.equal(kalan(), undefined, 'geri alınan devrin planı sürmez');
+  assert.equal(denge.plan.moves.length, moves.length, 'baştaki öneriye dönülür');
 });
 
 test('şerit adının üstünde hafta seçilmez; daralan çizimde görünmeyen hafta seçili kalmaz', (t) => {

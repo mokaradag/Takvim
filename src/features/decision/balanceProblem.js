@@ -119,8 +119,8 @@ function* reachableOrder(moves, start) {
 }
 
 /**
- * Yapılmaya başlanan planın kalanı, yeni sorunun işleriyle. Planın en az bir devri yapılmış ve ötekiler hâlâ yapılabiliyor
- * olmalıdır; arada başka bir şey değiştiyse `null` döner ve yalnız yeni çözüm gösterilir.
+ * Yapılmaya başlanan planın kalanı, yeni sorunun işleriyle. `plan` baştaki bütün devirleri taşır: en az biri yapılmış ve
+ * ötekiler hâlâ yapılabiliyor olmalıdır. Yapılan devir geri alındıysa ya da başka bir şey değiştiyse `null` döner.
  */
 export function remainingMoves(plan, problem) {
   const jobs = new Map(problem.jobs.map((job) => [job.id, job]));
@@ -131,7 +131,7 @@ export function remainingMoves(plan, problem) {
     if (job?.owner !== from || !job.candidates?.has(to)) return null;
     left.push({ job, from, to });
   }
-  return left.length && (plan.kept || left.length < plan.moves.length) ? left : null;
+  return left.length && left.length < plan.moves.length ? left : null;
 }
 
 /** Kalan plan, ondan az ya da eşit devirle daha iyisi yoksa seçeneklerin arasına girer; geride bıraktığı seçenekler düşer. */

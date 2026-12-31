@@ -1,5 +1,6 @@
 import { decimal, range, usualRange, whole } from './decisionText.js';
 import { niceTicks } from './TimeChart.jsx';
+import { arrivedIn } from '../../scheduling/flow/outlook.js';
 
 /**
  * Zaman çizgisinin şeritleri. Renk ve çizgi her yerde aynı işi anlatır:
@@ -93,7 +94,7 @@ export function flowLane({ outlook, past, height, scenario = null }) {
     id: 'flow', title: 'Gelen ve biten', height,
     rows: (offset) => {
       const week = at(offset);
-      if (week) return [['Gelen', week.incoming + week.planned, 'is-incoming'], ['Biten', week.done, 'is-done']];
+      if (week) return [['Gelen', arrivedIn(outlook, week) ?? '—', 'is-incoming'], ['Biten', week.done, 'is-done']];
       const next = future[offset - 1];
       return next ? [['Beklenen gelen', range(next.incoming), 'is-incoming'], ['Beklenen biten', range(next.done), 'is-done']] : [['Gelen, biten', 'Kayıt yok']];
     },
@@ -194,7 +195,7 @@ export function controlLane({ outlook, measure, past, height }) {
     rows: (offset) => {
       const week = values[values.length - 1 + offset];
       const signal = signals.get(values.length - 1 + offset);
-      return week ? [[label, week[measure], measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', usualRange(limits)]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
+      return week ? [[label, measure === 'incoming' ? arrivedIn(outlook, outlook.recent.at(offset - 1)) ?? '—' : week.done, measure === 'incoming' ? 'is-incoming' : 'is-done'], ...(limits ? [['Olağan aralık', usualRange(limits)]] : []), ...(signal ? [['Durum', signal.kind === 'spike' ? 'Olağan aralığın dışında' : 'Sekiz hafta aynı yanda']] : [])] : [[label, 'Kayıt yok']];
     },
     draw: ({ xEnd, step, height: size, left, right }) => {
       const ticks = niceTicks(max);
