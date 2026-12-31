@@ -821,6 +821,7 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   değiştirmez; başka bileşene dönüştürülmez.
 - **Geçmiş gün sayımı.** Günlük eğriler, görevin o günkü hedef tarihini ve bitişini kullanır: sonradan değişen hedef
   denetim kaydından geri okunur (`targetFinishHistory`), bitiş günü yazılmamış görevde kapanış denetim gününden alınır.
+  Termini bir kez gelen görev sonradan ertelense de birikimli eğride gelmiş sayılır.
 - **Grafik ölçüsü.** `sunum.grafik_olcusu` bütün belge için geçerlidir: `uyarlanir` (varsayılan), `normal`, `kompakt`.
   Yükseklik veri yoğunluğundan gelir (`reportChartLayout`); art arda ve aynı yerde duran iki kısa grafik yan yana dizilir
   (`reportComponentRows`). Halka, pasta, zaman çizelgesi, uzun adlı ya da göstergesi uzun grafik yan yana gelmez.

@@ -476,6 +476,22 @@ test('termini gelen eğrisi: sonradan oluşturulan görev geçmişteki hedef gü
   for (const [gun, deger] of once) assert.equal(sonra.get(gun), deger - (gun >= gorev.hedef_bitis && gun < '2026-11-25' ? 1 : 0), gun);
 });
 
+test('termini gelen eğrisi: termini geldikten sonra ertelenen görev gelmiş kalır, gelmeden ertelenen yeni gününde sayılır', async () => {
+  const gorev = AY.gorevler.find((item) => item.durum !== 'done' && item.olusturma < '2026-11-01' && item.hedef_bitis > '2026-12-05');
+  const once = await gunSonu('termini_gelen_birikimli');
+  assert.ok(once.size > 3);
+  const ertelenen = async (degisim) => {
+    const seed = monthlyTeamReportSeed();
+    denetimKaydi(seed, gorev, degisim, { TargetFinish: '2026-11-12' }, { TargetFinish: gorev.hedef_bitis });
+    return gunSonu('termini_gelen_birikimli', seed);
+  };
+  const [gectikten, gelmeden] = [await ertelenen('2026-11-20T09:00:00.000Z'), await ertelenen('2026-11-05T09:00:00.000Z')];
+  for (const [gun, deger] of once) {
+    assert.equal(gectikten.get(gun), deger + (gun >= '2026-11-12' ? 1 : 0), gun);
+    assert.equal(gelmeden.get(gun), deger, gun);
+  }
+});
+
 test('üretilen bileşen sınırı dolu bölüme sunucu grafiği eklenmez', async () => {
   await uret({}, async ({ view, pkg }) => {
     const sinir = composition.REPORT_GENERATED_COMPONENT_LIMITS.perSection;

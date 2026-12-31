@@ -1797,8 +1797,10 @@ export async function buildExecutiveReportEvidence({
         const [closed, reopened] = closedBetween.get(task.id) ?? [];
         return !closed || day < closed || day >= reopened;
       };
+      const targetChanges = new Map([...transitions.values()]
+        .map((entry) => [entry.taskId, entry.targetFinishHistory.map(({ at, before }) => ({ changedDay: auditDay(at), before }))]));
       const targetOn = (task, day) => {
-        const next = transitions.get(task.id)?.targetFinishHistory.find(({ at }) => auditDay(at) > day);
+        const next = targetChanges.get(task.id)?.find(({ changedDay }) => changedDay > day);
         return next ? next.before : task.targetFinish;
       };
       const stock = (day) => {
@@ -1821,6 +1823,13 @@ export async function buildExecutiveReportEvidence({
         _metricKey: `${olcu}:${day}`, tur: 'olcu', kaynak: 'rota_task_analytics', olcu, deger: value(day), ...scope,
         donem: { baslangic: start ?? day, bitis: day }, tamlik: 'complete'
       }));
+      const periodDays = [];
+      for (let day = baslangic; day <= days.at(-1); day = addDays(day, 1)) periodDays.push(day);
+      // Termini bir kez gelen görev sonradan ertelense de gelmiş kalır; birikimli eğri geriye düşmez.
+      const dueDays = visibleTasks.map((task) => periodDays.find((day) => {
+        const target = targetOn(task, day);
+        return !(task.createdDay > day) && target >= baslangic && target <= day;
+      }));
       const [open, late] = stock(snapshotDay);
       // Bitiş günü bilinmeyen görev son değişikliğinden sonra bitmiş olamaz; ilk günden önce değiştiyse her günde kapalıdır.
       const historyKnown = visibleTasks.every((task) => task.status !== 'done' || finishedDay(task) || auditDay(task.updatedAt) <= days[0]);
@@ -1832,8 +1841,7 @@ export async function buildExecutiveReportEvidence({
       }
       if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {
         chartMetrics.push([
-          ...series(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => (
-            until(visibleTasks.filter((task) => !(task.createdDay > day)).map((task) => task.targetFinish), day))),
+          ...series(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => until(dueDays, day)),
           ...series(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day))
         ]);
       }
