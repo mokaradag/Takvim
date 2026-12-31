@@ -444,7 +444,7 @@ test('olağan oynamada yanlış uyarı seyrektir', () => {
 });
 
 test('birikim, net akışın %80 aralığı sıfırın üstündeyse söylenir', () => {
-  const week = (incoming, done, open = 50) => ({ incoming, planned: 0, done, open });
+  const week = (incoming, done, open = 50) => ({ incoming, planned: 0, done, dated: incoming + done, open });
   const weeks = (rows) => ({ weeks: rows, firstWeek: 0 });
   // Farklar 1 ve 3: ortalama 2, sapma √(12/11), aralık 1,363 · sapma / √12.
   const growing = flowPressure(weeks(Array.from({ length: 12 }, (_, index) => week(index % 2 ? 6 : 8, 5))));
@@ -466,6 +466,15 @@ test('yalnız bitişi bilinen geçmiş, işler eriyor diye okunmaz', () => {
   assert.equal(flowPressure(flow).state, 'unknown');
   const dated = weeklyFlow(kayitlar(Array.from({ length: 40 }, (_, index) => gorev(`g${index}`, { created: -index * 5 - 3, finish: -index * 5 }))));
   assert.notEqual(flowPressure(dated).state, 'unknown');
+});
+
+test('gösterilen haftalardan önce bitmiş işin geliş günü, bu haftaların eridiğine kanıt olmaz', () => {
+  const bitenler = (gelis) => Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { created: gelis, finish: -index * 7 }));
+  const eski = gorev('eski', { created: -140, finish: -140 });
+  const bilinmeyen = weeklyFlow(kayitlar([eski, ...bitenler(null)]));
+  assert.equal(bilinmeyen.arrivals, 1, 'eski işin gelişi biliniyor');
+  assert.equal(flowPressure(bilinmeyen).state, 'unknown');
+  assert.equal(flowPressure(weeklyFlow(kayitlar([eski, ...bitenler(-120)]))).state, 'shrinking', 'gelişi bilinen birikmiş iş gerçekten eriyor');
 });
 
 /* ── Ortak sonuç ─────────────────────────────────────────────── */

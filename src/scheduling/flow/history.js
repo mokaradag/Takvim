@@ -121,10 +121,11 @@ export const weekIndex = (day, count = HISTORY_WEEKS) => count - 1 - Math.floor(
  * "sıfır iş" değil "kayıt yok" demektir ve hiçbir hesaba girmez.
  *
  * Geliş günü yazılmamış iş gelen sayılmaz, ama bitene dek açık işin içindedir;
- * her haftanın açığı böylece bir öncekinden gelen ve bitenle tutar.
+ * her haftanın açığı böylece bir öncekinden gelen ve bitenle tutar. Haftanın `dated`
+ * değeri, geldiği gün bilinen işlerin o haftaki gelişi ve bitişidir.
  */
 export function weeklyFlow(items, count = HISTORY_WEEKS) {
-  const weeks = Array.from({ length: count }, (_, index) => ({ end: (index - count + 1) * 7, incoming: 0, planned: 0, done: 0, open: 0 }));
+  const weeks = Array.from({ length: count }, (_, index) => ({ end: (index - count + 1) * 7, incoming: 0, planned: 0, done: 0, dated: 0, open: 0 }));
   const start = weeks[0].end - 6;
   const changes = new Array(count).fill(0);
   let before = 0;
@@ -140,6 +141,7 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
     else {
       const index = weekIndex(arrival, count);
       weeks[index][planned ? 'planned' : 'incoming'] += 1;
+      weeks[index].dated += 1;
       changes[index] += 1;
       first = Math.min(first, index);
     }
@@ -150,6 +152,7 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
     }
     const index = weekIndex(finish, count);
     weeks[index].done += 1;
+    if (dated) weeks[index].dated += 1;
     changes[index] -= 1;
     // Gelişi yazılmamış işin bitişi de günü bilinen bir kayıttır.
     first = Math.min(first, index);
