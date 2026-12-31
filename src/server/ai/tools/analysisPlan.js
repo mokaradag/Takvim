@@ -1338,9 +1338,12 @@ function budgetDetails(analysis) {
   return ['$.analysis.focus:requestBudget'];
 }
 
-/** Bölümlerin okuma bütçesinde tuttuğu yer: öngörünün bölümleri aynı araç çağrısının yüzleridir, aynı kapsamda tek okumadır. */
+/** Bölümün okuma kimliği: öngörünün bölümleri aynı araç çağrısının yüzleridir, aynı kapsamda tek okumadır; öteki bölümde `null`. */
+export const sharedReadKey = (part) => (part.population?.tool === 'rota_work_forecast' ? JSON.stringify([part.entities ?? [], part.filters ?? {}]) : null);
+
+/** Bölümlerin okuma bütçesinde tuttuğu yer. */
 export function plannedReads(parts) {
-  return new Set(parts.map((part, index) => (part.population?.tool === 'rota_work_forecast' ? JSON.stringify([part.entities ?? [], part.filters ?? {}]) : index))).size;
+  return new Set(parts.map((part, index) => sharedReadKey(part) ?? index)).size;
 }
 
 function expandWith(analysis, base, today = null, detail = null, chart = null, charts = null, reserve = 0, original = false, optionalFits = () => true) {

@@ -7,6 +7,7 @@ import { invalidArguments } from '../toolErrors.js';
 import { buildCardPopulation } from './cardPopulation.js';
 import { readCalendar } from './rotaToolStore.js';
 import { DATE_PROPERTY, dataText, ID_PROPERTY, LIMIT_PROPERTY, PERSON_SICIL_PROPERTY, projectRef, searchedScope, workingCalendar } from './rotaToolSupport.js';
+import { orderRows } from './rowOrder.js';
 import { loadFilteredFacts } from './taskTools.js';
 import { addDays, daysBetween, normalizeTaskFilters, TEAM_LEVELS } from './taskFacts.js';
 
@@ -20,6 +21,9 @@ const CALENDAR_REACH = 800;
 /** Hesaba uygun geçmişin durumu; gerekçesi Karar Destek sayfasındaki cümledir. */
 const READINESS = Object.freeze({ ready: 'Yeterli geçmiş var', limited: 'Sınırlı güven', insufficient: 'Yetersiz geçmiş' });
 
+/** Teslim satırlarının istekten kurulabilen sırası; verilmezse en olası gecikme başta kalır. */
+const RISK_ORDERS = Object.freeze({ 'task.lateProbability': ({ risk }) => risk.probability * 100 });
+
 const oneDecimal = (value) => Math.round(value * 10) / 10;
 
 const workForecast = {
@@ -27,6 +31,7 @@ const workForecast = {
   version: 1,
   topic: 'forecast',
   evidenceKind: 'forecast',
+  rowOrders: Object.keys(RISK_ORDERS),
   authorization: 'Yalnızca görünür görevler; ekip kapsamı yönetim kapsamı ister. Sorumlu kimliği dönmez; kısmi projede proje bütününü temsil etmez.',
   description: 'Geçmiş akıştan ÖNGÖRÜ: açık iş sayısının önümüzdeki haftalarda nereye varacağı (ortanca ve %80 aralık), haftada gelen ve biten iş, 14 gün içindeki teslimlerin gecikme olasılığı ve kaçının gecikebileceği. "İşler birikecek mi", "yetişir miyiz", "hangi teslim gecikebilir", "tempo yeterli mi" gibi geleceğe dönük sorularda kullanın. Hesap Karar Destek sayfasıyla ortaktır; geçmiş yetersizse öngörü dönmez. Kesin tarih ya da neden söylemez.',
   parameters: {
@@ -63,7 +68,9 @@ const workForecast = {
     const end = forecast?.at(-1).open;
     const due = outlook.risks.filter(({ item }) => item.due < RISK_DAYS);
     const measured = due.filter(({ risk }) => risk);
-    const page = measured.slice(0, limit).map(({ item, risk }) => ({
+    const ordering = orderRows(measured, { order: call.rowOrder, values: RISK_ORDERS });
+    const head = ordering.rows.slice(0, limit);
+    const page = head.map(({ item, risk }) => ({
       taskId: item.task.id, title: dataText(item.task.title, 160), project: projectRef(projects.get(item.task.projectId), item.task.projectId),
       targetFinish: item.task.targetFinish, lateProbabilityPercent: risk.probability * 100
     }));
@@ -72,7 +79,7 @@ const workForecast = {
       cardPopulation: (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, { projects, assignees, today: call.today, sets: [
         ['data.openNow', open.map(({ task }) => task)], ['data.dueNext14Days', due.map(({ item }) => item.task)]
       ] }),
-      ...(complete ? {} : { rankingBoundary: {
+      ...(ordering.order ? { rowOrder: ordering.order, ...ordering.boundary(head, 'atRisk') } : complete ? {} : { rankingBoundary: {
         collection: 'atRisk', metric: 'task.lateProbability', order: 'desc', returnedCount: page.length, nextValue: measured[page.length].risk.probability * 100
       } }),
       data: {

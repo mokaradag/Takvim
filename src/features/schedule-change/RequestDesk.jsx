@@ -53,6 +53,7 @@ export function RequestDesk({
   const doneRef = useRef(null);
   const openerRef = useRef(null);
   const openSequence = useRef(0);
+  const preview = useRef(null);
 
   const focusNext = useRef(false);
   useEffect(() => () => { openSequence.current += 1; }, [scopeKey]);
@@ -81,7 +82,10 @@ export function RequestDesk({
   // Kararı verilen satır listeden çıkar; odak sonucu söyleyen satıra geçer.
   useEffect(() => { if (done) doneRef.current?.focus(); }, [done]);
   const chosen = record && requestInboxRow(record);
-  const shown = chosen || (inline && !table && !(targetPending && target) ? displayed[0] : null) || null;
+  // Kendiliğinden açılan ilk kayıt, sıra değişse de aynı listede kaldıkça ekranda durur.
+  const previewed = preview.current?.scopeKey === scopeKey ? displayed.find((row) => row.key === preview.current.key) : null;
+  const shown = chosen || (inline && !table && !(targetPending && target) ? previewed ?? displayed[0] : null) || null;
+  useEffect(() => { preview.current = shown && { scopeKey, key: shown.key }; });
   useEffect(() => {
     if (focusNext.current) {
       focusNext.current = false;

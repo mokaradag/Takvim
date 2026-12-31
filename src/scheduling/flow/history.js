@@ -129,10 +129,12 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
   const changes = new Array(count).fill(0);
   let before = 0;
   let undated = 0;
+  let arrivals = 0;
   let first = count;
   for (const { arrival, finish, planned } of items) {
     if (arrival > 0) continue;
     const dated = arrival != null;
+    if (dated) arrivals += 1;
     if (!dated) undated += 1;
     else if (arrival < start) before += 1;
     else {
@@ -143,8 +145,7 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
     }
     if (finish == null) continue;
     if (finish < start) {
-      if (dated) before -= 1;
-      else undated -= 1;
+      if (dated) { before -= 1; arrivals -= 1; } else undated -= 1;
       continue;
     }
     const index = weekIndex(finish, count);
@@ -156,7 +157,8 @@ export function weeklyFlow(items, count = HISTORY_WEEKS) {
   let open = before + undated;
   weeks.forEach((week, index) => { open += changes[index]; week.open = open; });
   // Pencereden önce gelmiş iş yalnız açılış stokudur; kayıtların başladığı haftayı öne çekmez.
-  return { weeks, firstWeek: first };
+  // `arrivals`: bu haftalarda yer alan, geldiği gün bilinen iş sayısı; günü gelmemiş tekrar geçmişe kanıt değildir.
+  return { weeks, firstWeek: first, arrivals };
 }
 
 /** Önümüzdeki haftalarda günü gelecek, bugünden bilinen tekrarlar. İlk hafta yarın başlar. */

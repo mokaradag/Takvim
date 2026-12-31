@@ -1,11 +1,11 @@
 'use client';
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { ColumnHead } from '../../components/useTableColumns.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { Avatar } from '../../components/ui.jsx';
 import { RequestStatus } from './requestParts.jsx';
-import { dateTime, groupRequestRows, requestClock, requestTime } from './requestInboxPresentation.js';
+import { dateTime, groupRequestRows, requestClock, requestMoment, requestTime } from './requestInboxPresentation.js';
 
 const ROW_ICONS = { SCHEDULE_REQUEST: Icons.Calendar, ASSIGNMENT_COORDINATION: Icons.UserPlus };
 
@@ -13,8 +13,10 @@ function Unread({ row }) {
   return row.unread ? <span className="request-unread" title="Yeni"><span className="sr-only">Yeni</span></span> : null;
 }
 
-function InboxRow({ row, current, onOpen, time = requestTime }) {
+/** `moment`: satırda saati yazılan an; `time`: anın yazılışı. */
+function InboxRow({ row, current, onOpen, moment = row.createdAt, time = requestTime }) {
   const Mark = ROW_ICONS[row.source];
+  const sent = dateTime(row.createdAt);
   return (
     <li>
       <button type="button" className="request-row" data-unread={row.unread || undefined} aria-current={current || undefined} onClick={(event) => onOpen(row, event.currentTarget)}>
@@ -25,7 +27,7 @@ function InboxRow({ row, current, onOpen, time = requestTime }) {
           <small>{row.own ? row.projectLabel : row.taskTitle}</small>
         </span>
         <em>
-          <time dateTime={row.createdAt || undefined} title={dateTime(row.createdAt)}>{time(row.createdAt)}</time>
+          <time dateTime={moment || undefined} title={moment === row.createdAt ? sent : `Karar: ${dateTime(moment)}, gönderim: ${sent}`}>{time(moment)}</time>
           <Unread row={row} />
           {!row.actionable && <RequestStatus icon={row.statusIcon} label={row.statusLabel} />}
         </em>
@@ -55,11 +57,16 @@ function RequestGroup({ group, open, onToggle, children }) {
 /** Güne ya da kişiye göre gruplanmış gelen kutusu. Kapatılan grup sayfa açık kaldıkça kapalı durur. */
 function GroupedRequests({ rows, grouping, openKey, onOpen }) {
   const [closed, setClosed] = useState([]);
-  const time = grouping === 'gun' ? requestClock : requestTime;
-  return groupRequestRows(rows, grouping).map((group) => (
+  const groups = groupRequestRows(rows, grouping);
+  const current = groups.find((group) => group.rows.some((row) => row.key === openKey))?.key;
+  // Ayrıntısı açılan talebin satırı kapalı grupta kalmaz ("Sıradaki talep" başka gruba geçebilir).
+  useEffect(() => { setClosed((keys) => (keys.includes(current) ? keys.filter((key) => key !== current) : keys)); }, [current, openKey]);
+  // Gün başlığının altında saat yeter; karar bekleyenler birden çok günden gelir.
+  const dayOf = (row) => (grouping === 'gun' && !row.actionable ? { moment: requestMoment(row), time: requestClock } : {});
+  return groups.map((group) => (
     <RequestGroup key={group.key} group={group} open={!closed.includes(group.key)}
       onToggle={() => setClosed((keys) => (keys.includes(group.key) ? keys.filter((key) => key !== group.key) : [...keys, group.key]))}>
-      {group.rows.map((row) => <InboxRow key={row.key} row={row} current={row.key === openKey} onOpen={onOpen} time={time} />)}
+      {group.rows.map((row) => <InboxRow key={row.key} row={row} current={row.key === openKey} onOpen={onOpen} {...dayOf(row)} />)}
     </RequestGroup>
   ));
 }

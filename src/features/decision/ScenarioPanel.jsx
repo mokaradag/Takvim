@@ -148,7 +148,7 @@ export function RecoveryPlan({ outlook, goal }) {
       </ul>
       <p>
         {reached ? 'Açık iş bugün bu düzeyde; olasılık orada kalmanın olasılığıdır. ' : chance.week ? `Orta yol bu düzeye ${chance.week}. haftada iniyor. ` : ''}
-        {chance.probability < 0.8 && !tempo ? 'Denenen tempo aralığında %80 olasılığa ulaşılamıyor; hedefi yükseltin ya da gelen işi azaltmayı deneyin.' : 'Dik çizgi %80 olasılığı gösterir.'}
+        {chance.probability < 0.8 && !tempo ? `Denenen tempo aralığında %80 olasılığa ulaşılamıyor; ${reached ? '' : 'hedefi yükseltin ya da '}gelen işi azaltmayı deneyin.` : 'Dik çizgi %80 olasılığı gösterir.'}
       </p>
     </div>
   );

@@ -354,6 +354,14 @@ function forecastSentences({ entries, used }, { scope, scopeName, locale, qualif
           : `${head} geciken sayısı büyük olasılıkla ${lateLow.value === lateHigh.value ? shown(lateHigh) : between(lateLow, lateHigh)} olur`);
     spend(...lates);
   }
+  // Teslim cümlesine girmeyen ölçülebilen teslim sayısı da kendi 14 günüyle söylenir; öngörünün ufku başkadır.
+  const counted = find('measuredDeliveries');
+  if (known(counted)) {
+    say('', counted.value === 0 ? (en ? 'none of the open tasks due in the next 14 days has a delay estimate' : 'önümüzdeki 14 günde terminli işlerin hiçbiri için gecikme tahmini yok')
+      : en ? `${shown(counted)} open ${englishTasks(counted)} due in the next 14 days ${counted.value === 1 ? 'has' : 'have'} a delay estimate`
+        : `önümüzdeki 14 günde terminli işlerden ${shown(counted)} tanesi için gecikme tahmini var`);
+    spend(counted);
+  }
   const alone = entries.some((entry) => !used.has(entry) && !entry.rel.includes('.'));
   if (!today && (sentences.length || alone)) sentences.unshift(`${en ? 'Scope' : 'Kapsam'}: ${scopeName}${qualifiers}.`);
   if (info?.partial) sentences.push(en ? 'Access is partial. Only visible tasks are counted.' : 'Erişim kısmi. Yalnız görünen işler sayıldı.');

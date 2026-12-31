@@ -460,6 +460,14 @@ test('birikim, net akışın %80 aralığı sıfırın üstündeyse söylenir', 
   assert.deepEqual([unknown.state, unknown.net], ['unknown', undefined]);
 });
 
+test('yalnız bitişi bilinen geçmiş, işler eriyor diye okunmaz', () => {
+  const flow = weeklyFlow(kayitlar(Array.from({ length: 40 }, (_, index) => gorev(`b${index}`, { finish: -index * 5 }))));
+  assert.equal(flow.arrivals, 0);
+  assert.equal(flowPressure(flow).state, 'unknown');
+  const dated = weeklyFlow(kayitlar(Array.from({ length: 40 }, (_, index) => gorev(`g${index}`, { created: -index * 5 - 3, finish: -index * 5 }))));
+  assert.notEqual(flowPressure(dated).state, 'unknown');
+});
+
 /* ── Ortak sonuç ─────────────────────────────────────────────── */
 
 test('yetersiz geçmişte öngörü sıfır değil, yoktur; gerekçesi yazılır', () => {
@@ -659,6 +667,14 @@ test('gelişi yazılmamış işin bitişi kayıtların başladığı haftadır; 
   assert.equal(found.forecast, null, 'gelen iş bilinmeden yalnız azalan bir akış öngörülmez');
   assert.deepEqual(found.readiness, { state: 'insufficient', reasons: [{ id: 'arrivals' }] });
   assert.equal(reasonText(found.readiness.reasons[0]), 'Hiçbir işin geldiği gün yazılı değil; öngörü için gelen iş de bilinmelidir.');
+});
+
+test('günü gelmemiş tekrar, geçmişte işlerin geldiği günün bilindiğini göstermez', () => {
+  const tasks = Array.from({ length: 40 }, (_, index) => gorev(`s${index}`, { finish: -index * 5 }));
+  tasks.push(gorev('tekrar', { created: -40, recurrenceParentId: 'd', recurrenceOccurrenceDate: '2027-01-05' }));
+  const found = flowOutlook({ tasks, today: TODAY });
+  assert.equal(found.forecast, null);
+  assert.deepEqual(found.readiness, { state: 'insufficient', reasons: [{ id: 'arrivals' }] });
 });
 
 test('geçersiz gün taşmaz ve erken tamamlanan tekrar geçmişte bilinen gününde görünür', () => {

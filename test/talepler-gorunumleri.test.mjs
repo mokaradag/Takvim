@@ -12,6 +12,7 @@ const { ScheduleRequestsView } = await import('../src/features/schedule-change/S
 const { AssignmentCoordinationView } = await import('../src/features/assignment-coordination/AssignmentCoordinationView.jsx');
 const { resolveRequestGrouping, resolveRequestsView } = await import('../src/features/schedule-change/requestsViews.js');
 const { scheduleImpact } = await import('../src/features/schedule-change/requestImpact.js');
+const { RequestList } = await import('../src/features/schedule-change/RequestList.jsx');
 const { groupRequestRows, requestInboxRow, requestTime } = await import('../src/features/schedule-change/requestInboxPresentation.js');
 const { datePresetRange, dateMatchesFilter } = await import('../src/components/dateMatchesFilter.js');
 
@@ -530,9 +531,20 @@ const GRUP_KAYITLARI = [
 test('kayıtlar güne göre en yeni günden, kişiye göre talebin öteki ucuna göre gruplanır', () => {
   const rows = GRUP_KAYITLARI.map(requestInboxRow);
   const shape = (grouping) => groupRequestRows(rows, grouping, GRUP_BUGUN).map((group) => [group.label, group.rows.map((row) => row.item.id)]);
-  assert.deepEqual(shape('gun'), [['Bugün', ['yeni']], ['Dün', ['dun', 'giden']], [shape('gun')[2][0], ['eski']], ['Tarihi bilinmeyen', ['gunsuz']]]);
+  assert.deepEqual(shape('gun'), [['Kararınızı bekliyor', ['eski']], ['Bugün', ['yeni']], ['Dün', ['dun', 'giden']], ['Tarihi bilinmeyen', ['gunsuz']]]);
   assert.deepEqual(shape('kisi'), [['Ömer Şahin', ['yeni', 'giden']], ['Çiğdem Işık', ['eski', 'dun']], ['Adı bilinmeyen kişi', ['gunsuz']]]);
   assert.deepEqual(['gun', 'kisi', 'yok', 'baska', undefined].map(resolveRequestGrouping), ['gun', 'kisi', 'yok', 'gun', 'gun']);
+});
+
+test('sonuçlanan kayıt karar gününde durur; aynı adlı kişilerin grupları sicille ayrılır', () => {
+  const rows = [
+    coordination('eski-karar', { createdAt: '2026-10-01T09:00:00+03:00', decidedAt: '2026-10-15T10:20:00+03:00', status: 'APPROVED', actionable: false, requesterName: 'Ayşe Yılmaz', requesterSicil: '301' }),
+    coordination('dunku', { createdAt: '2026-10-14T09:00:00+03:00', decidedAt: '2026-10-14T11:00:00+03:00', status: 'APPROVED', actionable: false, requesterName: 'Ayşe Yılmaz', requesterSicil: '302' }),
+    coordination('tek', { createdAt: '2026-10-13T09:00:00+03:00', status: 'APPROVED', actionable: false, requesterName: 'Ömer Şahin', requesterSicil: '202' })
+  ].map(requestInboxRow);
+  const shape = (grouping) => groupRequestRows(rows, grouping, GRUP_BUGUN).map((group) => [group.label, group.rows.map((row) => row.item.id)]);
+  assert.deepEqual(shape('gun').slice(0, 2), [['Bugün', ['eski-karar']], ['Dün', ['dunku']]]);
+  assert.deepEqual(shape('kisi'), [['Ayşe Yılmaz (301)', ['eski-karar']], ['Ayşe Yılmaz (302)', ['dunku']], ['Ömer Şahin', ['tek']]]);
 });
 
 test('koordinasyon gelen kutusu gruplanır, grup kapanır; önizleme ekrandaki ilk kaydı açar', async (t) => {
@@ -561,4 +573,23 @@ test('koordinasyon gelen kutusu gruplanır, grup kapanır; önizleme ekrandaki i
   assert.equal(visible(), 5);
   click(button('Gün', view.host.querySelector('[aria-label="Gruplama"]')));
   assert.deepEqual(chosen, ['gun']);
+  // Kendiliğinden açılan kayıt gruplama değişince yerinde kalır, kapalı gruba tıklanmadan geçilince grup açılır.
+  view.render({ view: 'kutu', grouping: 'gun', onGroupingChange() {} });
+  await loaded();
+  assert.match(view.host.querySelector('.request-pane').textContent, /Görev yeni/);
+  assert.equal(heads()[0].querySelector('span').textContent, 'Kararınızı bekliyor');
+});
+
+test('sıradaki talep kapalı gruptaysa grup açılır', async (t) => {
+  const items = [dateRequest('1', { requesterName: 'Çiğdem Işık', requesterSicil: '201' }), dateRequest('2', { requesterName: 'Ömer Şahin', requesterSicil: '202' })];
+  const rows = items.map(requestInboxRow);
+  const list = (openKey) => ({ rows, openKey, grouping: 'kisi', label: 'Talepler', onOpen() {} });
+  const view = mountDom(RequestList, list(rows[0].key));
+  t.after(() => view.unmount());
+  const states = () => [...view.host.querySelectorAll('h3 > button')].map((node) => node.getAttribute('aria-expanded'));
+  const second = [...view.host.querySelectorAll('h3 > button')].findIndex((node) => node.textContent.includes('Ömer'));
+  click(view.host.querySelectorAll('h3 > button')[second]);
+  assert.equal(states()[second], 'false');
+  view.render(list(rows[1].key));
+  assert.deepEqual(states(), ['true', 'true']);
 });

@@ -36,7 +36,7 @@ import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, rankPlan, REQUEST_
 import { EVIDENCE_TEXT_FIELDS, METRICS, metricEntityType, metricPaths, rowCollections } from '../../../domain/ai/claimableEvidence.js';
 import { layerAspectLabel, PLANNER_INTENTS, PLANNER_LIMITS, plannerTopicLabel, renderDependentLimit, renderLayerOmissions, renderOverlappingSeries, renderPartUnavailable, renderPlannerAbstention, renderChartUnavailable, renderChartTypeUnavailable, renderPlannerClarification, renderScopeUnavailable, renderTextFieldsRequired } from '../../../domain/ai/plannerOutcome.js';
 import { bindNarrativeLeads, buildComposition, chartTypeSupported, defaultComposition, hasCompositionChoice, renderComposition } from '../../../domain/ai/groundedComposition.js';
-import { ANALYSIS_LIMITS, analysisDetails, analysisHints, analysisLayers, analysisSchema, analysisSuggestion, analysisWindows, normalizedBrief, pinnedWindowFields, pinsFollowUpWindow, resolveAnalysisBrief, parseAnalysis, TEMPORAL_FOCUS } from '../tools/analysisPlan.js';
+import { ANALYSIS_LIMITS, analysisDetails, analysisHints, analysisLayers, analysisSchema, analysisSuggestion, analysisWindows, normalizedBrief, pinnedWindowFields, pinsFollowUpWindow, resolveAnalysisBrief, parseAnalysis, sharedReadKey, TEMPORAL_FOCUS } from '../tools/analysisPlan.js';
 import { COMPARE_WINDOWS, resolveWindow } from '../../../domain/ai/temporalWindow.js';
 import { isIsoDay } from '../../../domain/ai/isoDay.js';
 import { caveatPropositions } from '../../../domain/ai/groundedPropositions.js';
@@ -1657,6 +1657,7 @@ function acceptPlan(turn, request, language, parts) {
 /** Kesinlikle gereken okumalar ve ad çözümleri kalan bütçeye sığmadan hiçbir analiz bölümü başlamaz. */
 function analysisFitsBudget(turn, requests) {
   const lookups = new Set();
+  const shared = new Set();
   let calls = 0;
   let rounds = requests.length;
   for (const request of requests) {
@@ -1666,6 +1667,9 @@ function analysisFitsBudget(turn, requests) {
       for (const call of fresh) lookups.add(readKey(call.name, call.args, turn.context.today));
       if (fresh.length) rounds += 1;
     }
+    const key = sharedReadKey(request);
+    if (key && shared.has(key)) continue;
+    if (key) shared.add(key);
     calls += Math.max(1, ...['person', 'project'].map((type) => request.entities.filter((entity) => entity.type === type).length));
   }
   const budget = turn.analyticalRoundsGranted ? turn.toolRoundBudget : Math.max(turn.toolRoundBudget ?? turn.limits.maxToolRounds + (turn.priorToolRounds || 0), 2 * requests.length);

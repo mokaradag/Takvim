@@ -7,7 +7,7 @@ import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { fmt } from '../../scheduling/dates/index.js';
 import { QUEUE_WEEKS } from '../../scheduling/flow/allocation.js';
 import { EmptyNote, useHome, useSize } from '../dashboard/widgets/parts.jsx';
-import { readyMoves } from './balanceProblem.js';
+import { moveReadiness } from './balanceProblem.js';
 import { decimal } from './decisionText.js';
 import { niceTicks } from './TimeChart.jsx';
 
@@ -148,7 +148,7 @@ export function MoveList({ balance }) {
   const rows = new Map(plan.rows.map((row) => [row.id, row]));
   const [confirmation, setConfirmation] = useState(null);
   const [limit, setLimit] = useState(50);
-  const ready = useMemo(() => readyMoves(problem, plan.moves, limit), [problem, plan.moves, limit]);
+  const ready = useMemo(() => moveReadiness(problem, plan.moves), [problem, plan.moves]);
   return (
     <div className="move-list">
       <ActionNotice notice={quick.notice} onDismiss={quick.dismiss} />
@@ -167,7 +167,7 @@ export function MoveList({ balance }) {
               <button type="button" className="move-task" onClick={() => openTask(job.item.task)}><b>{job.item.task.task}</b><small>Termin {fmt(job.item.task.targetFinish)}</small></button>
               <span className="move-way"><Person person={giver.person} /><Icons.ArrowRight size={13} aria-label="kişisinden" /><Person person={taker.person} /></span>
               <small className="move-why">{giver.person.name} işlerini {queueTime(giver.before)}, {taker.person.name} {queueTime(taker.before)} bitiriyor{taker.projects.has(job.project) ? '; bu projede çalışmış' : ''}.</small>
-              {ready.has(move) ? <span>
+              {ready(move) ? <span>
                 <button type="button" className="btn sm" disabled={quick.busy || balance.busy} aria-label={`${job.item.task.task}: ${taker.person.name} kişisine ${confirming ? 'devri onayla' : 'devret'}`}
                   onClick={confirming ? transfer : () => setConfirmation(move)}>{confirming ? 'Devri onayla' : 'Devret'}</button>
                 {confirming && <button type="button" className="btn sm" onClick={(event) => { event.currentTarget.previousElementSibling.focus(); setConfirmation(null); }}>Vazgeç</button>}

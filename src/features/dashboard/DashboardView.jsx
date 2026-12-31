@@ -98,7 +98,6 @@ export function DashboardView({
     <div className="board-page">
       <StickyTop>
         <DateRangeFilter
-          sticky
           field={dateField}
           onFieldChange={setDateField}
           value={dateRange}

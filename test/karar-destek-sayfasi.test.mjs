@@ -17,6 +17,7 @@ import { reasonText } from '../src/scheduling/flow/outlook.js';
 import { sharedOutlook } from '../src/features/decision/sharedOutlook.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
 
+const { RecoveryPlan } = await import('../src/features/decision/ScenarioPanel.jsx');
 const { DecisionView } = await import('../src/features/decision/DecisionView.jsx');
 const { DECISION_VIEWS, applicableQuestions } = await import('../src/features/decision/decisionViews.jsx');
 const { deliveryLane } = await import('../src/features/decision/flowLanes.jsx');
@@ -808,6 +809,15 @@ test('açık iş hedefteyse yanıt inmeyi değil orada kalmayı anlatır', () =>
     assert.ok(!say({ ...goal, reached: true }).includes('inmek') && !say({ ...goal, reached: true }).includes('inilebilir'));
     assert.ok(say({ ...goal, reached: false }).includes('açık işe in'));
   }
+});
+
+test('hedef en üstteyse yükseltilmesi önerilmez', (t) => {
+  const goal = (target) => ({ outlook: { open: Array.from({ length: 12 }, () => ({})) }, goal: { target, setTarget() {}, chance: { probability: 0.2 }, tempo: null, reached: target >= 12 } });
+  const view = mountDom(RecoveryPlan, goal(12), {});
+  t.after(() => view.unmount());
+  assert.ok(!textOf(view.host).includes('hedefi yükseltin') && textOf(view.host).includes('gelen işi azaltmayı deneyin'));
+  view.render(goal(5));
+  assert.ok(textOf(view.host).includes('hedefi yükseltin'));
 });
 
 test('Soru defterinde sonraki adım düğmesi odağı yeni sorunun başlığına taşır; listeden seçim taşımaz', (t) => {

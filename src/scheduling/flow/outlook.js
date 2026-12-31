@@ -66,7 +66,7 @@ export function flowBase(items, horizon) {
   const weeks = flow.weeks.length - flow.firstWeek;
   const finished = flow.weeks.slice(flow.firstWeek).reduce((sum, week) => sum + week.done, 0);
   // Gelişi hiç bilinmeyen akış yalnız azalır görünür; bitişler tek başına öngörü kurmaya yetmez.
-  const arrivals = items.some((item) => item.arrival != null);
+  const arrivals = flow.arrivals > 0;
   return {
     items, open, flow, weeks, finished, arrivals,
     fit: arrivals && weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,

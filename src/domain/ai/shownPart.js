@@ -17,6 +17,7 @@ const OTHER_RECORDS = Object.freeze(['kayıttan', 'kayıt', 'records']);
 /** Ölçü ve yön → sıranın başındaki kaydın adı: Türkçe yalın biçimi, ayrılma eki ve İngilizcesi. */
 const LEADERS = Object.freeze({
   'task.lateProbability|desc': ['gecikme olasılığı en yüksek olan', 'dan', 'the highest probability of being late'],
+  'task.lateProbability|asc': ['gecikme olasılığı en düşük olan', 'dan', 'the lowest probability of being late'],
   'task.overdueDays|desc': ['en uzun süredir geciken', 'den', 'the longest overdue'],
   'task.targetFinish|asc': ['en erken terminli', 'den', 'the earliest deadline'],
   'task.targetFinish|desc': ['en geç terminli', 'den', 'the latest deadline'],

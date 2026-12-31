@@ -85,15 +85,26 @@ function* orderOf(moves, start) {
 }
 
 /**
- * Şimdi yapılınca kalan devirlerin sırasını bozmayan devirler. Listenin ilki her zaman yapılabilir;
- * ötekiler, üstlerindekilerden önce yapıldığında da her adım gecikmeyi azaltıyorsa açılır.
+ * Şimdi yapılınca kalan devirlerin sırasını bozmayan devirleri söyleyen işlev. Listenin ilki her zaman
+ * yapılabilir; ötekiler, üstlerindekilerden önce yapıldığında da her adım gecikmeyi azaltıyorsa açılır.
+ * Yalnız sorulan devir ve ona kişi zinciriyle bağlı olanlar denenir; yanıt saklanır, liste uzadıkça yinelenmez.
  */
-export function readyMoves(problem, moves, limit = moves.length) {
+export function moveReadiness(problem, moves) {
   const start = startingQueues(problem);
-  return new Set(moves.slice(0, limit).filter((move, index) => {
-    const queues = new Map(start);
-    return [move, ...moves.slice(0, index)].every((item) => transfer(queues, stepOf(item)));
+  const linked = new Map(separateMoves(moves).flatMap((group) => {
+    const members = new Set(group);
+    const ordered = moves.filter((move) => members.has(move));
+    return ordered.map((move, index) => [move, { ordered, index }]);
   }));
+  const known = new Map();
+  return (move) => {
+    if (!known.has(move)) {
+      const { ordered, index } = linked.get(move);
+      const queues = new Map(start);
+      known.set(move, transfer(queues, stepOf(move)) && ordered.slice(0, index).every((item) => transfer(queues, stepOf(item))));
+    }
+    return known.get(move);
+  };
 }
 
 /** Çözücünün seçeneklerinden yalnız en iyi olduğu kanıtlanan, bağımsız denetimden geçen ve adım adım ulaşılabilenler; devirler uygulanacak sıradadır. */

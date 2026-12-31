@@ -307,6 +307,12 @@ test('teslim cümlesine girmeyen gecikme sayısı 14 gününü ve ölçülebilen
   }
 });
 
+test('tek başına istenen ölçülebilen teslim sayısı kendi 14 gününü yazar', async (t) => {
+  const { data, say } = await sentencesFor(t, lead, { assignee: 'team' });
+  assert.ok(say(['forecast.measured']).includes(`Önümüzdeki 14 günde terminli işlerden **${data.measuredDeliveries}** tanesi için gecikme tahmini var.`), say(['forecast.measured']));
+  assert.ok(say(['forecast.measured'], 'en').includes(`**${data.measuredDeliveries}** open tasks due in the next 14 days have a delay estimate.`), say(['forecast.measured'], 'en'));
+});
+
 test('hafta ortasında biten dönemde tek öngörü ucu da haftanın son gününü yazar', async (t) => {
   const { data, say } = await sentencesFor(t, lead, { assignee: 'team', dateTo: '2026-11-20' });
   assert.equal(data.horizonEnd, '2026-11-25');
@@ -392,6 +398,13 @@ test('öngörünün aynı okumadan gelen bölümleri bütçede tek yer tutar; ba
     assert.equal(answer.finishReason, 'stop', JSON.stringify(analysis) + answer.content);
     assert.ok(answer.content.includes('büyük olasılıkla'), answer.content);
   });
+  // Bölümler ve ad çözümleri toplandığında çağrı sınırı aşılıyor görünse de gerçek okumalar sığıyorsa yanıt verilir.
+  const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
+  const layered = { scope: 'self', also: [{ scope: 'person', names: [people[0]] }, { scope: 'project', names: [project.ProjectName] }], focus: ['forecast', 'status'] };
+  assert.equal([...expandAnalysis(parseAnalysis(layered), { today: TODAY })].length, 12);
+  const { ask } = phase4eConversation(t, { sicil: lead, seed: decisionSupportSeed(TODAY), now: NOW });
+  const { answer } = await ask({ text: `Benim, ${people[0]} ve ${project.ProjectName} işleri nereye gidiyor?`, plan: { intent: 'rota', language: 'tr', analysis: layered } });
+  assert.equal(answer.finishReason, 'stop', answer.content);
   assert.throws(() => expandAnalysis({ scope: 'person', names: ['A', 'B'], focus: ['forecast', 'priority', 'schedule', 'deadlines'] }, { today: TODAY }),
     (error) => error.details.includes('$.analysis.focus:requestBudget'));
 });
@@ -418,6 +431,21 @@ test('öngörünün listesi istenen ilk sekizi ve en düşük üçü karşılaya
   const reads = (rank) => derivedReads(parsedRequest({ operation: 'rank', metrics: ['task.title', 'task.lateProbability'], rank: { metric: 'task.lateProbability', ...rank },
     population: { tool: 'rota_work_forecast', collection: 'atRisk' }, filters: { assignee: 'team' } }, { today: TODAY }), [], { today: TODAY });
   for (const rank of [{ order: 'desc', limit: 8 }, { order: 'asc', limit: 3 }]) assert.deepEqual(reads(rank), [{ name: 'rota_work_forecast', args: { assignee: 'team' } }]);
+});
+
+test('en düşük gecikme olasılığı sorulunca liste en düşükten başlar', async (t) => {
+  const { data: { measuredDeliveries } } = await forecastFor(t, lead, { assignee: 'team' });
+  assert.ok(measuredDeliveries > 10, 'liste kesilmiyorsa sınama bir şey göstermez');
+  for (const [order, name] of [['asc', 'en düşük'], ['desc', 'en yüksek']]) await t.test(order, async (inner) => {
+    const { ask } = phase4eConversation(inner, { sicil: lead, seed: decisionSupportSeed(TODAY), now: NOW });
+    const result = await ask({ text: 'Gecikmesi beklenen işler', plan: { intent: 'rota', language: 'tr', request: { operation: 'rank', metrics: ['task.title', 'task.lateProbability'], rank: { metric: 'task.lateProbability', order, limit: 3 },
+      population: { tool: 'rota_work_forecast', collection: 'atRisk' }, filters: { assignee: 'team' } } } });
+    assert.equal(result.answer.finishReason, 'stop', result.answer.content);
+    const shares = result.evidence.find((entry) => entry.data?.atRisk).data.atRisk.map((row) => row.lateProbabilityPercent);
+    assert.deepEqual(shares, [...shares].sort((left, right) => (order === 'asc' ? left - right : right - left)));
+    assert.ok(result.answer.content.includes(`gecikme olasılığı ${name}`), result.answer.content);
+    if (order === 'asc') assert.ok(shares[0] < 50, String(shares));
+  });
 });
 
 test('ölçülen teslimlerin tamamı aracın kendi sınırında okunur', async (t) => {

@@ -39,7 +39,7 @@ Bilgin'in `rota_work_forecast` aracı. Tarayıcıda aynı görev kümesi, gün, 
 | Geliş | Oluşturma günü | Yinelenen işin her tekrarı kendi günü geldiğinde gelmiş sayılır. İş, bittiği günden sonra gelmiş sayılmaz |
 | Bitiş | Gerçekleşen bitiş | Yazılmamışsa iş haftaya yerleştirilemez ve "bitiş günü yazılı değil" diye sayılır |
 | Termin | Planlanan bitiş | Termini olmayan işin gecikme riski söylenmez |
-| Hafta | Bugün biten yedi gün | Kayıtların başladığı haftadan öncesi "sıfır iş" değil "kayıt yok" demektir, hesaba girmez. Başlangıç, hâlâ açık olan en eski işin gelişi de olabilir |
+| Hafta | Bugün biten yedi gün | Kayıtların başladığı haftadan öncesi "sıfır iş" değil "kayıt yok" demektir, hesaba girmez. Başlangıç, hâlâ açık olan en eski işin gelişi de olabilir. Gösterilen haftalarda hiçbir işin geliş günü bilinmiyorsa birikme ya da erime söylenmez |
 | Süre | Kurum takviminin iş günü | Kalan ve geçen süre iş günüyle ölçülür |
 
 Kayıtların anlatamadıkları: silinen görev yüklemede yoktur; yeniden açılan görevin eski bitişi ve değiştirilen terminin ilk hâli

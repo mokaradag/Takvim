@@ -7,7 +7,7 @@ import { balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, week
 import { flowHistory } from '../src/scheduling/flow/history.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
 
-import { balanceProblem, readyMoves, solveInSlices, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
+import { balanceProblem, moveReadiness, solveInSlices, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
 
 const delayOf = (problem, moves) => [...queuesOf(problem, moves).values()].reduce((sum, queue) => sum + queue.delay, 0);
 
@@ -298,11 +298,11 @@ test('sırası bulunan her plan gösterilir, bulunmayan gösterilmez; devirler u
     seen.hidden += solved.length - shown.length;
     for (const option of shown) {
       siraylaYap(problem, option);
-      const ready = readyMoves(problem, option.moves);
-      if (option.moves.length) assert.ok(ready.has(option.moves[0]), 'ilk devir her zaman yapılabilir');
+      const ready = moveReadiness(problem, option.moves);
+      if (option.moves.length) assert.ok(ready(option.moves[0]), 'ilk devir her zaman yapılabilir');
       for (const move of option.moves) {
         const rest = option.moves.filter((other) => other !== move);
-        if (ready.has(move)) assert.ok(siraVar(problem, rest, [move]), 'açılan devir kalanları engellemez');
+        if (ready(move)) assert.ok(siraVar(problem, rest, [move]), 'açılan devir kalanları engellemez');
         else seen.waiting += 1;
       }
       seen.shown += 1;
@@ -330,7 +330,7 @@ test('termin sırası tıkansa da başka sırayla tamamlanan plan kaybolmaz', ()
   assert.deepEqual([delayOf(problem, []), best.delay, best.moves.length], [7, 3, 3]);
   siraylaYap(problem, best);
   assert.notEqual(best.moves[0].job.id, 'x');
-  assert.ok(!readyMoves(problem, best.moves).has(best.moves.find(({ job }) => job.id === 'x')), 'kalanı engelleyen devir önce açılmaz');
+  assert.ok(!moveReadiness(problem, best.moves)(best.moves.find(({ job }) => job.id === 'x')), 'kalanı engelleyen devir önce açılmaz');
 });
 
 test('açık tutulan devirlerin hangisi yapılırsa yapılsın söylenen gecikmeye ulaşılabilir', () => {
@@ -339,7 +339,7 @@ test('açık tutulan devirlerin hangisi yapılırsa yapılsın söylenen gecikme
     const options = verifiedOptions(problem);
     const best = options.at(-1);
     assert.ok(best.delay <= promised, `${depth}. adımda ${promised} hafta söylenmişti, en iyi ${best.delay}`);
-    for (const { job, to } of readyMoves(problem, best.moves)) {
+    for (const { job, to } of best.moves.filter(moveReadiness(problem, best.moves))) {
       visit({ ...problem, jobs: problem.jobs.map((item) => (item.id === job.id ? { ...item, owner: to } : item)) }, best.delay, depth + 1);
     }
   };

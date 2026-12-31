@@ -39,14 +39,14 @@ test('Ana sayfa ve Raporlar süzgeç, sekme ve sayfa seçimini tek sabit alanda 
   });
   const home = mountComponent(DashboardView, {});
   const top = findElement(home.output, (node) => node.type === StickyTop);
-  assert.equal(findElement(top, (node) => node.type === DateRangeFilter).props.sticky, true, 'alan çözülünce süzgeç tek başına üstte kalır');
+  assert.ok(findElement(top, (node) => node.type === DateRangeFilter), 'süzgeç sabit alanın içindedir');
   assert.equal(typeof findElement(top, (node) => node.type === 'div' && node.ref).ref, 'function', 'sayfa başı aynı alana çizilir');
   home.unmount();
   const reports = mountComponent(ReportsView, {});
   const bar = findElement(findElement(reports.output, (node) => node.type === StickyTop), (node) => node.props?.className === 'report-bar');
   // Sekmeler ile dönem süzgeci aynı şerittedir; ikinci bir yapışkan katman ve ölçüm yoktur.
   assert.ok(findElement(bar, (node) => node.props?.role === 'tablist'));
-  assert.equal(findElement(bar, (node) => node.type === DateRangeFilter).props.sticky, undefined);
+  assert.ok(findElement(bar, (node) => node.type === DateRangeFilter));
   reports.unmount();
   const release = [];
   css.walkAtRules('media', (media) => media.walkRules('.page-top', (rule) => release.push([media.params, rule.toString()])));
@@ -57,9 +57,9 @@ test('Ana sayfa ve Raporlar süzgeç, sekme ve sayfa seçimini tek sabit alanda 
   const context = provider.output.type._context;
   const previous = context._currentValue;
   context._currentValue = provider.output.props.value;
-  const filter = mountComponent(DateRangeFilter, { sticky: true, value: { preset: 'all' }, onChange() {} });
+  const filter = mountComponent(DateRangeFilter, { value: { preset: 'all' }, onChange() {} });
   t.after(() => { filter.unmount(); provider.unmount(); context._currentValue = previous; });
-  assert.ok(filter.output.props.className.split(' ').includes('workspace-sticky'));
+  assert.equal(filter.output.props.className, 'date-range-filter', 'alan çözülünce süzgeç de sayfayla kayar; içeriği örten ikinci katman yoktur');
   assert.equal(declaration('.workspace-sticky', 'position'), 'sticky');
   assert.equal(declaration('.workspace-sticky', 'top'), '0');
 });

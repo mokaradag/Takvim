@@ -222,27 +222,43 @@ export function requestTime(value, now = new Date()) {
   return day === 'Bugün' ? requestClock(value) : day;
 }
 
+/** Kaydın son işlem anı: karara bağlandıysa karar, değilse gönderim. Sunucu da listeyi buna göre sıralar. */
+export const requestMoment = (row) => row.decidedAt || row.createdAt;
+
+const WAITING_GROUP = 'karar-bekleyen';
+
+/** Kişi, talebin öteki ucudur: gelen kayıtta talep eden, kullanıcının gönderdiğinde görevlendirilen. */
+function personGroup(row) {
+  const [name, sicil] = row.own ? [row.item.assigneeName, row.item.assigneeSicil] : [row.actorName, row.actorSicil];
+  return { key: String(sicil || name || ''), label: name || 'Adı bilinmeyen kişi', sicil };
+}
+
+function dayGroup(row, at, now) {
+  if (row.actionable) return { key: WAITING_GROUP, label: 'Kararınızı bekliyor' };
+  return { key: at ? businessDate(at) : '', label: requestDay(at, now) || 'Tarihi bilinmeyen' };
+}
+
 /**
  * Gelen kutusu satırlarını güne ya da kişiye göre gruplar.
  *
- * Kişi, talebin öteki ucudur: gelen kayıtta talep eden, kullanıcının gönderdiğinde
- * görevlendirilen. Gruplar en yeni kaydı olandan başlar; grup içinde sunucunun
- * sırası (karar bekleyenler önce) korunur.
+ * Gün gruplarında kullanıcının kararını bekleyenler en üstte ayrı durur. Gruplar en yeni kaydı
+ * olandan başlar; grup içinde sunucunun sırası (karar bekleyenler önce) korunur. Aynı adı
+ * taşıyan kişilerin başlığına sicil eklenir.
  */
 export function groupRequestRows(rows, grouping, now = new Date()) {
   const groups = new Map();
   for (const row of rows) {
-    const at = instant(row.createdAt);
-    const [name, sicil] = row.own ? [row.item.assigneeName, row.item.assigneeSicil] : [row.actorName, row.actorSicil];
-    const [key, label] = grouping === 'kisi'
-      ? [String(sicil || name || ''), name || 'Adı bilinmeyen kişi']
-      : [at ? businessDate(at) : '', requestDay(at, now) || 'Tarihi bilinmeyen'];
-    const group = groups.get(key) ?? { key, label, rows: [], latest: -Infinity };
+    const at = instant(requestMoment(row));
+    const place = grouping === 'kisi' ? personGroup(row) : dayGroup(row, at, now);
+    const group = groups.get(place.key) ?? { ...place, rows: [], latest: place.key === WAITING_GROUP ? Infinity : -Infinity };
     group.rows.push(row);
     group.latest = Math.max(group.latest, at?.getTime() ?? -Infinity);
-    groups.set(key, group);
+    groups.set(place.key, group);
   }
-  return [...groups.values()].sort((left, right) => right.latest - left.latest || left.label.localeCompare(right.label, 'tr'));
+  const list = [...groups.values()];
+  return list.map(({ sicil, ...group }) => ({
+    ...group, label: sicil && list.some((other) => other.key !== group.key && other.label === group.label) ? `${group.label} (${sicil})` : group.label
+  })).sort((left, right) => right.latest - left.latest || left.label.localeCompare(right.label, 'tr'));
 }
 
 export function dateTime(value) {

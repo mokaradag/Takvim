@@ -997,9 +997,6 @@
   .page-top::before { display: none; }
 }
 
-/* Donuk şerit, altından geçen içeriği örtecek kadar opaktır; zemini sayfadır. */
-.date-range-filter.workspace-sticky { box-shadow: none; }
-
 /* Eşdeğer talep ve hareket yüzeyleri iki temada aynı seçim dilini kullanır:
    seçili satır ve etkin sekme kurumsal mavidir (bkz. components.css · ortak
    süzgeç dili). */
