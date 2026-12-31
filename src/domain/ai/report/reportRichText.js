@@ -46,7 +46,7 @@ const LAYOUT_ENTRY_KEYS = ['kimlik', 'konum', 'kaynak', 'baslik', 'cizim', 'boyu
 // için burada yinelenir; eşitliği sınama korur).
 export const RICH_TEXT_LAYOUT_CHART_KINDS = Object.freeze([
   'cubuk', 'yatay_cubuk', 'cizgi', 'pasta', 'halka',
-  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk', 'yigilmis_alan'
+  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk', 'yigilmis_alan', 'zaman_cizelgesi'
 ]);
 export const RICH_TEXT_LAYOUT_CHART_SIZES = Object.freeze(['kompakt', 'standart', 'tam']);
 const LAYOUT_CHART_KINDS = RICH_TEXT_LAYOUT_CHART_KINDS;

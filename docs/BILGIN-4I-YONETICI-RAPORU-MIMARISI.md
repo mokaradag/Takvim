@@ -790,27 +790,44 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   yazım, bölüm düzeltmesi ve dönüşüm istemlerinin "Dilin:" satırına girdiği için kural üç istemde de aynıdır. Düzeltme
   ve dönüşüm şablonları değişmedi; değişen tek girdi stil belgesidir ve stil sürümü taslak planında
   (`stil_surumu`) kayıtlıdır. Kip sunucuda denetlenmez; konuşma dili kipi taşıyan taslak reddedilmez.
-- **Grafik kataloğu.** `rapor-bileseni-1` on çizim türünü tek seri×nokta yüküyle taşır: `cubuk`, `yatay_cubuk`,
+- **Grafik kataloğu.** `rapor-bileseni-1` on bir çizim türünü tek seri×nokta yüküyle taşır: `cubuk`, `yatay_cubuk`,
   `cizgi`, `pasta`, `halka`, `yigilmis_cubuk`, `yigilmis_yatay_cubuk`, `yuzde_yigilmis_cubuk`,
-  `yuzde_yigilmis_yatay_cubuk`, `yigilmis_alan` (yalnızca sunucu kurar, modele önerilmez). Tür yalnızca yönü, yığılmayı ve dilimi belirler (`REPORT_CHART_SHAPES`). Parça–bütün
+  `yuzde_yigilmis_yatay_cubuk`, `zaman_cizelgesi` (yalnızca sunucu kurar, modele önerilmez) ve `yigilmis_alan` (kayıtlı
+  taslaklar için okunur). Tür yalnızca yönü, yığılmayı ve dilimi belirler (`REPORT_CHART_SHAPES`). Parça–bütün
   gösterimi yalnızca `adet` taşır ve yalnızca sunucunun ilan ettiği bölüntülerle kurulur
   (`REPORT_MEASURE_PARTITIONS`): açık = geciken + 7 gün içinde terminli + diğer açık (`acik_diger`), proje kırılımı =
   kapsam toplamı. Proje kırılımı yalnızca 2–12 görünür proje ve tam proje görünürlüğünde, bütün kanıt sığıyorsa
   eklenir. Bileşensiz raporların kanıt paketi önceki sürümle bayt düzeyinde aynıdır.
 - **Grafik tabanı.** Model yeterli grafik önermezse sunucu eksiği yetkili ölçülerden tamamlar
-  (`completeSectionCharts`): Dengeli sunumda bir, Veri zengin sunumda üç grafik; Anlatı odaklı sunumda grafik
-  eklenmez. Adaylar sırasıyla açık iş yükü ve gecikmelerin seyri (alan), proje bazında gecikme durumu, termini gelen ve
-  tamamlanan görevler (çizgi) ile, rapor iki grafikten az taşıyorsa, açık görevlerin termin dağılımıdır (halka).
-  Öneriler modelinkiyle aynı izin, uygunluk, bölüntü ve tekrar kurallarından geçer; uymayan aday sorun kaydı üretmeden
-  düşer. İkinci model çağrısı yoktur.
-- **Zaman grafikleri.** Alan grafiği gün sonundaki açık işi geciken ve gecikmeyen katmanlarıyla, çizgi grafik dönem
-  başından o güne termini gelen ve tamamlanan işi gösterir. Ölçüler (`REPORT_TREND_MEASURES`) rapor için zaten okunan
-  görevlerin oluşturma, hedef ve tamamlanma günlerinden hesaplanır; yeni sorgu yoktur. Dönemin yaşanmış bölümünden eşit
-  aralıklı en çok on gün alınır. Not, eğrinin görevlerin veri anındaki kayıtlı tarihlerinden hesaplandığını belirtir;
-  dönem içinde değişen hedef tarihlerin eski değeri kayıtta yoktur. Şu durumlarda grafik hiç kurulmaz: görev görünürlüğü
-  ya da kayıt kapsamı kısmi, son gün kartlardaki açık ve geciken sayısını ya da dönem toplamını vermiyor, dörtten az gün
-  yaşanmış, stok dönem boyunca değişmemiş, termini gelen ya da tamamlanan iş beşten az. Bu ölçüler yazar iletisine
-  girmez, taslakta kaynak gösterilemez ve yazarın kanıt sayısı sınırından pay almaz.
+  (`completeSectionCharts`): Dengeli sunumda bir, Veri zengin sunumda en çok dört grafik; Anlatı odaklı sunumda grafik
+  eklenmez. Adaylar sırasıyla açık ve geciken görevlerin seyri (çizgi), projelerin açık işinin termin durumu (%100
+  yığılmış), termini gelen ve tamamlanan görevler (çizgi), yaklaşan hedef tarihler (zaman çizelgesi) ile, rapor iki
+  grafikten az taşıyorsa, açık görevlerin termin dağılımıdır (halka). Model aynı projelerin açık ve geciken görevlerini
+  çizdiyse proje grafiği eklenmez; bileşen sınırı dolu bölüm atlanır. Öneriler modelinkiyle
+  aynı izin, uygunluk, bölüntü ve tekrar kurallarından geçer; uymayan aday sorun kaydı üretmeden düşer. İkinci model
+  çağrısı yoktur.
+- **Zaman grafikleri.** Biri gün sonundaki açık ve geciken görevi, öbürü dönem başından o güne termini gelen ve
+  tamamlanan işi iki çizgiyle gösterir; iki seri için dolgulu alan çizilmez. Ölçüler (`REPORT_TREND_MEASURES`) rapor için
+  zaten okunan görevlerin oluşturma, hedef ve tamamlanma günleriyle son kapanma ve yeniden açılma kaydından hesaplanır;
+  yeni sorgu yoktur. Dönemin yaşanmış bölümünden eşit aralıklı en çok on gün alınır. Yeniden açılan görev kapalı kaldığı
+  günlerde açık sayılmaz. Silinen görevlerin ve değişen hedef tarihlerin eski değeri okunmaz; not bunu belirtir.
+  Şu durumlarda grafik hiç kurulmaz: görev görünürlüğü ya da kayıt kapsamı kısmi, son gün kartlardaki açık ve geciken
+  sayısını ya da dönem toplamını vermiyor, dörtten az gün yaşanmış, stok dönem boyunca değişmemiş, termini gelen ya da
+  tamamlanan iş beşten az. Bu ölçüler yazar iletisine girmez, taslakta kaynak gösterilemez ve yazarın kanıt sayısı
+  sınırından pay almaz.
+- **Zaman çizelgesi.** Veri anından sonraki hedef tarihi taşıyan üç ile sekiz görev; kilometre taşları, sonra yüksek
+  öncelikliler önce seçilir, satırlar tarihe göre sıralanır (`REPORT_TIMELINE_MEASURES`, `reportTimelineAxis`). Kısmi
+  görünürlükte de kurulur ve notunda yalnızca görünür görevlerin seçildiğini yazar.
+- **Grafik ölçüsü.** `sunum.grafik_olcusu` bütün belge için geçerlidir: `uyarlanir` (varsayılan), `normal`, `kompakt`.
+  Yükseklik veri yoğunluğundan gelir (`reportChartLayout`); art arda ve aynı yerde duran iki kısa grafik yan yana dizilir
+  (`reportComponentRows`). Halka, pasta, zaman çizelgesi, uzun adlı ya da göstergesi uzun grafik yan yana gelmez.
+  Yöneticinin tek grafik için seçtiği boyut önceliklidir. Alanı taşımayan eski taslak önceki yerleşimini korur.
+- **Karşılaştırma tablosu.** `sunum.karsilastirma_tablosu` rapor hazırlanmadan seçilen boyutlardır: `proje`, `birim`,
+  `oncelik`; boş liste tabloyu kapatır, alanı taşımayan eski taslak önceki proje tablosunu korur. Görev kaydında tür alanı
+  bulunmadığından iş türü yerine öncelik kullanılır. Satırlar açık görevi, gecikme payını, ortalama gecikme gününü,
+  dönemde tamamlananı ve önceki dönemle farkını, zamanında tamamlama oranını verir (`reportComparisons`). Sayımlar kanıt
+  paketinin kökünde (`karsilastirmalar`) durur, yazar iletisine girmez. Bir boyut en az iki satırla yazılır, en çok sekiz
+  satır taşır; kalanlar "Diğer" satırında toplanır. Kısmi görünürlükte oran ve ortalama hesaplanmaz.
 - **Değer ekseni.** Zaman grafiklerinde eksen sıfırdan başlar, 1-2-5 katlarıyla ilerler, en çok beş aralığın üstüne
   etiket payı ekler ve birimini başlığında yazar (`reportValueAxis`, Stüdyo ve Word ortak). Uzun çizgide yalnızca ilk ve son
   değer noktanın üstündedir. Dilim renkleri kurumsal paletin soğuk ve sıcak tonlarını sırayla kullanır; dikkat turuncusu

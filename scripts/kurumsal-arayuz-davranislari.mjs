@@ -3647,8 +3647,10 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
       assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
     }
     // Kartlar açık görev dağılımını gösterdiğinden sunucu Şekil 1'i çizmez; proje tablosunu yineleyen grafik düşer, dönem
-    // hareketini gösteren bileşen grafiği Şekil 1 olur. Haftalık veri zengin raporda sunucu ikinci grafiği tamamlar.
-    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.deepEqual(studyoBasliklari.Şekil, ayar.haftalik ? [1, 2] : [1], 'Bileşen grafiği numaralanmalı.');
+    // hareketini gösteren bileşen grafiği Şekil 1 olur. Veri zengin raporda sunucu eksiği tamamlar: kısmi görünürlükte
+    // yalnızca zaman çizelgesi, tam görünürlükteki haftalık raporda dört grafik.
+    const sekilSayisi = ayar.gorsel === 'ayrintili' ? (ayar.haftalik ? 4 : 2) : 1;
+    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.deepEqual(studyoBasliklari.Şekil, Array.from({ length: sekilSayisi }, (_, sira) => sira + 1), 'Bileşen grafiği numaralanmalı.');
     // Erişilebilirlik: veri bileşenleri ad taşır; grafik metin açıklamasıyla okunur.
     const grafikler = kagit.locator('.ers-rc-chart');
     if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(await grafikler.count(), 'Bileşen grafiği görünmeli.');
@@ -3748,7 +3750,10 @@ function wordGrafikTuru(cizim, { all }) {
   if (all(cizim, 'c:pieChart').length) return 'pasta';
   if (all(cizim, 'c:doughnutChart').length) return 'halka';
   if (all(cizim, 'c:lineChart').length) return 'cizgi';
+  if (all(cizim, 'c:areaChart').length) return 'yigilmis_alan';
   assert.equal(all(cizim, 'c:barChart').length, 1);
+  // Zaman çizelgesi, değer ekseni tarih gösteren yatay çubuktur.
+  if (all(cizim, 'c:valAx').some((eksen) => all(eksen, 'c:numFmt')[0]?.getAttribute('formatCode').includes('mmm'))) return 'zaman_cizelgesi';
   const yon = all(cizim, 'c:barDir')[0]?.getAttribute('val');
   assert.ok(['bar', 'col'].includes(yon), 'Word grafik yönü açıkça belirtilmeli.');
   const gruplama = all(cizim, 'c:grouping')[0]?.getAttribute('val');
@@ -3782,7 +3787,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
   const giris = { klavye: Boolean(ayar.klavye), dokunmatik: await page.evaluate(() => navigator.maxTouchPoints > 0) };
   const { componentGateway, VISUALIZATION_SETS } = await import('../test/helpers/reportComponentScenario.mjs');
   const aylik = await import('../test/helpers/monthlyTeamReportScenario.mjs');
-  const { REPORT_CHART_KIND_LABELS, REPORT_COMPONENT_ISSUE_TEXT } = await import('../src/domain/ai/report/reportComponentComposition.js');
+  const rapor = await import('../src/domain/ai/report/reportComponentComposition.js');
+  const { REPORT_CHART_KIND_LABELS, REPORT_COMPONENT_ISSUE_TEXT } = rapor;
   const kume = ayar.kume ?? 'rapor';
   const beklenen = VISUALIZATION_SETS[kume];
   assert.ok(beklenen, `Bilinmeyen görselleştirme kümesi: ${kume}`);
@@ -3887,7 +3893,6 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const sekiller = await sekilOlc();
     const modelSekilleri = sekiller.filter((sekil) => sekil.kimlik);
     assert.deepEqual(modelSekilleri.map((sekil) => sekil.cizim).sort(), [...beklenen.kabul, ...(beklenen.tamamlanan ?? [])].sort(), `${kume}: kabul edilen ve sunucunun tamamladığı grafik türleri.`);
-    assert.equal(modelSekilleri.some((sekil) => sekil.cizim === 'cizgi'), false, 'İki noktalı çizgi grafik çizilmemeli.');
     for (const sekil of sekiller) {
       assert.ok(sekil.merkezFarki <= 1.5, `${sekil.cizim}: şekil ortalanmalı (${sekil.merkezFarki.toFixed(1)} px).`);
       assert.equal(sekil.tasma, 0, `${sekil.cizim}: şekil belge sınırını aşmamalı.`);
@@ -3903,26 +3908,33 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     if (kume === 'rapor' && !ayar.projeSayisi) {
       assert.equal(modelSekilleri.find((item) => item.cizim === 'yigilmis_yatay_cubuk').boyut, 'standart');
     }
-    // Bağımsız aylık cetvel ve yoğun senaryoda eklenen terminsiz görevler.
+    // Bağımsız aylık cetvel ve yoğun senaryoda eklenen terminsiz görevler: geciken, yedi günde yaklaşan ve diğer açık.
     const sayimlar = ayar.projeSayisi === 12
-      ? { 'PRJ-PORTAL': [1, 999], 'PRJ-ENTEG': [0, 1000], 'PRJ-ANALIZ': [1, 6], 'PRJ-ALTYAPI': [1, 6],
-        ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['P' + String(i + 5).padStart(2, '0'), [0, 1]])) }
-      : { 'PRJ-PORTAL': [1, 4], 'PRJ-ENTEG': [2, 4], 'PRJ-ANALIZ': [1, 6], 'PRJ-ALTYAPI': [1, 6] };
+      ? { 'PRJ-PORTAL': [1, 2, 997], 'PRJ-ENTEG': [0, 0, 1000], 'PRJ-ANALIZ': [1, 2, 4], 'PRJ-ALTYAPI': [1, 1, 5],
+        ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['P' + String(i + 5).padStart(2, '0'), [0, 0, 1]])) }
+      : ayar.projeSayisi === 5
+        ? { 'PRJ-PORTAL': [1, 2, 997], 'PRJ-ENTEG': [0, 0, 1000], 'PRJ-ANALIZ': [1, 2, 4], 'PRJ-ALTYAPI': [1, 1, 5], P05: [0, 0, 1] }
+        : { 'PRJ-PORTAL': [1, 2, 2], 'PRJ-ENTEG': [2, 1, 3], 'PRJ-ANALIZ': [1, 2, 4], 'PRJ-ALTYAPI': [1, 1, 5] };
     const yiginlar = await kagit.locator('.ers-stack').evaluateAll((charts, expected) => charts.map((chart) => {
       const horizontal = chart.classList.contains('is-horizontal');
       const tracks = [...chart.querySelectorAll('.ers-stack-track')].map((track) => track.getBoundingClientRect());
       const parts = [...chart.querySelectorAll('.ers-stack-part')];
-      const totals = [...chart.querySelectorAll('.ers-stack-total')].map((el) => Number(el.textContent.split(' ')[0].replaceAll('.', '')));
       const groups = [...chart.querySelectorAll('.ers-stack-group')];
-      const codes = groups.map((group) => group.querySelector('.ers-stack-label').firstChild.textContent);
+      const percent = chart.classList.contains('is-percent');
+      // %100 yığının toplamı kategori adının yanında ayraç içindedir; öbür yığınlarda çubuğun sonundadır.
+      const names = groups.map((group) => group.querySelector('.ers-stack-label').firstChild.textContent.split(' ('));
+      const codes = names.map(([code]) => code);
+      const totals = groups.map((group, i) => Number((percent ? names[i][1] : group.querySelector('.ers-stack-total').textContent.split(' ')[0]).replaceAll('.', '').replace(')', '')));
+      const twoParts = chart.closest('.ers-rc-figure').querySelectorAll('.ers-chart-legend li').length === 2;
       const lengths = groups.map((group, i) => {
         const bars = group.querySelectorAll('.ers-stack-bar');
         if (bars.length !== 1 || !Object.hasOwn(expected, codes[i])) return false;
         const bar = bars[0];
         const size = horizontal ? 'width' : 'height';
-        const ratio = chart.classList.contains('is-percent') ? 1 : totals[i] / Math.max(...totals);
+        const ratio = percent ? 1 : totals[i] / Math.max(...totals);
         const length = bar.getBoundingClientRect()[size];
-        const values = expected[codes[i]].filter(Boolean);
+        const [late, soon, other] = expected[codes[i]];
+        const values = (twoParts ? [late, soon + other] : [late, soon, other]).filter(Boolean);
         const labels = [...bar.querySelectorAll('.ers-stack-value')].map((label) => Number(label.textContent.replaceAll('.', '')));
         if (labels.length !== values.length || labels.some((value, j) => value !== values[j]) || bar.children.length !== values.length) return false;
         return Math.abs(length - tracks[i][size] * ratio) <= 1.5 && values.reduce((sum, n) => sum + n, 0) === totals[i]
@@ -3932,6 +3944,12 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       return {
         scaled: new Set(codes).size === Object.keys(expected).length && codes.length === Object.keys(expected).length && lengths.every(Boolean),
         aligned: tracks.every((track) => horizontal ? track.width === tracks[0].width : track.bottom === tracks[0].bottom),
+        // %100 yığının ölçek çizgileri çubukların iki ucuna oturur.
+        onScale: !percent || [0, 4].every((k) => {
+          const tick = chart.querySelectorAll('.ers-stack-scale > span')[k].getBoundingClientRect();
+          const track = tracks[0];
+          return Math.abs(horizontal ? (k ? tick.right - track.right : tick.left - track.left) : tick.bottom - (k ? track.top : track.bottom)) <= 2;
+        }),
         visible: parts.length > 0 && parts.every((part) => {
           const rect = part.getBoundingClientRect();
           const style = getComputedStyle(part);
@@ -3943,9 +3961,9 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
           || (label.scrollWidth <= label.parentElement.clientWidth && label.scrollHeight <= label.parentElement.clientHeight))
       };
     }), sayimlar);
-    assert.equal(yiginlar.length, beklenen.kabul.filter((tur) => tur.includes('yigilmis')).length, 'Her yığının çizimi olmalı.');
+    assert.equal(yiginlar.length, [...beklenen.kabul, ...(beklenen.tamamlanan ?? [])].filter((tur) => tur.includes('yigilmis')).length, 'Her yığının çizimi olmalı.');
     if (senaryo.forcedColors) assert.ok(yiginlar.length > 0 && await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
-    for (const yigin of yiginlar) assert.deepEqual(yigin, { scaled: true, aligned: true, visible: true, fits: true }, 'Yığınlar hizalı, parçalar görünür ve etiketler eksiksiz olmalı.');
+    for (const yigin of yiginlar) assert.deepEqual(yigin, { scaled: true, aligned: true, onScale: true, visible: true, fits: true }, 'Yığınlar hizalı, parçalar görünür ve etiketler eksiksiz olmalı.');
     for (const merkez of await kagit.locator('.ers-slices-total').all()) {
       assert.ok(await merkez.evaluate((el) => {
         const kutu = el.parentElement.querySelector('.ers-slices-hole').getBoundingClientRect();
@@ -4058,9 +4076,16 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
         assert.ok(Math.abs(yay - 2 * Math.PI * 46 / toplam) < 0.004, 'Küçük dilim yalnız bir görevi göstermeli.');
       }
       if (cizim.startsWith('yuzde_yigilmis')) {
-        const liste = sekil.locator('.ers-line-values li').filter({ hasText: 'Geciken görev' });
-        assert.ok(await liste.isVisible());
-        assert.ok((await liste.innerText()).includes('PRJ-PORTAL: 1 (%20)'));
+        // %100 yığının sayıları kapalı gelen, klavyeyle de açılan tablodadır.
+        const degerTablosu = sekil.locator('details.ers-chart-values');
+        assert.equal(await degerTablosu.locator('table').isVisible(), false);
+        await degerTablosu.locator('summary').focus();
+        await page.keyboard.press('Enter');
+        const satir = degerTablosu.locator('tbody tr').filter({ hasText: 'PRJ-PORTAL' });
+        assert.ok(await satir.isVisible());
+        assert.equal(await degerTablosu.locator('thead th').nth(1).innerText(), 'Geciken görev');
+        assert.equal(await satir.locator('td').first().innerText(), '1');
+        await page.keyboard.press('Enter');
       }
     }
     if (ayar.projeSayisi === 12) {
@@ -4207,7 +4232,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     assert.equal(paket.has('word/charts/chart1.xml'), false, 'Kartların gösterdiği dağılım için Şekil 1 grafiği eklenmemeli.');
     const cizimler = [...xml.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/gu)].map(([parca]) => parca).filter((parca) => /r:id="rIdBilesenGrafik\d*"/u.test(parca));
     const sekilBasliklari = (liste) => liste.filter((item) => /^Şekil \d+[:.]/u.test(item)).map((item) => item.replace(/^Şekil (\d+)[:.]\s*/u, '$1 '));
-    assert.deepEqual(sekilBasliklari(wordBasliklari), sekilBasliklari(studyoMetinleri));
+    // Dilimli grafiğin toplamı Word'de başlıkta, Stüdyo'da halkanın ortasında ya da başlığın altındadır.
+    assert.deepEqual(sekilBasliklari(wordBasliklari).map((item) => item.split(' · Toplam ')[0]), sekilBasliklari(studyoMetinleri));
     const baglar = docxXml.componentChartLinks(paket);
     assert.equal(baglar.length, cizimler.length);
     if (ayar.projeSayisi === 12) {
@@ -4219,11 +4245,12 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       assert.ok(notlar.split('\n').filter((satir) => satir.includes('PRJ-PORTAL')).every((satir) => !satir.includes('Yüzdeler bir ondalığa')));
     }
     if (ayar.projeSayisi === 5) {
-      const dilimler = docxXml.all(baglar[1].doc, 'c:dPt');
+      const halkaBelgesi = baglar[modelSekilleri.findIndex(({ cizim }) => cizim === 'halka')].doc;
+      const dilimler = docxXml.all(halkaBelgesi, 'c:dPt');
       assert.equal(dilimler.length, 5);
       for (const parca of dilimler) assert.equal(docxXml.all(docxXml.all(parca, 'a:ln')[0], 'a:noFill').length, 1);
-      assert.equal(docxXml.all(baglar[1].doc, 'c:dLbl').length, 3);
-      assert.ok([...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].some(([p]) => metin(p).includes('P05 1 (%0,1’den az)')));
+      assert.equal(docxXml.all(halkaBelgesi, 'c:dLbl').filter((etiket) => docxXml.all(etiket, 'c:delete').length).length, 3, 'Dilime sığmayan sayı yalnızca göstergede yazılmalı.');
+      assert.ok(docxXml.all(halkaBelgesi, 'c:v').some((node) => node.textContent === 'P05: 1 (%0,1’den az)'));
     }
     const wordSekilleri = cizimler.map((parca, sira) => {
       const { name: ad, doc } = baglar[sira];
@@ -4231,18 +4258,24 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       assert.doesNotMatch(iliski, /TargetMode="External"/u, `${ad}: dış bağlantı olmamalı.`);
       assert.ok(paket.has(`word/embeddings/bilesen-verisi${sira + 1}.xlsx`), `${ad}: gömülü çalışma kitabı olmalı.`);
       const kitap = readZipEntries(paket.get(baglar[sira].workbookName));
-      const seri = kayit.kompozisyon.bolumler.flatMap((bolum) => bolum.bloklar)
-        .find((blok) => blok.kimlik === modelSekilleri[sira].kimlik).veri.seriler;
+      const cizilen = kayit.kompozisyon.bolumler.flatMap((bolum) => bolum.bloklar).find((blok) => blok.kimlik === modelSekilleri[sira].kimlik).veri;
+      // Seçili grafik, kayıt okunduktan sonra ilk biçimine döndürülmüştür.
+      const seri = docxXml.drawnChartSeries(rapor, { ...cizilen, cizim: modelSekilleri[sira].cizim }, { olcu: kayit.yapilandirma.sunum.grafik_olcusu, kanitTuru: (ref) => kayit.kanitlar.find((item) => item.kimlik === ref).olcu });
       if (ayar.projeSayisi === 12 && !beklenen.tamamlanan?.includes(modelSekilleri[sira].cizim)) assert.ok(seri.every((item) => item.noktalar.length === 12));
       docxXml.checkChartWorkbook(doc, kitap, seri);
       if (ayar.projeSayisi === 5 && wordGrafikTuru(doc, docxXml) === 'halka') {
-        assert.equal(seri[0].noktalar.find((nokta) => nokta.etiket === 'P05').olcu.deger, 1);
+        assert.equal(seri[0].noktalar.find((nokta) => nokta.etiket.startsWith('P05')).olcu.deger, 1);
       }
       return { tur: wordGrafikTuru(doc, docxXml), genislik: Number(parca.match(/<wp:extent cx="(\d+)"/u)[1]) };
     });
     assert.deepEqual(wordSekilleri.map(({ tur }) => tur), modelSekilleri.map(({ cizim }) => cizim), 'Word belgesinde aynı türler yerel grafik olarak bulunmalı.');
-    for (const { tur, genislik } of wordSekilleri) {
-      assert.equal(Math.round((genislik / WORD_METIN_GENISLIGI) * 100), BOYUT_ORANI[sonSekiller[tur]], `${tur}: Word genişliği Stüdyo boyutuyla (${sonSekiller[tur]}) aynı olmalı.`);
+    // Art arda gelen iki kısa grafik Word'de tek satırlık tabloda yan yanadır; öbürleri Stüdyodaki genişliktedir.
+    const ciftler = [...xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].flatMap(([tablo]) => cizimler.filter((parca) => tablo.includes(parca)));
+    assert.equal(ciftler.length % 2, 0);
+    for (const [sira, { tur, genislik }] of wordSekilleri.entries()) {
+      const oran = Math.round((genislik / WORD_METIN_GENISLIGI) * 100);
+      if (ciftler.includes(cizimler[sira])) assert.ok(oran >= 45 && oran < 50, `${tur}: yan yana grafik yarım sütuna sığmalı (%${oran}).`);
+      else assert.equal(oran, BOYUT_ORANI[sonSekiller[tur]], `${tur}: Word genişliği Stüdyo boyutuyla (${sonSekiller[tur]}) aynı olmalı.`);
     }
     assert.equal([...paket.keys()].some((ad) => /vbaProject|activeX|oleObject|externalLink/iu.test(ad)), false);
     for (const iz of ['GİZLİ-', 'data-ers', 'bileşenini düzenle', 'Grafik boyutu', 'Bileşensiz devam et', 'rapora eklenmedi']) assert.equal(xml.includes(iz), false, `Word belgesi iz taşımamalı: ${iz}`);

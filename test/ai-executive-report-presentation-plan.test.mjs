@@ -137,7 +137,7 @@ test('sunum kartı ve plan şablonda bulunmayan ekleri, tanımsız kartları ve 
     const headings = { appendixHeading: null, hasIndicatorCards: false };
     const view = mountConfigure(value, { options: { yapiBasliklari: headings } });
     try {
-      for (const label of ['Gösterge kartları', 'Tablo 1 · Proje tablosu', 'Ek A · Görev tablosu']) {
+      for (const label of ['Gösterge kartları', 'Tablo 1 · Karşılaştırma tablosu', 'Ek A · Görev tablosu']) {
         assert.equal(componentState(view.host, label), 'Bu sunumda yok');
       }
       assert.match(view.host.querySelector('.ers-presentation').textContent, /Kurumsal şablon ekleri desteklemiyor/u);

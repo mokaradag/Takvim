@@ -14,7 +14,7 @@ import {
   MEASURE_CATALOG_LABELS, reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportComponentValueKeys, reportMeasureIndex, resolveReportMeasure
 } from './reportComponentComposition.js';
 
-import { isChartOnlyMeasure, isSnapshotProjectRow, isTrendMeasure } from './reportRequest.js';
+import { isChartOnlyMeasure, isServerChartMeasure, isSnapshotProjectRow } from './reportRequest.js';
 import { compactRichTextBlocks, layoutHeadingsValid, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, richTextLayoutPositionValid } from './reportRichText.js';
 
 export const REPORT_LAYOUT_DATA_TYPES = Object.freeze(['tablo', 'gosterge_karti', 'grafik']);
@@ -219,11 +219,14 @@ const DATA_CONVERSIONS = new Map([
   ])]
 ]);
 
-/** Dönüşümün çizim türü; çizgi ve yığılmış alan yalnızca özgün zaman grafiğinde seçilebilir. */
+/** Dönüşümün çizim türü; çizgi ve yığılmış alan yalnızca özgün zaman grafiğinde, zaman çizelgesi yalnızca kendisinde seçilebilir. */
 function conversionDrawing(source, targetType, data, cizim) {
   const drawing = cizim ?? (source === 'grafik' ? data.cizim : 'yatay_cubuk');
   if (targetType === 'grafik' && REPORT_CHART_SHAPES[drawing]?.zaman && !(source === 'grafik' && REPORT_CHART_SHAPES[data.cizim]?.zaman)) {
     throw new ReportLayoutError('Çizgi ve alan grafiği zaman sırası ister; yalnızca özgün zaman grafiğinde seçilebilir.');
+  }
+  if (targetType === 'grafik' && REPORT_CHART_SHAPES[drawing]?.cizelge && data.cizim !== drawing) {
+    throw new ReportLayoutError('Zaman çizelgesini sunucu görevlerin hedef tarihlerinden kurar; başka bir bileşenden dönüştürülmez.');
   }
   return drawing;
 }
@@ -331,7 +334,7 @@ export function buildMeasureComponentData(type, entries, { baslik = null, cizim 
   if (type === 'tablo') return cardsToTable(cards, title, entries[0].eksen);
   if (type === 'grafik') {
     if (cards.length > REPORT_COMPONENT_LIMITS.chartPoints) throw new ReportLayoutError('Grafik en çok 12 ölçü gösterebilir.');
-    if (REPORT_CHART_SHAPES[cizim]?.zaman) throw new ReportLayoutError('Seçilen ölçülerden zaman grafiği kurulmaz; sütun ya da yatay çubuk seçin.');
+    if (REPORT_CHART_SHAPES[cizim]?.zaman || REPORT_CHART_SHAPES[cizim]?.cizelge) throw new ReportLayoutError('Seçilen ölçülerden zaman grafiği kurulmaz; sütun ya da yatay çubuk seçin.');
     if (REPORT_CHART_SHAPES[cizim]?.yigin) throw new ReportLayoutError('Seçilen ölçüler tek seri oluşturur; yığılmış grafik için taslaktaki çok serili bir grafiği ya da tabloyu dönüştürün.');
     const values = entries.map(({ olcu, buyukluk, donemli, kapsamGrubu }) => ({
       period: olcu.donem.baslangic + '/' + olcu.donem.bitis, quantity: buyukluk, project: olcu.kapsam.kimlik, item: { donem: donemli, kapsamGrubu }
@@ -400,8 +403,8 @@ export function reportMeasureCatalog(evidencePackage) {
   const out = [];
   const scopes = [];
   const extra = (item) => isChartOnlyMeasure(item, evidencePackage);
-  // Zaman grafiğinin günlük değerleri tek başına kart ya da tablo kurmaz; katalogda yer almaz.
-  const items = [...index.values()].filter((item) => (item.tur === 'olcu' && !isTrendMeasure(item.olcu)) || item.tur === 'gecikme_payi');
+  // Yalnızca sunucu grafiklerini dayandıran değerler tek başına kart ya da tablo kurmaz; katalogda yer almaz.
+  const items = [...index.values()].filter((item) => (item.tur === 'olcu' && !isServerChartMeasure(item, evidencePackage)) || item.tur === 'gecikme_payi');
   if (items.length > MEASURE_CATALOG_LIMIT) items.sort((a, b) => Number(extra(a)) - Number(extra(b)));
   for (const item of items) {
     if (out.length >= MEASURE_CATALOG_LIMIT) break;

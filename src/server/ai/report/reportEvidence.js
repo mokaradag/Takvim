@@ -8,6 +8,8 @@ import {
   normalizeReportNow,
   REPORT_TREND_MAX_DAYS,
   REPORT_TREND_MEASURES,
+  REPORT_TIMELINE_MEASURES,
+  REPORT_TIMELINE_ROWS,
   REPORT_EVIDENCE_CEILINGS,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_TIMEOUT_MS,
@@ -57,6 +59,7 @@ import {
   overdueDays,
   TEAM_LEVELS
 } from '../tools/rota/taskFacts.js';
+import { reportComparisons } from './reportComparisons.js';
 import { collectReportNotes, detectNoteDuplicatesAndContradictions } from './reportNotes.js';
 
 /**
@@ -616,6 +619,22 @@ function reportTrendDays({ baslangic, bitis }, snapshotDay) {
   return days.length >= 4 ? days : [];
 }
 
+/** Zaman çizelgesinin ileriye baktığı gün sayısı. */
+const TIMELINE_DAYS = 35;
+
+/** Çizelgenin görevleri: yaklaşan açık görevlerden önce kilometre taşları ve yüksek öncelikliler seçilir, tarihe göre dizilir. */
+function reportTimelineTasks(tasks, snapshotDay) {
+  const horizon = addDays(snapshotDay, TIMELINE_DAYS);
+  const importance = (task) => PRIORITY_IMPORTANCE[task.priority] ?? 0;
+  const upcoming = tasks.filter((task) => !task._postCutoffModified && task.status !== 'done' && dataText(task.title, 160)
+    && task.targetFinish > snapshotDay && task.targetFinish <= horizon)
+    .sort((left, right) => Number(right.milestone) - Number(left.milestone) || importance(right) - importance(left)
+      || compareAscii(left.targetFinish, right.targetFinish) || compareAscii(left.id, right.id))
+    .slice(0, REPORT_TIMELINE_ROWS.enCok);
+  if (upcoming.length < REPORT_TIMELINE_ROWS.enAz) return [];
+  return upcoming.sort((left, right) => compareAscii(left.targetFinish, right.targetFinish) || compareAscii(left.id, right.id));
+}
+
 /**
  * Kanıt kimliklerini (`E#`), türetilmiş bulguları (`F#`), çelişkileri ve serileştirilmiş
  * paket boyut sınırlarını (`maxEvidenceItems`, `maxPackageChars`) tutarlı biçimde uygular.
@@ -628,7 +647,8 @@ function finalizeBoundedPackage({
   secondaryMetrics,
   trailingMetrics = [],
   breakdownMetrics = [],
-  trendMetrics = [],
+  breakdownDetails = [],
+  chartMetrics = [],
   activitySummaryItem,
   taskCandidates,
   noteCandidates,
@@ -791,6 +811,7 @@ function finalizeBoundedPackage({
       veri_ani: baseMeta.veri_ani,
       kanitlar: publicItems,
       turetilmis: derived,
+      ...(baseMeta.karsilastirmalar ? { karsilastirmalar: baseMeta.karsilastirmalar } : {}),
       tamlik: {
         kapsam_gorunurlugu: scopeSummary.completeProjectView && factsComplete && snapshotConsistent ? 'complete' : 'partial',
         projeler: {
@@ -904,9 +925,11 @@ function finalizeBoundedPackage({
     });
   }
 
-  // Zaman grafiği ölçüleri yazara gitmez; kanıt sayısı sınırından pay almaz, karakter sınırına sığmazsa eklenmez.
-  if (trendMetrics.length) {
-    const extended = buildForPrefix(kept, [...fitted, ...trendMetrics]);
+  // Sunucu grafiklerinin ölçüleri yazara gitmez; kanıt sayısı sınırından pay almaz, karakter sınırına sığmazsa eklenmez.
+  // Proje kırılımının ayrıntısı yalnızca kırılımın kendisi pakette ise anlamlıdır.
+  const charts = [...(breakdownMetrics.length && fitted.includes(breakdownMetrics[0]) ? breakdownDetails : []), ...chartMetrics];
+  if (charts.length) {
+    const extended = buildForPrefix(kept, [...fitted, ...charts]);
     if (extended.serializedLength <= maxChars) return extended.pkg;
   }
 
@@ -932,6 +955,7 @@ export async function buildExecutiveReportEvidence({
   limits = REPORT_EVIDENCE_LIMITS,
   studioTeamSelectors = false,
   componentMeasures = false,
+  comparisons = [],
   detectAdditions = false,
   toolLimits = {},
   getPool,
@@ -1002,7 +1026,7 @@ export async function buildExecutiveReportEvidence({
     effectiveSignal.throwIfAborted();
 
     // 4. Kapsamdaki yetkili görev olgularını seçili sorumlu kümesi ve oluşturma kesiti SQL sınırından ÖNCE uygulanarak oku.
-    const needsAssignees = resolvedScope.allowedAssigneeSicils != null || ['kisi', 'ekip', 'birim', 'mudurluk', 'direktorluk'].includes(resolvedScope.tur);
+    const needsAssignees = comparisons.includes('birim') || resolvedScope.allowedAssigneeSicils != null || ['kisi', 'ekip', 'birim', 'mudurluk', 'direktorluk'].includes(resolvedScope.tur);
     const selectedAssigneeList = resolvedScope.allowedAssigneeSicils ? [...resolvedScope.allowedAssigneeSicils] : [];
     const teamRosterLimit = resolvedScope.assigneeMode === 'team'
       ? Math.min(REPORT_SCOPE_ROSTER_MAX_ROWS, Math.max(REPORT_ROSTER_MIN_ROWS, selectedAssigneeList.length + 1))
@@ -1612,9 +1636,9 @@ export async function buildExecutiveReportEvidence({
 
     // Karşılaştırma dönemi istendiyse karşılaştırma dönemi tamamlanma ölçüsünü aynı yetkili nüfus ve tekilleştirme kuralıyla hesapla.
     let comparisonCompletedCount = null;
+    const comparisonCompletedIds = new Set();
     if (normalizedRequest.karsilastirma !== 'yok' && normalizedRequest.karsilastirma_donemi) {
       const comp = normalizedRequest.karsilastirma_donemi;
-      const comparisonCompletedIds = new Set();
       for (const task of visibleTasks) {
         const doneByActualFinish = !task._postCutoffModified
           && !hasCompletionAuditByTaskId.has(task.id)
@@ -1716,6 +1740,8 @@ export async function buildExecutiveReportEvidence({
     // kırılım bütünü temsil etmez ve hiç eklenmez. Proje kırılımı toplamla aynı ölçü adını taşır; kapsamı tek proje
     // kodudur.
     const breakdownMetrics = [];
+    // Yaklaşan ve diğer açık görevlerin proje satırları yalnızca sunucunun kurduğu grafiği dayandırır, yazara gitmez.
+    const breakdownDetails = [];
     const snapshotProjects = [...projects.values()].sort((a, b) => compareAscii(a.projectId, b.projectId));
     const projectIds = new Set(snapshotProjects.map((project) => project.projectId));
     if (componentMeasures && snapshotProjects.length > 1 && snapshotProjects.length <= REPORT_SNAPSHOT_BREAKDOWN_MAX_PROJECTS
@@ -1730,8 +1756,11 @@ export async function buildExecutiveReportEvidence({
       for (const project of snapshotProjects) {
         const kapsam = [projectLabelOf(project.projectId)];
         const inProject = (task) => task.projectId === project.projectId;
-        for (const [key, olcu, list] of [['project_open', 'acik', openTasks], ['project_overdue', 'geciken', overdueTasks]]) {
-          breakdownMetrics.push({
+        for (const [target, key, olcu, list] of [
+          [breakdownMetrics, 'project_open', 'acik', openTasks], [breakdownMetrics, 'project_overdue', 'geciken', overdueTasks],
+          [breakdownDetails, 'project_due_7', 'yaklasan_7_gun', dueSoonTasks], [breakdownDetails, 'project_open_other', 'acik_diger', otherOpenTasks]
+        ]) {
+          target.push({
             _metricKey: `${key}:${project.projectId}`,
             tur: 'olcu',
             kaynak: 'rota_task_analytics',
@@ -1746,17 +1775,27 @@ export async function buildExecutiveReportEvidence({
       }
     }
 
+    const completedDay = (task) => (auditCompletedInPeriodIds.has(task.id) ? auditCompletedDayByTaskId.get(task.id) : task.actualFinish);
+
     // Zaman grafikleri: yeni sorgu yoktur, günler yukarıdaki görevlerin oluşturma, hedef ve tamamlanma günlerinden okunur.
     // Tamamlanma günü bilinmeyen görev hiçbir günde açık sayılmaz. Hesap veri anındaki açık ve geciken sayısını ya da
     // dönem toplamını vermiyorsa (ör. silinmiş görev) o grafiğin ölçüleri hiç eklenmez.
-    const trendMetrics = [];
+    const chartMetrics = [];
     if (componentMeasures && snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete') {
-      const completedDay = (task) => (auditCompletedInPeriodIds.has(task.id) ? auditCompletedDayByTaskId.get(task.id) : task.actualFinish);
       const yesterday = addDays(snapshotDay, -1);
+      // Şimdi açık olan görev yeniden açıldıysa, son kapanışıyla açılışı arasındaki günlerde kapalıydı.
+      const closedBetween = new Map((taskFactsResult.taskAuditTransitions || [])
+        .filter(({ lastCompletedAuditAt, lastReopenAt }) => lastCompletedAuditAt && lastReopenAt && Date.parse(lastCompletedAuditAt) < Date.parse(lastReopenAt))
+        .map((entry) => [entry.taskId, [entry.lastCompletedAuditAt, entry.lastReopenAt].map((at) => businessDate(new Date(at)))]));
+      const openOn = (task, day) => {
+        if (task.status === 'done') return completedDay(task) > day;
+        const [closed, reopened] = closedBetween.get(task.id) ?? [];
+        return !closed || day < closed || day >= reopened;
+      };
       const stock = (day) => {
-        const open = visibleTasks.filter((task) => !(task.createdDay > day) && (task.status !== 'done' || completedDay(task) > day));
+        const open = visibleTasks.filter((task) => !(task.createdDay > day) && openOn(task, day));
         const late = open.filter(({ targetFinish }) => targetFinish && targetFinish <= (day < yesterday ? day : yesterday)).length;
-        return [late, open.length - late];
+        return [open.length, late];
       };
       const completions = [
         ...completedInPeriodTasks.map(completedDay),
@@ -1766,20 +1805,58 @@ export async function buildExecutiveReportEvidence({
       const { baslangic } = normalizedRequest.donem;
       const until = (list, day) => list.filter((value) => value && value >= baslangic && value <= day).length;
       const days = reportTrendDays(normalizedRequest.donem, snapshotDay);
-      const push = (olcu, scope, start, value) => trendMetrics.push(...days.map((day) => ({
+      const push = (olcu, scope, start, value) => chartMetrics.push(...days.map((day) => ({
         _metricKey: `${olcu}:${day}`, tur: 'olcu', kaynak: 'rota_task_analytics', olcu, deger: value(day), ...scope,
         donem: { baslangic: start ?? day, bitis: day }, tamlik: 'complete'
       })));
-      const [late, onTime] = stock(snapshotDay);
-      if (late === overdueTasks.length && late + onTime === openTasks.length) {
-        push(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stock(day)[0]);
-        push(REPORT_TREND_MEASURES.gecikmeyen, commonScopeFields, null, (day) => stock(day)[1]);
+      const [open, late] = stock(snapshotDay);
+      if (late === overdueTasks.length && open === openTasks.length) {
+        push(REPORT_TREND_MEASURES.acik, commonScopeFields, null, (day) => stock(day)[0]);
+        push(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stock(day)[1]);
       }
       if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {
         push(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => until(visibleTasks.map((task) => task.targetFinish), day));
         push(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day));
       }
     }
+
+    if (componentMeasures) {
+      chartMetrics.push(...reportTimelineTasks(narrativeTasks, snapshotDay).map((task) => ({
+        _metricKey: `timeline:${task.id}`, tur: 'olcu', kaynak: 'rota_task_analytics',
+        olcu: task.milestone ? REPORT_TIMELINE_MEASURES.kilometreTasi : REPORT_TIMELINE_MEASURES.gorev,
+        baslik: dataText(task.title, 160), deger: daysBetween(snapshotDay, task.targetFinish), ...commonScopeFields, kapsam: [projectLabelOf(task.projectId)],
+        donem: { baslangic: snapshotDay, bitis: task.targetFinish }, tamlik: snapshotCompleteness
+      })));
+    }
+
+    // Yönetici istediyse karşılaştırma tablosunun sayımları; yeni görev okuması yoktur, yalnızca birim boyutu sorumluları ister.
+    const comparisonRefs = compActivityAgg?.liveTasks || [];
+    const comparedProject = new Map(comparisonRefs.map((ref) => [ref.taskId, ref.completedProjectId]));
+    const deletedCompletions = (projectRows = []) => projectRows.flatMap((row) => Array(Number(row?.deletedCompleted || 0)).fill(row.projectId));
+    const karsilastirmalar = comparisons.length ? reportComparisons({
+      boyutlar: comparisons,
+      acik: openTasks,
+      tamamlanan: completedInPeriodTasks,
+      onceki: comparisonCompletedCount === null ? null : visibleTasks.filter((task) => comparisonCompletedIds.has(task.id)),
+      kayitDisi: [...movedOutCompletedInPeriod.values(), ...cappedOutCompletedInPeriod.values(), ...deletedCompletions(periodActivityAgg.contributingProjects)],
+      oncekiKayitDisi: [
+        ...comparisonRefs.filter((ref) => movedOutCompletedInComparison.has(ref.taskId) || cappedOutCompletedInComparison.has(ref.taskId)).map((ref) => ref.completedProjectId),
+        ...deletedCompletions(compActivityAgg?.contributingProjects)
+      ],
+      gecikmeGunu: (task) => (isOverdue(task, snapshotDay) ? overdueDays(task, snapshotDay) : 0),
+      tamamlanmaGunu: completedDay,
+      projesi: (task, measure) => (measure === 'acik' ? task.projectId
+        : (measure === 'onceki' ? comparedProject : auditCompletedProjectByTaskId).get(task.id) || task.projectId),
+      projeAdi: projectLabelOf,
+      birimleri: (task) => [...new Map((taskFactsResult.assignees.get(task.id) || [])
+        .filter(({ sicil }) => !resolvedScope.allowedAssigneeSicils || (sicil != null && resolvedScope.allowedAssigneeSicils.has(Number(sicil))))
+        .map(({ unit, department, directorate }) => [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160) : null)).filter(Boolean))
+        .filter((path) => path.length)
+        .map((path) => [path.join(ORGANIZATION_PATH_SEPARATOR), path]))]
+        .map(([anahtar, path]) => ({ anahtar, ad: path.at(-1), ust: path.at(-2) ?? null })),
+      tam: snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete'
+        && (comparisonCompletedCount === null || comparisonPeriodCompleteness === 'complete')
+    }) : null;
 
     const activitySummaryItem = periodActivitySummary.events > 0
       ? {
@@ -2030,7 +2107,8 @@ export async function buildExecutiveReportEvidence({
             : {}),
           ...(taskSelection ? { gorev_secimi: { oncelik: taskSelection.oncelik, odaklar: [...taskSelection.odaklar] } } : {})
         },
-        veri_ani: veriAni
+        veri_ani: veriAni,
+        karsilastirmalar
       },
       taskSelectionSummary,
       riskFloorCount: floorTasks.length,
@@ -2038,7 +2116,8 @@ export async function buildExecutiveReportEvidence({
       secondaryMetrics,
       trailingMetrics,
       breakdownMetrics,
-      trendMetrics,
+      breakdownDetails,
+      chartMetrics,
       activitySummaryItem,
       taskCandidates,
       noteCandidates,

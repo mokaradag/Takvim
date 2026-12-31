@@ -23,6 +23,8 @@ import {
 import {
   formatIstanbulTimestamp,
   normalizeReportScopeIdentifier,
+  isServerChartMeasure,
+  REPORT_TIMELINE_MEASURES,
   REPORT_TREND_MEASURES,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_TIMEOUT_MS,
@@ -404,6 +406,7 @@ function evidenceRequest(entry, deps, signal, { detectAdditions = false } = {}) 
     studioTeamSelectors: true,
     // Grafik parçalarını dayandıran ölçüler yalnızca akıllı bileşenler açıkken pakete girer.
     componentMeasures: entry.bilesenOlculeri === true,
+    ...(entry.karsilastirmalar?.length ? { comparisons: entry.karsilastirmalar } : {}),
     ...(detectAdditions ? { detectAdditions } : {})
   });
 }
@@ -573,8 +576,9 @@ const DISCLOSURE_LABELS = Object.freeze({
 const MEASURE_LABELS = Object.freeze({
   tamamlanan: 'Dönemde tamamlanan görev', hareket: 'Dönem hareketi', acik: 'Açık görev', geciken: 'Geciken görev',
   yaklasan_7_gun: '7 gün içinde terminli görev', acik_diger: 'Diğer açık görev (gecikmemiş, 7 günden sonra ya da terminsiz)',
-  [REPORT_TREND_MEASURES.geciken]: 'Gün sonunda geciken görev', [REPORT_TREND_MEASURES.gecikmeyen]: 'Gün sonunda gecikmeyen açık görev',
+  [REPORT_TREND_MEASURES.acik]: 'Gün sonunda açık görev', [REPORT_TREND_MEASURES.geciken]: 'Gün sonunda geciken görev', [REPORT_TREND_MEASURES.gecikmeyen]: 'Gün sonunda gecikmeyen açık görev',
   [REPORT_TREND_MEASURES.termin]: 'Dönem başından termini gelen görev', [REPORT_TREND_MEASURES.tamamlanan]: 'Dönem başından tamamlanan görev',
+  [REPORT_TIMELINE_MEASURES.gorev]: 'Görevin hedef tarihine kalan gün', [REPORT_TIMELINE_MEASURES.kilometreTasi]: 'Kilometre taşına kalan gün',
   'history.undatedDone': 'Bitiş tarihi kayıtlı olmayan tamamlanmış görev'
 });
 const STATUS_LABELS = Object.freeze({ tamamlandi: 'Tamamlandı', devam_ediyor: 'Devam ediyor', baslamadi: 'Başlamadı' });
@@ -657,7 +661,9 @@ function evidenceView(pkg, sourcePackage = null) {
         deger: Number.isSafeInteger(item.deger) ? item.deger : null,
         kapsam: [item.sorumlu, teamName(item.ekip), item.direktorluk, item.mudurluk, item.birim, ...(item.kapsam ?? [])].filter(Boolean).join(' · '),
         zaman: item.donem ? formatTurkishRange(item.donem.baslangic, item.donem.bitis) : 'Veri anı itibarıyla',
-        kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial'
+        kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial',
+        // Yalnızca sunucu grafiklerini dayandıran değer grafikten okunur; kanıt listesini uzatmaz.
+        ...(isServerChartMeasure(item, pkg) ? { yalnizGrafik: true } : {})
       };
     }
     if (item.tur === 'gorev') {
@@ -936,6 +942,8 @@ function docxOptions(entry) {
     } : {}),
     kapak: entry.sunum.kapak,
     gorseller: entry.sunum.gorseller,
+    grafikOlcusu: entry.sunum.grafik_olcusu,
+    karsilastirmaTablosu: Boolean(entry.sunum.karsilastirma_tablosu),
     kapaliBolumler: [...entry.plan.kapali_bolumler, ...(entry.sunum.ekler ? [] : ['ekler'])],
     kayitlarDegisti: entry.kayitlarDegisti
   };
@@ -1323,7 +1331,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       && buildReportComponentPlan({ bolumler: active }, { gorseller: studio.sunum.gorseller, bolumler: studio.sunum.bilesenler.bolumler })
         .bolumler.some(({ izinli }) => izinli.some(({ tur }) => ['grafik', 'tablo', 'gosterge_karti'].includes(tur)));
     const entryBase = {
-      sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits, bilesenOlculeri: componentMeasures
+      sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits, bilesenOlculeri: componentMeasures,
+      karsilastirmalar: studio.sunum.gorseller === 'duzyazi_agirlikli' ? [] : studio.sunum.karsilastirma_tablosu ?? []
     };
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);

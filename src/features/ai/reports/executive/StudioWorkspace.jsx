@@ -6,7 +6,6 @@ import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformFreeChars, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { compactRichTextBlocks, hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
-import { isTrendMeasure } from '../../../../domain/ai/report/reportRequest.js';
 import { reportApprovalNote, reportRecordsChangedNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { captionNumberFor, ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
 import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
@@ -900,7 +899,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
   const inspectorFallbackRef = useRef(null);
   inspectorFallbackRef.current = narrow ? panelTriggerRef.current : (outlineOverlay ? outlineTrigger.current : selectedTabRef.current);
 
-  return <StudioMeasureProvider evidence={draft.kanitlar}><div className={`ers-frame ers-workspace${workshop ? ' is-atolye' : ''}${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
+  return <StudioMeasureProvider evidence={draft.kanitlar} grafikOlcusu={draft.yapilandirma?.sunum?.grafik_olcusu}><div className={`ers-frame ers-workspace${workshop ? ' is-atolye' : ''}${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
     {visible && <StageActions>
       <button type="button" className="btn primary" disabled={restoring} onClick={onNext}>İncelemeye geç <Icons.ArrowRight size={14} aria-hidden="true" /></button>
     </StageActions>}
@@ -1326,8 +1325,8 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
 function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, components, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
   const retained = new Set(components.flatMap((block) => block.kaynaklar));
-  // Zaman grafiğinin günlük değerleri grafiğin ekseninde ve imleç bilgisindedir; kanıt listesini uzatmaz.
-  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && !isTrendMeasure(item.olcu) && (!pending || item.tur !== 'kaynak' || retained.has(item.kimlik)));
+  // Yalnızca sunucu grafiklerini dayandıran değerler grafikten okunur; kanıt listesini uzatmaz.
+  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && !item.yalnizGrafik && (!pending || item.tur !== 'kaynak' || retained.has(item.kimlik)));
   const candidates = claimEvidenceCandidates(issues, items.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">

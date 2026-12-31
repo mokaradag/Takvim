@@ -24,7 +24,7 @@ const LAYOUTS = { yanyana: SideBySideReview, belge: DocumentReview, kart: CardRe
 export function StudioReview({ layout, active = true, onEdit, onNext = null, ...input }) {
   const review = useStudioReview(input);
   const Layout = LAYOUTS[resolveStudioReviewLayout(layout)];
-  return <StudioMeasureProvider evidence={input.draft.kanitlar}>
+  return <StudioMeasureProvider evidence={input.draft.kanitlar} grafikOlcusu={input.draft.yapilandirma?.sunum?.grafik_olcusu}>
     <StageActions>
       <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenlemeye dön</button>
       {review.approved && onNext && <button type="button" className="btn primary" onClick={onNext}>İndirmeye geç <Icons.ArrowRight size={14} aria-hidden="true" /></button>}

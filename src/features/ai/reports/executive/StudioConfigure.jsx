@@ -609,6 +609,7 @@ function PresentationCard({ visible, config, onChange, structureHeadings, loadin
       setAppendix(false);
     }}><Icons.Close size={13} aria-hidden="true" /> Ek tercihini kapat</button>}
     <SmartComponentsField config={config} onChange={onChange} structureHeadings={structureHeadings} loadingDraft={loadingDraft} />
+    {sunum.gorseller !== 'duzyazi_agirlikli' && <DocumentVisualsField config={config} onChange={onChange} />}
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
@@ -635,6 +636,32 @@ function PresentationCard({ visible, config, onChange, structureHeadings, loadin
       </label>
     </div>
   </section>;
+}
+
+/** Bütün belgeye uygulanan grafik ölçüsü ve karşılaştırma tablosunun boyutları; ikisi de rapor hazırlanmadan önce seçilir. */
+function DocumentVisualsField({ config, onChange }) {
+  const id = useId();
+  const compared = config.sunum.karsilastirma_tablosu ?? [];
+  const scale = config.sunum.grafik_olcusu ?? 'normal';
+  return <>
+    {studioComponentsEnabled(config) && <Field label="Grafik ölçüsü" id={`${id}-o`} hint="Bütün grafiklere uygulanır">
+      <Segmented labelledBy={`${id}-o`} describedBy={`${id}-o-aciklama`} name={`${id}-olcu`} value={scale}
+        items={STUDIO_OPTIONS.grafikOlculeri.map((value) => ({ value, label: STUDIO_LABELS.grafikOlcusu[value] }))}
+        onChange={(value) => onChange(update(config, ['sunum', 'grafik_olcusu'], value))} />
+      <small className="ers-hint" id={`${id}-o-aciklama`}>{STUDIO_LABELS.grafikOlcusuAciklama[scale]}</small>
+    </Field>}
+    <Field label="Karşılaştırma tablosu" id={`${id}-t`} hint={compared.length ? 'Seçilenler tek tabloda' : 'Tablo eklenmez'}>
+      <div className="ers-chips" role="group" aria-labelledby={`${id}-t`} aria-describedby={`${id}-t-aciklama`}>
+        {STUDIO_OPTIONS.karsilastirmaBoyutlari.map((value) => {
+          const on = compared.includes(value);
+          return <button key={value} type="button" className={`ers-chip${on ? ' is-active' : ''}`} aria-pressed={on}
+            onClick={() => onChange(update(config, ['sunum', 'karsilastirma_tablosu'], STUDIO_OPTIONS.karsilastirmaBoyutlari.filter((item) => (item === value ? !on : compared.includes(item)))))}>
+            {on && <Icons.Check size={12} aria-hidden="true" />}{STUDIO_LABELS.karsilastirmaTablosu[value]}</button>;
+        })}
+      </div>
+      <small className="ers-hint" id={`${id}-t-aciklama`}>Açık iş, gecikme payı, ortalama gecikme ve zamanında tamamlama yan yana gelir. En az iki satırı olan boyut yazılır.</small>
+    </Field>
+  </>;
 }
 
 /**

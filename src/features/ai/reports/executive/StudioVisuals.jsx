@@ -658,6 +658,7 @@ export function OpenTaskChart({ chart, number = 1 }) {
 
 export function ProjectTable({ table, number = 1 }) {
   if (!table) return null;
+  if (table.gruplar) return <ComparisonTable table={table} number={number} />;
   return <ProtectedFrame title={`Tablo ${number}`}>
     <p className="ers-caption">Tablo {number}: {table.baslik}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={`Tablo ${number}`}>
@@ -667,6 +668,27 @@ export function ProjectTable({ table, number = 1 }) {
           {table.satirlar.map((row, index) => <tr key={index}><th scope="row">{row.proje}</th><td className="is-measure">{row.degerMetni}</td><td className="is-measure">{row.kapsam}</td></tr>)}
         </tbody>
         <tfoot><tr><th scope="row">Kapsam Toplamı</th><td className="is-measure">{table.toplam?.degerMetni ?? '—'}</td><td className="is-measure">{table.toplam?.kapsam ?? '—'}</td></tr></tfoot>
+      </table>
+    </div>
+    {table.notlar.length > 0 && <p className="ers-caption">{table.notlar.join(' ')}</p>}
+  </ProtectedFrame>;
+}
+
+/** Seçilen boyutların karşılaştırması (Word'deki Tablo 1 ile aynı satırlar); gecikme payı kapsamın üstündeki satır vurgulanır. */
+function ComparisonTable({ table, number }) {
+  const caption = `Tablo ${number}: ${table.baslik}`;
+  const row = ({ ad, hucreler, dikkat }, key) => <tr key={key}><th scope="row">{ad}</th>
+    {hucreler.map((cell, index) => <td key={index} className={`is-measure${dikkat && index === 1 ? ' is-late' : ''}`}>{cell}</td>)}</tr>;
+  return <ProtectedFrame title={`Tablo ${number}`}>
+    <p className="ers-caption">{caption}</p>
+    <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={`Tablo ${number}`}>
+      <table className="ers-table ers-table-compare" aria-label={caption}>
+        <thead><tr>{table.sutunlar.map((title, index) => <th key={title} scope="col" className={index ? 'is-measure' : undefined}>{title}</th>)}</tr></thead>
+        {table.gruplar.map((group, order) => <tbody key={order}>
+          {group.baslik && <tr className="ers-table-group"><th scope="rowgroup" colSpan={table.sutunlar.length}>{group.baslik}</th></tr>}
+          {group.satirlar.map(row)}
+        </tbody>)}
+        <tfoot>{row(table.toplam)}</tfoot>
       </table>
     </div>
     {table.notlar.length > 0 && <p className="ers-caption">{table.notlar.join(' ')}</p>}

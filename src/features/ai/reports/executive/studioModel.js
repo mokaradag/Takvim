@@ -468,6 +468,7 @@ export function studioPresentationComponents(config, structureHeadings) {
   const on = visuals !== 'duzyazi_agirlikli';
   const scope = config?.istek?.kapsam;
   const singleProject = scope?.tur === 'proje' || (scope?.tur === 'projeler' && scope.kimlikler?.length === 1);
+  const compared = config?.sunum?.karsilastirma_tablosu;
   const { durum, aciklama } = appendixPresentation(config, structureHeadings);
   const states = {
     gosterge_kartlari: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
@@ -478,15 +479,19 @@ export function studioPresentationComponents(config, structureHeadings) {
         : { durum: 'kosullu', aciklama: 'Açık görevlerin termin dağılımı en az iki grupta veri taşırsa.' },
     // Sunucu kapsamdaki her proje için tamamlanma ölçüsü üretir; dönemde görev tamamlanmayan proje 0 ile satır alır.
     tablo_1: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
+      : compared && !compared.length ? { durum: 'yok', aciklama: 'Karşılaştırma tablosu kapatıldı.' }
+      : compared && !(singleProject && compared.every((value) => value === 'proje'))
+        ? { durum: 'kosullu', aciklama: `${compared.map((value) => STUDIO_LABELS.karsilastirmaTablosu[value]).join(', ')}: en az iki satırı olan boyut yazılır.` }
       : singleProject ? { durum: 'yok', aciklama: 'Proje tablosu için kapsamda en az iki proje gerekir.' }
         : { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' },
     ek_a: { durum, aciklama },
     kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; dönemi, veri anını, kapsamı ve kaynakları açıklar.' }
   };
   return STUDIO_PRESENTATION_COMPONENTS.map((component) => {
+    const etiket = component.kimlik === 'tablo_1' && compared ? 'Tablo 1 · Karşılaştırma tablosu' : component.etiket;
     const label = studioComponentsEnabled(config) && (component.kimlik === 'sekil_1' || component.kimlik === 'tablo_1')
-      ? component.etiket.split(' · ')[1] : null;
-    return Object.freeze({ ...component, ...(label ? { etiket: label, kisa: label } : {}), ...states[component.kimlik] });
+      ? etiket.split(' · ')[1] : null;
+    return Object.freeze({ ...component, etiket, ...(label ? { etiket: label, kisa: label } : {}), ...states[component.kimlik] });
   });
 }
 

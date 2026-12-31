@@ -201,7 +201,7 @@ test('istemci ön denetimi: kapsamsız yapılandırma üretilemez; aynı yapıla
   assert.equal(missing.ok, false);
   const ready = { ...defaultStudioConfig(), istek: { ...defaultStudioConfig().istek, kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
   assert.equal(preflightStudioConfig(ready, { now: NOW }).ok, true);
-  const reordered = { kunye: {}, sunum: { kapak: 'koyu', ekler: true, gorseller: 'temel' }, yazim: ready.yazim, istek: ready.istek, sema: ready.sema };
+  const reordered = { kunye: {}, sunum: { karsilastirma_tablosu: ['proje'], kapak: 'koyu', ekler: true, grafik_olcusu: 'uyarlanir', gorseller: 'temel' }, yazim: ready.yazim, istek: ready.istek, sema: ready.sema };
   assert.equal(sameStudioConfig(ready, reordered), true);
   const withClosedSections = { ...ready, yazim: { ...ready.yazim, kapali_bolumler: ['riskler', 'oncelikler'] } };
   assert.equal(sameStudioConfig(withClosedSections, { ...withClosedSections, yazim: { ...withClosedSections.yazim, kapali_bolumler: ['oncelikler', 'riskler'] } }), true);

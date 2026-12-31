@@ -22,7 +22,7 @@ const { findStudioDraft } = await import('../src/server/ai/report/reportStudioSt
 const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
 const composition = await import('../src/domain/ai/report/reportComponentComposition.js');
 const editing = await import('../src/domain/ai/report/reportCompositionEditing.js');
-const { REPORT_TREND_MAX_DAYS, REPORT_TREND_MEASURES: OLCULER, isTrendMeasure, validateEvidencePackageContract } = await import('../src/domain/ai/report/reportRequest.js');
+const { REPORT_TIMELINE_MEASURES: CIZELGE, REPORT_TIMELINE_ROWS, REPORT_TREND_MAX_DAYS, REPORT_TREND_MEASURES: OLCULER, isServerChartMeasure, isTimelineMeasure, isTrendMeasure, validateEvidencePackageContract } = await import('../src/domain/ai/report/reportRequest.js');
 const { parseReportDraft } = await import('../src/domain/ai/report/reportDraft.js');
 
 const BILESENLER = { bolumler: [] };
@@ -64,21 +64,21 @@ test('zaman grafiği ölçüleri görev tarihlerinden günlük sayılır; son g�
         const geciken = acik.filter((gorev) => gorev.hedef_bitis && gorev.hedef_bitis <= gun);
         const donemde = (deger) => deger && deger >= baslangic && deger <= gun;
         const beklenen = {
-          geciken: geciken.length, gecikmeyen: acik.length - geciken.length,
+          acik: acik.length, geciken: geciken.length,
           termin: cetvel.gorevler.filter((gorev) => donemde(gorev.hedef_bitis)).length,
           tamamlanan: cetvel.gorevler.filter((gorev) => donemde(bittigi(gorev))).length
         };
         for (const [ad, deger] of Object.entries(beklenen)) {
           const nokta = egri(pkg, OLCULER[ad])[i];
           assert.equal(nokta.deger, deger, `${ad} ${gun}`);
-          assert.deepEqual(nokta.donem, { baslangic: ['geciken', 'gecikmeyen'].includes(ad) ? gun : baslangic, bitis: gun });
+          assert.deepEqual(nokta.donem, { baslangic: ['acik', 'geciken'].includes(ad) ? gun : baslangic, bitis: gun });
         }
       }
       const kart = (olcu) => pkg.kanitlar.find((item) => item.olcu === olcu && item.kapsam?.length !== 1
         && (olcu !== 'tamamlanan' || item.donem.baslangic === baslangic)).deger;
       const son = (ad) => egri(pkg, OLCULER[ad]).at(-1).deger;
       assert.equal(son('geciken'), kart('geciken'));
-      assert.equal(son('geciken') + son('gecikmeyen'), kart('acik'));
+      assert.equal(son('acik'), kart('acik'));
       assert.equal(son('tamamlanan'), kart('tamamlanan'));
     });
   }
@@ -86,11 +86,13 @@ test('zaman grafiği ölçüleri görev tarihlerinden günlük sayılır; son g�
 
 test('zaman grafiği ölçüsü yazara gönderilmez, taslakta kaynak gösterilemez ve ölçü kataloğunda seçilemez', async () => {
   await uret(AYLIK, async ({ pkg, entry, view, messages }) => {
-    const gizli = pkg.kanitlar.filter((item) => isTrendMeasure(item.olcu));
-    assert.equal(gizli.length, 4 * REPORT_TREND_MAX_DAYS);
+    const gizli = pkg.kanitlar.filter((item) => isServerChartMeasure(item, pkg));
+    // Dört günlük eğri, zaman çizelgesinin satırları ve dört projenin yaklaşan ile diğer açık görevleri.
+    assert.equal(gizli.length, 4 * REPORT_TREND_MAX_DAYS + REPORT_TIMELINE_ROWS.enCok + 2 * 4);
+    assert.deepEqual(view.kanitlar.filter((item) => item.yalnizGrafik).map((item) => item.kimlik), gizli.map((item) => item.id), 'kanıt paneli bunları listelemez');
     const gorulen = new Set(evidenceOf(messages).kanitlar.map((item) => item.id));
     assert.ok(gizli.every((item) => !gorulen.has(item.id)));
-    for (const ad of Object.values(OLCULER)) assert.ok(messages.every(({ content }) => !content.includes(ad)), ad);
+    for (const ad of [...Object.values(OLCULER), ...Object.values(CIZELGE)]) assert.ok(messages.every(({ content }) => !content.includes(ad)), ad);
     assert.ok(view.duzen.olcuKatalogu.every(({ olcu }) => olcu.kanitlar.every((ref) => gorulen.has(ref) || !ref.startsWith('E'))));
     const yanit = JSON.parse(writerResponseFor(messages));
     yanit.bolumler[0].paragraflar[0].kanitlar = [gizli[0].id];
@@ -113,9 +115,9 @@ test('kanıt sözleşmesi: günlük ölçü dönem içinde kalır, birikimli öl
     assert.equal(bozuk(OLCULER.tamamlanan, { baslangic: '2026-11-02', bitis: '2026-11-03' }), true, 'birikim dönem başından başlar');
     assert.equal(bozuk(OLCULER.tamamlanan, { baslangic: '2026-11-01', bitis: '2026-12-01' }), true, 'dönemden sonraki gün');
     const sinir = structuredClone(pkg);
-    sinir.sinirlar.kanit_sayisi_en_fazla = sinir.kanitlar.filter((item) => !isTrendMeasure(item.olcu)).length;
+    sinir.sinirlar.kanit_sayisi_en_fazla = sinir.kanitlar.filter((item) => !isServerChartMeasure(item, sinir)).length;
     const asildi = () => (validateEvidencePackageContract(sinir).problems ?? []).includes('sinir:kanit_sayisi_asildi');
-    assert.equal(asildi(), false, 'günlük ölçüler yazarın kanıt payını kullanmaz');
+    assert.equal(asildi(), false, 'sunucu grafiklerinin ölçüleri yazarın kanıt payını kullanmaz');
     sinir.sinirlar.kanit_sayisi_en_fazla -= 1;
     assert.equal(asildi(), true);
   });
@@ -128,7 +130,11 @@ test('zaman grafiği yalnızca güvenilir ve değişen veriyle kurulur', async (
       istek: { rapor_turu: 'haftalik', donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }, ayrinti: 'standart', notlar: 'haric' } };
     const view = await svc.generateStudioDraft({ deps, body: { yapilandirma } });
     assert.ok(view.kanitlar.some((item) => item.tur === 'olcu' && item.kismi));
-    assert.ok(view.kanitlar.every((item) => !isTrendMeasure(item.olcu)));
+    assert.ok(view.kanitlar.every((item) => !isTrendMeasure(item.olcu) || isTimelineMeasure(item.olcu)));
+    // Zaman çizelgesi toplam bildirmez; görünür görevlerden kurulur ve bunu notunda söyler.
+    const [cizelge] = grafikler(view);
+    assert.equal(cizelge.veri.cizim, 'zaman_cizelgesi');
+    assert.match(composition.reportComponentSourceNote(cizelge, composition.reportPartialMeasureRefs(view.kanitlar), view.kompozisyon.rapor), /Yalnızca görünür görevler arasından seçilir\.$/u);
     assert.ok(grafikler(view).every(({ veri }) => !composition.REPORT_CHART_SHAPES[veri.cizim].zaman));
   });
   // Dönem boyunca hiçbir görev değişmediyse sabit çizgi çizilmez.
@@ -137,7 +143,7 @@ test('zaman grafiği yalnızca güvenilir ve değişen veriyle kurulur', async (
   const kalan = new Set(seed.tasks.map((task) => task.TaskId));
   seed.auditLog = seed.auditLog.filter((row) => kalan.has(row.EntityId));
   await uret(AYLIK, async ({ pkg, view }) => {
-    assert.equal(new Set(egri(pkg, OLCULER.gecikmeyen).map((item) => item.deger)).size, 1);
+    assert.equal(new Set(egri(pkg, OLCULER.acik).map((item) => item.deger)).size, 1);
     assert.ok(grafikler(view).every(({ veri }) => !composition.REPORT_CHART_SHAPES[veri.cizim].zaman));
   }, { seed });
 });
@@ -157,28 +163,30 @@ test('değer ekseni sıfırdan yuvarlak adımlarla başlar, en yüksek değeri k
 });
 
 test('zaman ekseni gün ve ayı yazar; dönem yılı değişirse yıl korunur', () => {
-  const eksen = (donemler) => {
+  const eksen = (donemler, yerlesim) => {
     const noktalar = donemler.map(([baslangic, bitis]) => {
       const olcu = { tur: 'deger', deger: 1, birim: 'adet', donem: { baslangic, bitis } };
       return { etiket: composition.formatReportMeasurePeriod(olcu), olcu };
     });
-    return composition.reportTimeAxisLabels({ cizim: 'cizgi', seriler: [{ ad: 'S', noktalar }] });
+    return composition.reportTimeAxisLabels({ cizim: 'cizgi', seriler: [{ ad: 'S', noktalar }], ...(yerlesim ? { yerlesim } : {}) });
   };
   assert.deepEqual(eksen([['2026-11-03', '2026-11-03'], ['2026-11-06', '2026-11-06']]), ['3 Kasım', '6 Kasım']);
   assert.deepEqual(eksen([['2026-11-01', '2026-11-03'], ['2026-11-01', '2026-11-30']]), ['3 Kasım', '30 Kasım']);
+  assert.deepEqual(eksen([['2026-11-27', '2026-11-27'], ['2026-11-30', '2026-11-30'], ['2026-12-03', '2026-12-03']], { olcu: 'uyarlanir' }), ['27 Kas', '30', '3 Ara'], 'alçak grafikte ay yalnızca değişince yazılır');
   assert.deepEqual(eksen([['2026-12-30', '2026-12-30'], ['2027-01-02', '2027-01-02']]), ['30 Aralık 2026', '2 Ocak 2027']);
   assert.deepEqual(eksen([['2026-09-01', '2026-09-30'], ['2026-10-01', '2026-10-31']]), ['1–30 Eylül 2026', '1–31 Ekim 2026'], 'ardışık dönemler kısaltılmaz');
 });
 
-test('Word: alan ve çizgi grafiğinde başlıklı değer ekseni ve kılavuz çizgileri vardır; not uç değerleri verir', async () => {
-  await uret(AYLIK, async ({ view, deps, pkg }) => {
+test('Word: çizgi grafiklerinde başlıklı değer ekseni ve kılavuz çizgileri vardır; not sayımın temelini verir', async () => {
+  await uret(AYLIK, async ({ view, deps }) => {
     const cizimler = grafikler(view);
-    assert.deepEqual(cizimler.map(({ veri }) => veri.cizim), ['yigilmis_alan', 'cizgi', 'yigilmis_yatay_cubuk']);
+    assert.deepEqual(cizimler.map(({ veri }) => veri.cizim), ['cizgi', 'cizgi', 'yuzde_yigilmis_yatay_cubuk', 'zaman_cizelgesi']);
+    assert.deepEqual(cizimler[0].veri.seriler.map(({ ad }) => ad), ['Açık görev', 'Geciken']);
     const parts = await wordeAktar(deps, view);
     const links = componentChartLinks(parts);
-    for (const [i, tag] of [[0, 'c:areaChart'], [1, 'c:lineChart']]) {
+    for (const i of [0, 1]) {
       const { doc } = links[i];
-      assert.equal(all(doc, tag).length, 1);
+      assert.equal(all(doc, 'c:lineChart').length, 1);
       const eksen = all(doc, 'c:valAx')[0];
       const { adim, en_fazla: enFazla, baslik } = composition.reportValueAxis(cizimler[i].veri);
       assert.equal(all(eksen, 'c:delete')[0].getAttribute('val'), '0');
@@ -189,8 +197,7 @@ test('Word: alan ve çizgi grafiğinde başlıklı değer ekseni ve kılavuz çi
       assert.equal(all(eksen, 'c:majorGridlines').length, 1);
     }
     const metin = all(parseDocxXml(parts.get('word/document.xml').toString('utf8'), 'document.xml'), 'w:p').map((p) => all(p, 'w:t').map((t) => t.textContent).join(''));
-    const uc = (ad) => [egri(pkg, OLCULER[ad])[0].deger, egri(pkg, OLCULER[ad]).at(-1).deger].join(' → ');
-    assert.ok(metin.includes(`Geciken ${uc('geciken')} · Gecikmeyen açık ${uc('gecikmeyen')}. Görevlerin veri anındaki kayıtlı tarihlerinden hesaplanmıştır.`));
+    assert.ok(metin.includes('Gün sonu sayıları. Silinen görevler yer almaz; yeniden açılıp kapananlar son kapanışına kadar açık sayılır.'));
     assert.ok(metin.every((satir) => !satir.startsWith('Ölçüm dönemi')), 'eksende yazan günler notta yinelenmez');
   });
 });
@@ -242,14 +249,22 @@ test('Word: gösterge kartları anlatıdan önce gelir; bileşenli Öncelikler a
     assert.ok(bas >= 0 && kart > bas && govde > kart);
     const oncelik = paragraflar.findIndex(({ stil, metin }) => stil === 'Heading1' && metin === 'Önümüzdeki Dönem Öncelikleri');
     const son = paragraflar.findIndex(({ stil }, i) => i > oncelik && stil === 'Heading1');
-    assert.deepEqual(paragraflar.slice(oncelik + 1, son).map(({ stil }) => stil), ['BilginGovde', 'BilginGovde', 'BilginNumaraliMadde', 'BilginNumaraliMadde']);
+    assert.deepEqual(paragraflar.slice(oncelik + 1, son).map(({ stil }) => stil), ['BilginGovde', 'BilginGovde', 'BilginNumaraliMadde', 'BilginNumaraliMadde', 'BilginSekilAlani', 'Caption', 'Caption']);
   }, { respond });
 });
 
-test('Stüdyo: alan grafiği eksen, katman ve gün bilgisini gösterir; zaman grafiğine yalnızca zaman grafiği dönüşür', async () => {
+/** Eski taslaklarda saklanan yığılmış alan: geciken ve gecikmeyen açık görevler üst üstedir. */
+function kayitliAlan(cizgi) {
+  const [acik, geciken] = cizgi.veri.seriler;
+  const gecikmeyen = acik.noktalar.map(({ etiket, olcu }, i) => ({ etiket, olcu: { ...olcu, deger: olcu.deger - geciken.noktalar[i].olcu.deger } }));
+  return { ...cizgi, veri: { ...cizgi.veri, cizim: 'yigilmis_alan', seriler: [{ ad: 'Geciken', noktalar: geciken.noktalar }, { ad: 'Gecikmeyen açık', noktalar: gecikmeyen }] } };
+}
+
+test('Stüdyo: kayıtlı alan grafiği eksen, katman ve gün bilgisini gösterir; zaman grafiğine yalnızca zaman grafiği dönüşür', async () => {
   const { ReportComponent } = await import('../src/features/ai/reports/executive/StudioComponents.jsx');
   await uret(HAFTALIK, async ({ view }) => {
-    const [alan, cizgi, yigin] = ['yigilmis_alan', 'cizgi', 'yigilmis_yatay_cubuk'].map((tur) => grafikler(view).find(({ veri }) => veri.cizim === tur));
+    const [cizgi, yigin] = ['cizgi', 'yuzde_yigilmis_yatay_cubuk'].map((tur) => grafikler(view).find(({ veri }) => veri.cizim === tur));
+    const alan = kayitliAlan(cizgi);
     const dom = mountDom(ReportComponent, { component: alan, captions: new Map([[alan.kimlik, { numara: 1 }]]) });
     try {
       assert.equal(dom.host.querySelectorAll('polygon').length, 2);
@@ -259,8 +274,11 @@ test('Stüdyo: alan grafiği eksen, katman ve gün bilgisini gösterir; zaman gr
       const gunler = [...dom.host.querySelectorAll('.ers-line-hit')].map((item) => item.title);
       assert.equal(gunler.length, 7);
       const [geciken, gecikmeyen] = alan.veri.seriler.map(({ noktalar }) => noktalar.at(-1).olcu.deger);
-      assert.equal(gunler.at(-1), `8 Kasım: Geciken ${geciken} · Gecikmeyen açık ${gecikmeyen}`);
+      assert.equal(gunler.at(-1), `8 Kasım 2026: Geciken ${geciken} · Gecikmeyen açık ${gecikmeyen}`);
       assert.equal(dom.host.querySelector('.ers-line-values'), null, 'eksende okunan değerler listede yinelenmez');
+      const satirlar = [...dom.host.querySelectorAll('details.ers-chart-values tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
+      assert.equal(satirlar.length, 7, 'bütün günlerin değerleri klavyeyle açılan tabloda da vardır');
+      assert.deepEqual(satirlar.at(-1), ['8 Kasım 2026', String(geciken), String(gecikmeyen)]);
     } finally { dom.unmount(); }
     assert.equal(editing.convertComponentData(alan, 'grafik', { cizim: 'yigilmis_cubuk' }).cizim, 'yigilmis_cubuk');
     for (const cizim of ['cizgi', 'yigilmis_alan']) assert.throws(() => editing.convertComponentData(yigin, 'grafik', { cizim }), /özgün zaman grafiğinde/u);

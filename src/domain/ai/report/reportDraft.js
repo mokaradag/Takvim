@@ -1,6 +1,6 @@
 import { assembleSectionComponents, completeSectionCharts, reportCompositionKnownRefs, reportServerShownValues } from './reportComponentComposition.js';
 import { bindReportDraft } from './reportProvenance.js';
-import { isTrendMeasure, REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
+import { isServerChartMeasure, REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
@@ -402,8 +402,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   if (parsed.sozlesme !== REPORT_WRITING_CONTRACT) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CONTRACT, '$.sozlesme');
 
   const known = new Set([
-    // Yazara gönderilmeyen zaman grafiği ölçülerine gönderme yapılamaz.
-    ...(Array.isArray(evidencePackage?.kanitlar) ? evidencePackage.kanitlar : []).filter((item) => !isTrendMeasure(item?.olcu)).map((item) => item?.id),
+    // Yazara gönderilmeyen sunucu grafiği ölçülerine gönderme yapılamaz.
+    ...(Array.isArray(evidencePackage?.kanitlar) ? evidencePackage.kanitlar : []).filter((item) => !isServerChartMeasure(item, evidencePackage)).map((item) => item?.id),
     ...(Array.isArray(evidencePackage?.turetilmis) ? evidencePackage.turetilmis : []).map((item) => item?.id)
   ].filter((id) => typeof id === 'string'));
   if (!known.size) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'kanit_paketi');

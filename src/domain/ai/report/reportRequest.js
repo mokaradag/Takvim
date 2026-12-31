@@ -763,15 +763,22 @@ const ALLOWED_SOURCES_BY_TYPE = Object.freeze({
 });
 const PERIOD_MEASURE_NAMES = new Set(['tamamlanan', 'hareket']);
 /**
- * Zaman grafiklerini dayandıran ölçüler: gün sonundaki geciken ve gecikmeyen açık görevler ile dönem başından o güne
- * termini gelen ve tamamlanan görevler. Ayrı ad taşıdıkları için veri anı sayımını ya da dönem toplamını arayan hiçbir
- * tüketici bunları toplam sanmaz. Grafiği sunucu kurar; yazara gönderilmezler.
+ * Zaman grafiklerini dayandıran ölçüler: gün sonundaki açık ve geciken görevler ile dönem başından o güne termini gelen
+ * ve tamamlanan görevler. Ayrı ad taşıdıkları için veri anı sayımını ya da dönem toplamını arayan hiçbir tüketici bunları
+ * toplam sanmaz. Grafiği sunucu kurar; yazara gönderilmezler. `gecikmeyen` yalnızca kayıtlı alan grafiklerinde bulunur.
  */
 export const REPORT_TREND_MEASURES = Object.freeze({
-  geciken: 'geciken_gun_sonu', gecikmeyen: 'gecikmeyen_gun_sonu', termin: 'termini_gelen_birikimli', tamamlanan: 'tamamlanan_birikimli'
+  acik: 'acik_gun_sonu', geciken: 'geciken_gun_sonu', gecikmeyen: 'gecikmeyen_gun_sonu',
+  termin: 'termini_gelen_birikimli', tamamlanan: 'tamamlanan_birikimli'
 });
-const DAY_END_MEASURES = new Set([REPORT_TREND_MEASURES.geciken, REPORT_TREND_MEASURES.gecikmeyen]);
-const TREND_MEASURE_NAMES = new Set(Object.values(REPORT_TREND_MEASURES));
+/** Zaman çizelgesinin satırları: tek görevin veri anından hedef tarihine kalan günü. `baslik` görevin adıdır. */
+export const REPORT_TIMELINE_MEASURES = Object.freeze({ gorev: 'hedefe_kalan_gun', kilometreTasi: 'kilometre_tasina_kalan_gun' });
+/** Çizelgedeki en az ve en çok görev sayısı. */
+export const REPORT_TIMELINE_ROWS = Object.freeze({ enAz: 3, enCok: 8 });
+const DAY_END_MEASURES = new Set([REPORT_TREND_MEASURES.acik, REPORT_TREND_MEASURES.geciken, REPORT_TREND_MEASURES.gecikmeyen]);
+const TIMELINE_MEASURE_NAMES = new Set(Object.values(REPORT_TIMELINE_MEASURES));
+const TREND_MEASURE_NAMES = new Set([...Object.values(REPORT_TREND_MEASURES), ...TIMELINE_MEASURE_NAMES]);
+export const isTimelineMeasure = (name) => TIMELINE_MEASURE_NAMES.has(name);
 export const isTrendMeasure = (name) => TREND_MEASURE_NAMES.has(name);
 /** Bir eğrinin en çok gün sayısı. */
 export const REPORT_TREND_MAX_DAYS = 10;
@@ -780,6 +787,32 @@ export const REPORT_TREND_MAX_DAYS = 10;
 const SNAPSHOT_MEASURE_NAMES = new Set(['acik', 'geciken', 'yaklasan_7_gun', 'acik_diger', 'history.undatedDone']);
 /** Proje bazlı anlık kırılımın kurulduğu en çok görünür proje sayısı (grafik kategori sınırıyla aynı). */
 export const REPORT_SNAPSHOT_BREAKDOWN_MAX_PROJECTS = 12;
+const MAX_SERVER_CHART_MEASURES = Object.keys(REPORT_TREND_MEASURES).length * REPORT_TREND_MAX_DAYS
+  + REPORT_TIMELINE_ROWS.enCok + 2 * REPORT_SNAPSHOT_BREAKDOWN_MAX_PROJECTS;
+
+/**
+ * Karşılaştırma tablosunun isteğe bağlı kök alanı (`karsilastirmalar`): seçilen her boyutta (proje, birim, öncelik) aynı
+ * sayımlar ve hepsinin ortak kapsam toplamı. Yüzde ve ortalama saklanmaz, gösterimde bu sayımlardan hesaplanır. Yazara gitmez.
+ */
+export const REPORT_COMPARISON_DIMENSIONS = Object.freeze(['proje', 'birim', 'oncelik']);
+/** Bir boyutta en çok satır; kalanı tek satırda toplanır. */
+export const REPORT_COMPARISON_MAX_ROWS = 8;
+export const REPORT_COMPARISON_COUNTS = Object.freeze(['acik', 'geciken', 'gecikme_gunu', 'tamamlanan', 'terminli', 'zamaninda']);
+
+function validComparisonCounts(row) {
+  return isPlainObject(row) && REPORT_COMPARISON_COUNTS.every((key) => Number.isSafeInteger(row[key]) && row[key] >= 0)
+    && (row.onceki === null || (Number.isSafeInteger(row.onceki) && row.onceki >= 0))
+    && row.geciken <= row.acik && row.zamaninda <= row.terminli && row.terminli <= row.tamamlanan;
+}
+
+function validComparisons(value) {
+  return isPlainObject(value) && typeof value.tam === 'boolean' && validComparisonCounts(value.toplam)
+    && Array.isArray(value.gruplar) && value.gruplar.length > 0
+    && value.gruplar.every((group) => isPlainObject(group) && Array.isArray(group.satirlar)
+      && group.satirlar.length > 1 && group.satirlar.length <= REPORT_COMPARISON_MAX_ROWS + 1
+      && group.satirlar.every((row) => validComparisonCounts(row) && typeof row.ad === 'string' && row.ad.trim().length > 0))
+    && REPORT_COMPARISON_DIMENSIONS.filter((key) => value.gruplar.some(({ boyut }) => boyut === key)).join() === value.gruplar.map(({ boyut }) => boyut).join();
+}
 const SCOPE_QUALIFIER_FIELDS = Object.freeze(['sorumlu', 'ekip', 'birim', 'mudurluk', 'direktorluk', 'genel_mudurluk']);
 
 /**
@@ -794,6 +827,15 @@ export function isSnapshotProjectRow(item, pkg) {
     && (!Array.isArray(other.kapsam) || other.kapsam.includes(item.kapsam[0]))
     && SCOPE_QUALIFIER_FIELDS.every((field) => (other[field] ?? null) === (item[field] ?? null)));
 }
+
+/**
+ * Yalnızca sunucunun kurduğu grafikleri dayandıran ölçü: zaman grafiklerinin ölçüleri ile projelerin yaklaşan ve diğer
+ * açık görev kırılımı. Yazara gitmez, kanıt sayısı sınırından pay almaz.
+ */
+export function isServerChartMeasure(item, pkg) {
+  return isTrendMeasure(item?.olcu) || (PROJECT_MIX_MEASURES.has(item?.olcu) && isSnapshotProjectRow(item, pkg));
+}
+const PROJECT_MIX_MEASURES = new Set(['yaklasan_7_gun', 'acik_diger']);
 
 /** Yalnızca grafik seçeneklerini zenginleştiren ölçü: bölüm odağındaki görev ve notların yerini almaz. */
 export function isChartOnlyMeasure(item, pkg) {
@@ -1156,7 +1198,10 @@ export function validateEvidencePackageContract(pkg) {
         }
       } else if (isTrendMeasure(item.olcu)) {
         const { baslangic, bitis } = isPlainObject(item.donem) ? item.donem : {};
-        if (hasVeriAni || !reportPeriod || !isIsoDay(baslangic) || !isIsoDay(bitis) || baslangic > bitis
+        if (isTimelineMeasure(item.olcu)) {
+          if (hasVeriAni || baslangic !== cutOffBusinessDay || !isIsoDay(bitis) || bitis <= baslangic
+            || typeof item.baslik !== 'string' || !item.baslik.trim()) problems.push(`olcu:donem_gecersiz:${item.id}`);
+        } else if (hasVeriAni || !reportPeriod || !isIsoDay(baslangic) || !isIsoDay(bitis) || baslangic > bitis
           || baslangic !== (DAY_END_MEASURES.has(item.olcu) ? bitis : reportPeriod.baslangic)
           || baslangic < reportPeriod.baslangic || bitis > reportPeriod.bitis) {
           problems.push(`olcu:donem_gecersiz:${item.id}`);
@@ -1269,9 +1314,10 @@ export function validateEvidencePackageContract(pkg) {
     }
   }
 
-  // Kanıt sayısı sınırı yazar iletisini korur; yazara gitmeyen zaman grafiği ölçülerinin kendi sınırı vardır.
-  const trendCount = (kanitlar || []).filter((item) => isTrendMeasure(item?.olcu)).length;
-  if ((kanitlar || []).length - trendCount > maxItems || trendCount > TREND_MEASURE_NAMES.size * REPORT_TREND_MAX_DAYS) problems.push('sinir:kanit_sayisi_asildi');
+  // Kanıt sayısı sınırı yazar iletisini korur; yazara gitmeyen grafik ölçülerinin kendi sınırı vardır.
+  const chartItems = (kanitlar || []).filter((item) => isServerChartMeasure(item, pkg));
+  if ((kanitlar || []).length - chartItems.length > maxItems || chartItems.length > MAX_SERVER_CHART_MEASURES) problems.push('sinir:kanit_sayisi_asildi');
+  if (Object.hasOwn(pkg, 'karsilastirmalar') && !validComparisons(pkg.karsilastirmalar)) problems.push('karsilastirmalar:gecersiz');
   let serializedChars = 0;
   let serializable = !tooDeep;
   if (!tooDeep) {
