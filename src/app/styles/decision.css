@@ -1476,13 +1476,10 @@
   gap: 12px 24px;
 }
 
-.course-answers {
+.course-head h2 {
   flex: 1 1 420px;
   min-width: 0;
-}
-
-.course-answers h2 {
-  margin: 0 0 7px;
+  margin: 0;
   font-size: 24px;
   font-weight: 660;
   line-height: 1.22;
@@ -1490,11 +1487,16 @@
   text-wrap: balance;
 }
 
+.course-answers {
+  display: grid;
+  gap: 3px;
+}
+
 .course-answers p {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 3px 0 0;
+  margin: 0;
   color: var(--text-muted);
   font-size: 14px;
 }
@@ -1643,7 +1645,7 @@
     left: 0;
   }
   .course-surface, .stage-question { padding: 16px 14px 12px; }
-  .course-answers h2 { font-size: 20px; }
+  .course-head h2 { font-size: 20px; }
   .stage-question > header p { font-size: 18px; }
   .trust { margin-left: 0; }
 }

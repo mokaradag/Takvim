@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import { Switch } from '../../components/Switch.jsx';
 import { fmt, fmtISO } from '../../scheduling/dates';
 import { MAX_GANTT_RANGE_DAYS, boundGanttRange } from '../../scheduling/metrics';
@@ -80,7 +81,7 @@ export function GanttViewMenu({
     <AnchoredPopover anchor={anchor} align="end" label="Gantt görünümü" className="gantt-menu" onClose={onClose}>
       <h3>Gruplama</h3>
       <div className="seg" role="group" aria-label="Gruplama">
-        {groupings.map(({ id, label }) => <button key={id} type="button" className={grouping === id ? 'active' : ''} aria-pressed={grouping === id} onClick={() => onGrouping(id)}>{label}</button>)}
+        {groupings.map(({ id, label, icon }) => <button key={id} type="button" className={grouping === id ? 'active' : ''} aria-pressed={grouping === id} onClick={() => onGrouping(id)}><OptionIcon name={icon} />{label}</button>)}
       </div>
       {levels > 1 && (
         <>
@@ -89,7 +90,7 @@ export function GanttViewMenu({
             {Array.from({ length: levels }, (_, index) => index + 1).map((value) => (
               <button key={value} type="button" className={level === value ? 'active' : ''} aria-pressed={level === value} onClick={() => onLevel(value)}>{value}</button>
             ))}
-            <button type="button" className={level === levels + 1 ? 'active' : ''} aria-pressed={level === levels + 1} onClick={() => onLevel(levels + 1)}>Görevler</button>
+            <button type="button" className={level === levels + 1 ? 'active' : ''} aria-pressed={level === levels + 1} onClick={() => onLevel(levels + 1)}><Icons.List size={14} aria-hidden="true" />Görevler</button>
           </div>
         </>
       )}

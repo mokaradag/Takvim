@@ -1,5 +1,6 @@
 'use client';
 import { Icons } from '../../components/icons';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { InfoButton } from '../../components/ui-extras';
 import { fmtAxisDate } from '../../scheduling/dates';
@@ -19,8 +20,8 @@ function Fact({ title, items, find, value = items.length, late = false, children
   return <TaskMark className={`team-fact${late ? ' is-late' : ''}`} title={title} items={items} find={find}>{body}</TaskMark>;
 }
 
-/** Arama, kurumsal düzey süzgeçleri ve görünüm seçimi. */
-export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onSelectLevel, view, onView, onBalance = null }) {
+/** Arama, kurumsal düzey süzgeçleri, onları temizleyen düğme ve görünüm seçimi. */
+export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onSelectLevel, view, onView, onBalance = null, onClear }) {
   return (
     <div className="team-toolbar">
       <label className="topbar-search">
@@ -40,9 +41,14 @@ export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onS
           compact
         />
       ))}
+      {onClear && (
+        <button type="button" className="btn ghost sm" onClick={onClear}>
+          <Icons.Close size={12} /> Filtreleri temizle
+        </button>
+      )}
       <div className="seg" role="group" aria-label="Ekip görünümü">
         {TEAM_VIEWS.map((item) => (
-          <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onView(item.id)}>{item.label}</button>
+          <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onView(item.id)}><OptionIcon name={item.icon} />{item.label}</button>
         ))}
       </div>
       {onBalance && <button type="button" className="btn" onClick={onBalance}><Icons.Compass size={14} aria-hidden="true" />Dağılımı dengele</button>}
@@ -51,7 +57,7 @@ export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onS
 }
 
 /** Sayfanın sayıları; her biri arkasındaki görev listesini açar. */
-export function TeamFacts({ open, late, unowned, uncertain, clashes, peopleCount, onClear }) {
+export function TeamFacts({ open, late, unowned, uncertain, clashes, peopleCount }) {
   return (
     <div className="team-facts">
       <Fact title="Açık iş" items={open} find={(next) => next.open}>açık iş, {peopleCount} kişi</Fact>
@@ -59,11 +65,6 @@ export function TeamFacts({ open, late, unowned, uncertain, clashes, peopleCount
       <Fact title="Sorumlusu olmayan" items={unowned} find={(next) => next.unowned}>sorumlusuz iş</Fact>
       {uncertain?.length > 0 && <Fact title="Sorumlu sicili belirsiz" items={uncertain} find={(next) => next.uncertain}>sicili belirsiz iş</Fact>}
       {clashes && <Fact title="Aynı güne düşen teslimler" items={clashes.items} find={(next) => next.clashes} value={clashes.count}>teslim çakışması</Fact>}
-      {onClear && (
-        <button type="button" className="btn ghost sm" onClick={onClear}>
-          <Icons.Close size={12} /> Filtreleri temizle
-        </button>
-      )}
       <InfoButton title="Ekip sayıları" icon={<Icons.Users size={12} />}>
         <p>Yük, bir kişinin aynı iş gününde taşıdığı açık görev sayısıdır; haftanın değeri en dolu günüdür.</p>
         <div className="rt-sep" />

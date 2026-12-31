@@ -45,8 +45,9 @@
 }
 
 .team-toolbar .topbar-search {
-  flex: 1 1 220px;
+  flex: 1 1 200px;
   width: auto;
+  min-width: 0;
   max-width: 300px;
   min-height: 34px;
 }

@@ -215,6 +215,41 @@
   font-weight: 550;
 }
 
+.request-grouping { padding: 0 14px 10px; }
+
+.request-list.is-grouped h3 { padding: 0; }
+
+.request-list.is-grouped h3 > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 10px 7px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+}
+
+.request-list.is-grouped h3 > button:hover { color: var(--text); }
+
+.request-list.is-grouped h3 span {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.request-list.is-grouped h3 small {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.request-list ul[hidden] { display: none; }
+
 .request-list ul {
   margin: 0;
   padding: 0;

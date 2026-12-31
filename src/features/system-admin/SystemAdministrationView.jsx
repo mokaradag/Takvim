@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icons } from '../../components/icons';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import { DATA_MODES } from '../../data/dataMode.js';
 import { useDataMode } from '../../components/shell/DataModeContext.jsx';
 import { ADMIN_TABS } from '../../domain/observability/eventModel.js';
@@ -145,7 +146,7 @@ export function SystemAdministrationView() {
               onClick={() => goToTab(tab.id)}
               onKeyDown={onTabKeyDown}
             >
-              {tab.label}
+              <OptionIcon name={tab.icon} />{tab.label}
             </button>
           );
         })}

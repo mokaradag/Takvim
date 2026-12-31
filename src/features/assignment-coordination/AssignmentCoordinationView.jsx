@@ -1,11 +1,14 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import { Icons } from '../../components/icons.jsx';
+import { Segmented } from '../../components/Segmented.jsx';
 import { useAllProjects, useAssignmentCoordinations, useTaskActions } from '../../state/hooks/index.js';
 import { useNotificationRead } from '../notifications/useNotificationRead.js';
 import { RequestDesk } from '../schedule-change/RequestDesk.jsx';
 import { RequestFilters } from '../schedule-change/RequestFilters.jsx';
 import { coordinationFields, fieldColumn } from '../schedule-change/requestColumns.js';
 import { buildRequestProjectOptions } from '../schedule-change/requestInboxPresentation.js';
+import { REQUEST_GROUPINGS, resolveRequestGrouping } from '../schedule-change/requestsViews.js';
 import { TaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import { useAssignmentCoordinationQuery } from './useAssignmentCoordinationQuery.js';
 
@@ -15,6 +18,8 @@ const SCOPES = Object.freeze([
   { value: 'sent', label: 'Gönderdiklerim' },
   { value: 'history', label: 'Sonuçlananlar' }
 ]);
+
+const GROUPING_OPTIONS = REQUEST_GROUPINGS.map(({ id, label, icon }) => [id, label, Icons[icon]]);
 
 const INITIAL = Object.freeze({
   tab: 'all', search: '', projectId: '', requester: '', assignee: '',
@@ -37,8 +42,9 @@ const COLUMNS = [
  * uygulanır. Kapsam seçimi ikinci bir sekme katmanı açmaz; olağan süzgeçlerin
  * arasında durur.
  */
-export function AssignmentCoordinationView({ notes, decisions, view = 'kutu', onTotalChange, focusFallback = () => null }) {
+export function AssignmentCoordinationView({ notes, decisions, view = 'kutu', grouping: groupingPreference, onGroupingChange, onTotalChange, focusFallback = () => null }) {
   const [query, setQuery] = useState(INITIAL);
+  const grouping = resolveRequestGrouping(groupingPreference);
   const projects = useAllProjects();
   const bellCoordinations = useAssignmentCoordinations();
   const { markNotifications } = useTaskActions();
@@ -64,6 +70,7 @@ export function AssignmentCoordinationView({ notes, decisions, view = 'kutu', on
       decisions={decisions}
       scopeKey={JSON.stringify(query)}
       view={view}
+      grouping={grouping}
       label="Atama koordinasyonu kayıtları"
       items={data.items}
       tableId="koordinasyon"
@@ -72,7 +79,7 @@ export function AssignmentCoordinationView({ notes, decisions, view = 'kutu', on
       markRead={markRead}
       focusFallback={focusFallback}
       empty={!loading && !error ? 'Bu görünümde koordinasyon kaydı bulunamadı.' : ''}
-      controls={(
+      controls={<>
         <RequestFilters
           query={query}
           change={change}
@@ -81,7 +88,8 @@ export function AssignmentCoordinationView({ notes, decisions, view = 'kutu', on
           placeholder="Görev, proje, kişi veya not"
           inHeadings={view === 'tablo'}
         />
-      )}
+        {view !== 'tablo' && <div className="request-grouping"><Segmented label="Gruplama" value={grouping} options={GROUPING_OPTIONS} onChange={onGroupingChange} /></div>}
+      </>}
       messages={<>
         {error && <p role="alert" className="schedule-modal-error">{error}
           <button type="button" className="btn ghost sm" onClick={refresh}>Yenile</button>

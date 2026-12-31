@@ -1541,10 +1541,10 @@ button.person-head:hover b { color: var(--accent-ink); }
 
 .widget-catalog {
   position: sticky;
-  top: 12px;
+  top: max(12px, var(--page-top-height, 0px));
   flex: none;
   width: 256px;
-  max-height: calc(var(--app-viewport-h, 100vh) - 130px);
+  max-height: calc(var(--app-viewport-h, 100vh) - var(--page-top-height, 0px) - 130px);
   padding: 14px 12px;
   overflow: auto;
   border-radius: 14px;

@@ -1,6 +1,7 @@
 'use client';
 import { AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { Icons } from '../../components/icons';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import { Switch } from '../../components/Switch.jsx';
 import { InfoButton } from '../../components/ui-extras';
 import { PlanStepper } from '../gantt/PlanControls.jsx';
@@ -19,7 +20,7 @@ export function KanbanFlowMenu({ anchor, lanes, flow, onFlow, onClose }) {
     <AnchoredPopover dismissOnSuspend anchor={anchor} align="end" label="Akış görünümü" className="gantt-menu flow-menu" onClose={onClose}>
       <h3>Kulvar</h3>
       <div className="seg" role="group" aria-label="Kulvar">
-        {lanes.map(({ id, label }) => <button key={id} type="button" className={flow.lane === id ? 'active' : ''} aria-pressed={flow.lane === id} onClick={() => onFlow({ lane: id })}>{label}</button>)}
+        {lanes.map(({ id, label, icon }) => <button key={id} type="button" className={flow.lane === id ? 'active' : ''} aria-pressed={flow.lane === id} onClick={() => onFlow({ lane: id })}><OptionIcon name={icon} />{label}</button>)}
       </div>
       <h3>Devam eden iş sınırı</h3>
       <div className="gantt-menu-row">

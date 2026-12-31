@@ -209,6 +209,9 @@
 }
 
 .sysadmin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 10px 14px;
   border: 0;
   border-bottom: 3px solid transparent;

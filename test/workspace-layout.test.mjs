@@ -13,6 +13,7 @@ const { ScheduleRequestsView } = await import('../src/features/schedule-change/S
 const { RequestDesk } = await import('../src/features/schedule-change/RequestDesk.jsx');
 const { RequestTable } = await import('../src/features/schedule-change/RequestList.jsx');
 const { AssignmentCoordinationView } = await import('../src/features/assignment-coordination/AssignmentCoordinationView.jsx');
+const { StickyTop } = await import('../src/components/StickyTop.jsx');
 const { DateRangeFilter } = await import('../src/components/DateRangeFilter.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -28,7 +29,7 @@ function state(t) {
   t.after(() => { delete globalThis[CLIENT_STATE]; });
 }
 
-test('Ana sayfanın süzgeci ve Raporlar şeridi yapışkandır; dar ya da kısa görünümde rapor şeridi sayfayla kayar', (t) => {
+test('Ana sayfa ve Raporlar süzgeç, sekme ve sayfa seçimini tek sabit alanda tutar; dar ya da kısa görünümde alan sayfayla kayar', (t) => {
   state(t);
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   globalThis.document = new EventTarget();
@@ -37,19 +38,21 @@ test('Ana sayfanın süzgeci ve Raporlar şeridi yapışkandır; dar ya da kısa
     else delete globalThis.document;
   });
   const home = mountComponent(DashboardView, {});
-  assert.equal(findElement(home.output, (node) => node.type === DateRangeFilter).props.sticky, true);
+  const top = findElement(home.output, (node) => node.type === StickyTop);
+  assert.equal(findElement(top, (node) => node.type === DateRangeFilter).props.sticky, true, 'alan çözülünce süzgeç tek başına üstte kalır');
+  assert.equal(typeof findElement(top, (node) => node.type === 'div' && node.ref).ref, 'function', 'sayfa başı aynı alana çizilir');
   home.unmount();
   const reports = mountComponent(ReportsView, {});
-  const bar = findElement(reports.output, (node) => node.props?.className === 'report-bar workspace-sticky');
+  const bar = findElement(findElement(reports.output, (node) => node.type === StickyTop), (node) => node.props?.className === 'report-bar');
   // Sekmeler ile dönem süzgeci aynı şerittedir; ikinci bir yapışkan katman ve ölçüm yoktur.
   assert.ok(findElement(bar, (node) => node.props?.role === 'tablist'));
   assert.equal(findElement(bar, (node) => node.type === DateRangeFilter).props.sticky, undefined);
   reports.unmount();
   const release = [];
-  css.walkAtRules('media', (media) => media.walkRules('.report-bar.workspace-sticky', (rule) => release.push([media.params, rule.toString()])));
+  css.walkAtRules('media', (media) => media.walkRules('.page-top', (rule) => release.push([media.params, rule.toString()])));
   assert.equal(release.length, 1);
   assert.match(release[0][0], /width <= 900px.*height <= 620px/);
-  assert.match(release[0][1], /position: static/);
+  assert.match(release[0][1], /display: contents/);
   const provider = mountComponent(TaskOrganizationFilterProvider, {});
   const context = provider.output.type._context;
   const previous = context._currentValue;

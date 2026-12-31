@@ -24,11 +24,11 @@ const THIS_WEEK = Object.freeze({ mode: 'preset', preset: 'thisWeek' });
  */
 export function taskQuickFilters(currentUserId) {
   return [
-    ...(currentUserId == null ? [] : [{ id: 'mine', label: 'Bana atanan', key: 'sorumlu', value: String(currentUserId) }]),
-    { id: 'overdue', label: 'Geciken', key: 'status', value: 'overdue' },
-    { id: 'week', label: 'Bu hafta', key: 'targetFinish', value: THIS_WEEK },
-    { id: 'in_progress', label: 'Devam eden', key: 'status', value: 'in_progress' },
-    { id: 'high', label: 'Yüksek öncelik', key: 'priority', value: 'high' }
+    ...(currentUserId == null ? [] : [{ id: 'mine', label: 'Bana atanan', icon: 'User', key: 'sorumlu', value: String(currentUserId) }]),
+    { id: 'overdue', label: 'Geciken', icon: 'Alert', key: 'status', value: 'overdue' },
+    { id: 'week', label: 'Bu hafta', icon: 'CalendarWeek', key: 'targetFinish', value: THIS_WEEK },
+    { id: 'in_progress', label: 'Devam eden', icon: 'Activity', key: 'status', value: 'in_progress' },
+    { id: 'high', label: 'Yüksek öncelik', icon: 'Flag', key: 'priority', value: 'high' }
   ];
 }
 

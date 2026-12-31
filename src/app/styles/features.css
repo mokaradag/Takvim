@@ -975,6 +975,28 @@
   pointer-events: none;
 }
 
+/* Sayfanın sabit üst alanı (bkz. StickyTop): sekmeler, süzgeçler ve sayfa seçimi
+   birlikte durur, altındaki içerik `.content` ile kayar. Yükseklik ölçülür;
+   klavyeyle gezilen denetim alanın altında kalmaz. */
+.page-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* Kayan içerik sayfa başına yapışmaz; pay yerleşimi kaydırmaz. */
+  margin-bottom: -10px;
+  padding-bottom: 10px;
+}
+
+.page-top[data-fits="false"] { position: static; }
+.page-top[data-fits="false"]::before { display: none; }
+.content { scroll-padding-top: var(--page-top-height, 0); }
+
+/* Dar ya da kısa görünümde alan okunacak yeri tüketmez, sayfayla kayar. */
+@media (width <= 900px), (height <= 620px) {
+  .page-top { display: contents; }
+  .page-top::before { display: none; }
+}
+
 /* Donuk şerit, altından geçen içeriği örtecek kadar opaktır; zemini sayfadır. */
 .date-range-filter.workspace-sticky { box-shadow: none; }
 

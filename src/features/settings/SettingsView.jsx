@@ -230,10 +230,10 @@ export function SettingsView({
               eksenleri her zaman kısa biçimdedir (bkz. fmtAxisDate). */}
           <SettingsRow icon={Icons.Calendar} tone="blue" title="Tarih biçimi" desc="Yazarken iki biçim de kabul edilir.">
             <Segmented label="Tarih biçimi" value={t.dateFormat || 'dd/mm/yyyy'} onChange={(v) => setTweak('dateFormat', v)}
-              options={[['dd/mm/yyyy', 'gg/aa/yyyy'], ['pattern', '18 Ağu 2026']]} />
+              options={[['dd/mm/yyyy', 'gg/aa/yyyy', Icons.CalendarMonth], ['pattern', '18 Ağu 2026', Icons.Calendar]]} />
           </SettingsRow>
           <SettingsRow icon={Icons.Table} tone="violet" title="Takvim gün kutuları">
-            <Segmented label="Takvim gün kutuları" value={!!t.calLarge} onChange={(v) => setTweak('calLarge', v)} options={[[false, 'Normal'], [true, 'Büyük']]} />
+            <Segmented label="Takvim gün kutuları" value={!!t.calLarge} onChange={(v) => setTweak('calLarge', v)} options={[[false, 'Normal', Icons.CalendarMonth], [true, 'Büyük', Icons.Maximize]]} />
           </SettingsRow>
           <SettingsRow icon={Icons.Briefcase} tone="amber" title="Tamamlanan ve kapatılan projeler" desc="Kenar çubuğundaki proje seçicide de listelenir.">
             <Switch label="Tamamlanan ve kapatılanları göster" checked={!!t.showArchivedProjects} onChange={(value) => setTweak('showArchivedProjects', value)} />

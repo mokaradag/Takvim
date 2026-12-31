@@ -5,6 +5,7 @@ import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
 import { Icons } from '../../components/icons';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import {
   TASK_STATUS_FILTER_OPTIONS,
   resolvePriority
@@ -254,7 +255,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                   disabled={!active && quick.count === 0}
                   onClick={() => setColFilter((current) => toggleQuickFilter(quick, current, restoreOpen))}
                 >
-                  {quick.label} <span className="tabular">{quick.count}</span>
+                  <OptionIcon name={quick.icon} size={13} />{quick.label} <span className="tabular">{quick.count}</span>
                 </button>
               );
             })}

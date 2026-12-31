@@ -43,6 +43,8 @@ Tablolar dört sekmede de aynı yerleşimi kullanır: sekme şeridi, süzgeçler
 
 Talebi açınca mevcut karşılaştırma penceresi gösterilir: özgün ve önerilen başlangıç, bitiş, hedef; talep ve karar notu; izin verilen kabul/ret eylemleri; **Görevi aç**. Karar yetkisi sunucuda yeniden doğrulanır. Görev silinmiş veya proje kapalıysa kayıt okunabilir kalır, görev açma/karar eylemi sunulmaz. Projesi yeniden etkinleşen bir talep, hâlâ açıksa güncel yetki ve sürüm denetiminden geçmek zorundadır.
 
+**Gelen kutusu gruplaması.** Atama Koordinasyonu'nun Gelen kutusu görünümünde soldaki kayıtlar **Gün**, **Kişi** ya da **Grupsuz** seçimiyle gruplanır; seçim `requestGrouping` tercihinde saklanır. Grup başlığı kayıt sayısını yazar ve grubu açıp kapatır. Gruplama yalnızca görünen sayfanın kayıtlarını düzenler; süzgeçleri, sayfalamayı ve seçili kaydı değiştirmez.
+
 ## Tarih değişikliği iş akışı
 
 Doğrudan hedef bitiş düzenleyemeyen görev sorumlusu tarih ve gerekçe gönderir. Sunucu güncel görevi kilitleyerek özgün tarihleri ve görev sürümünü kaydeder. Aynı kişi aynı görev için yeni öneri gönderirse önceki açık öneri `CANCELLED` olur; önceki kayıt silinmez. Belirlenen karar sahibi öneriyi kabul veya reddeder. Kabul, olağan tarih/takvim ve eşzamanlılık kontrollerinden geçerek atomik uygulanır; ret görevi değiştirmez. Görev arada değişmişse talep `STALE` olur. Silinen görevin açık talepleri de `STALE` olarak korunur.

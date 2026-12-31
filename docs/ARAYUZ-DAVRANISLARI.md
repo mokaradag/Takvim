@@ -898,7 +898,8 @@ Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yeri
 ### Raporlar
 
 Raporlar iki sekmedir: **Çözümleme** ve **Görev Hareketleri**. Sekmelerin süzgeçleri bağımsızdır; sekme değiştirmek
-seçimleri silmez. Süzgeçler sekmelerle aynı yapışkan şerittedir.
+seçimleri silmez. Süzgeçler sekmelerle aynı yapışkan şerittedir; Çözümleme'nin sayfa seçimi, hazır düzenleri ve
+**Düzenle** düğmesi de bu sabit alandadır.
 
 **Çözümleme**, Ana sayfa ile aynı bileşen motorunu kullanır (`WidgetPage`, `createWidgetCatalog`). Genel, Teslim, Risk
 ve Projeler sayfalarının her biri için Sade, Varsayılan ve Ayrıntılı hazır düzen vardır. 24 bileşenlik katalog
@@ -973,7 +974,7 @@ Aşama, taslak ve güven sınırının sözleşmesi: [Yönetici Raporu Mimarisi]
 
 Durum, gerçekleşen tarihler ve ilerleme aynı işlemde tutarlı hâle gelir. Devam ediyor seçimi eksik gerçek başlangıcı; Tamamlandı seçimi eksik gerçek bitişi Rota takviminin bugünüyle doldurur. Tamamlanmada ilerleme %100 olur; başlangıç bilinmiyorsa bitiş günü kullanılır. Gerçek başlangıç Yapılacak görevini başlatır; gerçek bitiş tamamlar. Plan tarihleri gerçekleşen tarih olarak kullanılmaz. İlerleme %100 tek başına tamamlamaz; tamamlanmış görevde sürgü kapalıdır. Yeniden açma bitişi temizler, başlangıcı ve ilerlemeyi korur. Yapılacak durumuna dönüş, gerçekleşen tarihleri boşaltır ve ilerlemeyi %0 yapar; silinecek gerçekleşen tarih varsa önce onay istenir. Kural `normalizeTaskLifecycle` (`src/domain/taskLifecycle.js`) içindedir: bütün istemci yazmaları ve SQL yazma sınırı aynı işlevden geçer. Görev penceresinde Yapılacak seçilince ilerleme %0'a iner ve sürgü kapanır. Daha önce farklı kaydedilmiş görevler kendiliğinden yeniden yazılmaz.
 
-Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Raporlar'ın sekme ve süzgeç şeridi içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Görev Hareketleri'nin Defter düzeninde sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Defter aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
+Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Raporlar'ın sekme ve süzgeç şeridi içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Ana sayfa'nın süzgeçleri ile sayfa seçimi ve Karar Destek'in ölçütleri ile görünüm anahtarı da sayfa kayarken üstte kalır. Sabit alan ikinci bir kaydırma çubuğu açmaz; alçak pencerede içeriğe yer bırakmıyorsa sayfayla birlikte kayar. Görev Hareketleri'nin Defter düzeninde sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Defter aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
 
 ## Özet ayrıntı süzgeçleri ve kart sınırları
 

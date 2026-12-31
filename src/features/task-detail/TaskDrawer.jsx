@@ -428,8 +428,8 @@ export function TaskDrawer({
           )}
           {tabbed && (
             <nav className="task-window-tabs" aria-label="Görev bölümleri">
-              {[['genel', 'Genel'], ['tarihler', 'Tarihler'], canManageStructure && ['iliskiler', 'İlişkiler']].filter(Boolean).map(([id, label]) => (
-                <button key={id} type="button" aria-current={tab === id ? 'true' : undefined} onClick={() => datesValid() && setTab(id)}>{label}</button>
+              {[['genel', 'Genel', Icons.Notes], ['tarihler', 'Tarihler', Icons.Calendar], canManageStructure && ['iliskiler', 'İlişkiler', Icons.Link]].filter(Boolean).map(([id, label, Icon]) => (
+                <button key={id} type="button" aria-current={tab === id ? 'true' : undefined} onClick={() => datesValid() && setTab(id)}><Icon size={14} aria-hidden="true" />{label}</button>
               ))}
             </nav>
           )}

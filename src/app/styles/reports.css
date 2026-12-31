@@ -30,32 +30,6 @@
   padding-block: 5px;
 }
 
-/* Klavyeyle gezilen denetim yapışkan şeridin altında kalmaz; yükseklik gerçek şeritten ölçülür. */
-.content-rapor { scroll-padding-top: var(--reports-sticky-height, 0); }
-
-.reports-module[data-sticky-fits="false"] .report-bar.workspace-sticky { position: static; }
-
-.reports-module[data-sticky-fits="false"] .report-bar.workspace-sticky::before { display: none; }
-
-.reports-module .widget-catalog {
-  top: calc(var(--report-bar-height, 0px) + 12px);
-  max-height: calc(var(--app-viewport-h, 100vh) - var(--report-bar-height, 0px) - 130px);
-}
-
-.reports-module[data-sticky-fits="false"] .widget-catalog {
-  position: static;
-  max-height: none;
-}
-
-/* Dar ya da kısa görünümde şerit okunacak alanı tüketmez, sayfayla kayar. */
-@media (width <= 900px), (height <= 620px) {
-  .report-bar.workspace-sticky { position: static; }
-
-  .report-bar.workspace-sticky::before { display: none; }
-
-  .content-rapor { scroll-padding-top: 0; }
-}
-
 .board-head .link-button {
   padding: 0;
   border: 0;
@@ -207,7 +181,7 @@
   min-height: 0;
 }
 
-.reports-module[data-report-tab="activities"] > .report-bar { flex: none; }
+.reports-module[data-report-tab="activities"] .report-bar { flex: none; }
 
 #report-panel-activities:not([hidden]) {
   display: flex;

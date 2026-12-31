@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { Segmented } from '../../components/Segmented.jsx';
+import { StickyTop } from '../../components/StickyTop.jsx';
 import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
 import { forecastFlow } from '../../scheduling/flow/forecast.js';
 import { Legend, useHome, useSize } from '../dashboard/widgets/parts.jsx';
@@ -160,16 +161,6 @@ function answersOf(data, mode) {
   ].filter(Boolean);
 }
 
-function Answers({ data, mode }) {
-  const [[, first], ...rest] = answersOf(data, mode);
-  return (
-    <div className="course-answers">
-      <h2>{first}</h2>
-      {rest.map(([icon, text]) => { const Icon = Icons[icon]; return <p key={icon}><Icon size={15} aria-hidden="true" />{text}</p>; })}
-    </div>
-  );
-}
-
 /** Yalnız çizilenler: öngörü ya da senaryo yoksa adı da yazılmaz. */
 const legendOf = (mode, lanes, { outlook, scenarios }) => (mode === 'balance' ? [['is-done', 'Bitirdiği iş'], ['is-load', 'Termini gelen'], ['is-late', 'Gecikecek iş']] : [
   ['is-open', 'Gözlenen'],
@@ -186,7 +177,7 @@ const BOARD_TITLES = Object.freeze({ forecast: 'Kanıtlar', scenario: 'Senaryonu
 function BalanceSide({ data, proposed, onProposed }) {
   return (
     <div className="course-balance">
-      <Segmented label="Dağılım" value={proposed} onChange={onProposed} options={[[false, 'Bugün'], [true, 'Öneri']]} />
+      <Segmented label="Dağılım" value={proposed} onChange={onProposed} options={[[false, 'Bugün', Icons.Calendar], [true, 'Öneri', Icons.Lightbulb]]} />
       <Frontier balance={data.balance} />
       <p>Herkes işini termin sırasıyla ve kendi temposuyla yapar. Birim iş sayısıdır, saat değildir.</p>
     </div>
@@ -194,7 +185,7 @@ function BalanceSide({ data, proposed, onProposed }) {
 }
 
 /** Ufuk: geçmiş, bugün ve gelecek tek zaman çizgisinde; varsayım ve dengeleme aynı çizimi değiştirir. */
-export function HorizonLayout({ data, area, areas, onArea, arrival, catalog, layout, onLayoutChange, lanes: laneChoice, onLanesChange, ...board }) {
+export function HorizonLayout({ scope, data, area, areas, onArea, arrival, catalog, layout, onLayoutChange, lanes: laneChoice, onLanesChange, ...board }) {
   const [proposed, setProposed] = useState(true);
   useBalanceRequest(data.balance, area === 'balance');
   const lanes = useMemo(() => resolveLanes(laneChoice, data.level), [laneChoice, data.level]);
@@ -208,13 +199,22 @@ export function HorizonLayout({ data, area, areas, onArea, arrival, catalog, lay
   const solved = data.balance.plan;
   const side = area === 'scenario' ? <ScenarioLevers scenarios={data.scenarios} horizon={data.horizon} people={data.people} />
     : area === 'balance' && solved ? <BalanceSide data={data} proposed={proposed} onProposed={setProposed} /> : null;
+  const [[, answer], ...details] = answersOf(data, area);
   return (
     <div className={`course-page is-${area}`}>
-      <DecisionHost data={data}>
+      <StickyTop>
+        {scope}
         <header className="course-head">
-          <Answers data={data} mode={area} />
+          <h2>{answer}</h2>
           {areas.length > 1 && <Segmented label="Görünüm" value={area} onChange={onArea} options={AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => [id, label, Icons[MODE_ICONS[id]]])} />}
         </header>
+      </StickyTop>
+      <DecisionHost data={data}>
+        {details.length > 0 && (
+          <div className="course-answers">
+            {details.map(([icon, text]) => { const Icon = Icons[icon]; return <p key={icon}><Icon size={15} aria-hidden="true" />{text}</p>; })}
+          </div>
+        )}
         {(recorded || area === 'balance') && (
           <div className={`course-main${side ? ' has-side' : ''}`}>
             <div className="course-surface">

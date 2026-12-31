@@ -8,6 +8,7 @@ import {
   useTaskNotifications
 } from '../../state/hooks/index.js';
 import { Icons } from '../../components/icons.jsx';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import { AssignmentCoordinationView } from '../assignment-coordination/AssignmentCoordinationView.jsx';
 import { useNotificationRead } from '../notifications/useNotificationRead.js';
 import { TaskTablePagination } from '../tasks/TaskTablePagination.jsx';
@@ -37,7 +38,7 @@ const INITIAL = { tab: 'pending', search: '', projectId: '', requester: '', cate
  * Koordinasyonu kendi ayrıntılı süzgeç ve karar akışıyla ayrı sekmede kalır.
  * Görünüm (gelen kutusu, karar tablosu) yalnızca sunumu değiştirir.
  */
-export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', onViewChange }) {
+export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', onViewChange, grouping, onGroupingChange }) {
   const view = resolveRequestsView(viewPreference);
   const notes = useRef(new Map());
   const locks = useRef(new Set());
@@ -120,7 +121,7 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
       </div>
       <div className="seg" role="group" aria-label="Talepler görünümü">
         {REQUESTS_VIEWS.map((item) => (
-          <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onViewChange?.(item.id)}>{item.label}</button>
+          <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onViewChange?.(item.id)}><OptionIcon name={item.icon} />{item.label}</button>
         ))}
       </div>
     </div>
@@ -129,7 +130,7 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
       <p id="requests-panel-hint" className="sr-only">{activeHint}</p>
       {actual && decisionError && <p role="alert" className="schedule-modal-error">{decisionError}</p>}
       {!actual && <p className="empty"><Icons.Inbox size={22} aria-hidden="true" />Talepler ve bildirimler Gerçek Sistem kipinde kullanılabilir.</p>}
-      {coordinationActive && actual && <AssignmentCoordinationView notes={notes.current} decisions={decisions} view={view} onTotalChange={setCoordinationTotal} focusFallback={focusTab} />}
+      {coordinationActive && actual && <AssignmentCoordinationView notes={notes.current} decisions={decisions} view={view} grouping={grouping} onGroupingChange={(value) => onGroupingChange?.(value)} onTotalChange={setCoordinationTotal} focusFallback={focusTab} />}
       {!coordinationActive && actual && (
         <RequestDesk
           // Sekme değişince açık ayrıntı kapanır; geri dönen kullanıcının önüne eski kayıt açılmaz.

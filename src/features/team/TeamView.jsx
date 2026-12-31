@@ -151,6 +151,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange, onBala
           onView={(next) => { setOpenPersonId(null); onViewChange(next); }}
           onBalance={onBalance && everyone.filter((person) => managed.has(String(person.id)) && matchesOrgFilter(person, orgFilter)).length >= 2
             ? () => onBalance(orgFilter) : null}
+          onClear={narrowed || table.active > 0 || directory.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); directory.clear(); } : null}
         />
 
         <TeamFacts
@@ -160,7 +161,6 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange, onBala
           uncertain={uncertain}
           clashes={showDirectory ? null : { items: team.clashes, count: clashes.length }}
           peopleCount={showDirectory ? directory.rows.reduce((total, row) => total + row.people, 0) : listed.length}
-          onClear={narrowed || table.active > 0 || directory.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); directory.clear(); } : null}
         />
 
         <ActionNotice notice={quickAssign.notice} onDismiss={quickAssign.dismiss} />

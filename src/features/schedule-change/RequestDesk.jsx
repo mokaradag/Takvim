@@ -8,7 +8,7 @@ import { AssignmentCoordinationDialog } from '../assignment-coordination/Assignm
 import { RequestList, RequestTable } from './RequestList.jsx';
 import { RequestHead, RequestTask, openRequestTask } from './requestParts.jsx';
 import { ScheduleRequestDetails } from './ScheduleRequestDetails.jsx';
-import { requestInboxRow, sameRequestInboxItem, selectFresherRecord } from './requestInboxPresentation.js';
+import { groupRequestRows, requestInboxRow, sameRequestInboxItem, selectFresherRecord } from './requestInboxPresentation.js';
 
 /** Kararın listenin yanında ya da satırın altında rahat okunduğu en dar ekran. */
 const INLINE_QUERY = '(min-width: 1080px)';
@@ -35,7 +35,7 @@ function TaskEventNote({ row, onOpenTask }) {
  * karar yolları dördünde de aynıdır; yetkiyi her kararda sunucu denetler.
  */
 export function RequestDesk({
-  scopeKey, target, targetReady = true, notes, decisions, view, label, items, columns, tableId, controls, messages, footer, empty, grouped = false, refresh, markRead, focusFallback
+  scopeKey, target, targetReady = true, notes, decisions, view, label, items, columns, tableId, controls, messages, footer, empty, grouped = false, grouping = 'yok', refresh, markRead, focusFallback
 }) {
   const inline = useMediaQuery(INLINE_QUERY);
   const table = view === 'tablo';
@@ -76,10 +76,12 @@ export function RequestDesk({
       quick: locks.has(lockKey(row)) ? [] : row.quick
     }));
   })();
+  // Önizleme ve "sıradaki" ekrandaki sırayı izler; gruplama sunucunun sırasını değiştirir.
+  const displayed = !table && grouping !== 'yok' ? groupRequestRows(rows, grouping).flatMap((group) => group.rows) : rows;
   // Kararı verilen satır listeden çıkar; odak sonucu söyleyen satıra geçer.
   useEffect(() => { if (done) doneRef.current?.focus(); }, [done]);
   const chosen = record && requestInboxRow(record);
-  const shown = chosen || (inline && !table && !(targetPending && target) ? rows[0] : null) || null;
+  const shown = chosen || (inline && !table && !(targetPending && target) ? displayed[0] : null) || null;
   useEffect(() => {
     if (focusNext.current) {
       focusNext.current = false;
@@ -193,7 +195,7 @@ export function RequestDesk({
       result.refreshError ? ' Karar kaydedildi ancak görünüm yenilenemedi; sayfayı yenileyin.' : ''}`);
   };
 
-  const next = rows.find((row) => row.actionable && row.key !== shown?.key);
+  const next = displayed.find((row) => row.actionable && row.key !== shown?.key);
   const detail = shown && (() => {
     const sequence = openSequence.current;
     const shared = {
@@ -240,7 +242,7 @@ export function RequestDesk({
     <div className="request-inbox">
       <div className="request-surface">
         {body}
-        <RequestList rows={rows} label={label} grouped={grouped} openKey={inline ? shown?.key : undefined} onOpen={open} />
+        <RequestList rows={rows} label={label} grouped={grouped} grouping={grouping} openKey={inline ? shown?.key : undefined} onOpen={open} />
         {footer}
       </div>
       {/* Yazmaya başlanan karar, listeye yeni kayıt düşse de ekranda kalır. */}

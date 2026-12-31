@@ -50,11 +50,13 @@ function Scope({ outlook, focus, onFocus, horizon, onHorizon, override, onOverri
     <div className="decision-scope">
       <Segmented label="Kapsam" value={focus} onChange={onFocus} options={DECISION_FOCUSES.map(({ id, label, icon }) => [id, label, Icons[icon]])} />
       <TaskOrganizationFilterControls organization={organization} compact />
-      <Segmented label="Öngörü süresi" value={horizon} onChange={onHorizon} options={HORIZONS.map((weeks) => [weeks, `${weeks} hafta`])} />
+      <Segmented label="Öngörü süresi" value={horizon} onChange={onHorizon} options={HORIZONS.map((weeks) => [weeks, `${weeks} hafta`, HORIZON_ICONS[weeks]])} />
       <Trust outlook={outlook} />
     </div>
   );
 }
+
+const HORIZON_ICONS = Object.freeze({ 4: Icons.CalendarWeek, 8: Icons.CalendarMonth, 12: Icons.CalendarRange });
 
 const LAYOUTS = Object.freeze({ ufuk: HorizonLayout, defter: LedgerLayout, pano: BoardLayout });
 
@@ -109,9 +111,11 @@ export function DecisionView({ view, intent = null, onAsk = null, ...board }) {
   const Layout = LAYOUTS[layout];
   return (
     <div className="decision-page">
-      <Scope outlook={source.outlook} focus={source.focus} onFocus={setFocus} horizon={horizon} onHorizon={setHorizon} override={organization} onOverride={setOrganization} />
-      {source.teamUnavailable && <p role="status">Ekip kapsamı belirlenemedi.</p>}
       <Layout
+        scope={<>
+          <Scope outlook={source.outlook} focus={source.focus} onFocus={setFocus} horizon={horizon} onHorizon={setHorizon} override={organization} onOverride={setOrganization} />
+          {source.teamUnavailable && <p role="status">Ekip kapsamı belirlenemedi.</p>}
+        </>}
         {...board} data={data} catalog={catalog} areas={areas} area={areas.includes(wanted) ? wanted : 'forecast'}
         onArea={(id) => { setArrival(null); setQuestion(MAIN_QUESTIONS[id]); }}
         question={question} onQuestion={setQuestion} arrival={arrival && applicable.has(arrival.id) ? arrival : null} onArrivalClose={() => setArrival(null)}

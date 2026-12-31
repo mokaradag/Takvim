@@ -1,5 +1,6 @@
 'use client';
 import { Icons } from '../../components/icons.jsx';
+import { StickyTop } from '../../components/StickyTop.jsx';
 import { WidgetPage } from '../dashboard/WidgetPage.jsx';
 import { AskAssistant } from './AskAssistant.jsx';
 import { balanceAnswer, useBalanceRequest } from './BalancePanel.jsx';
@@ -14,21 +15,24 @@ const headlineOf = (area, data) => (area === 'forecast' ? outlookAnswer(data.out
   : DECISION_VIEWS.scenario.finding({ outlook: data.outlook, current: data.scenarios.current }));
 
 /** Pano: bilinen bileşen panosu; her alanın düzeni ayrı saklanır. */
-export function BoardLayout({ data, area, areas, onArea, ...board }) {
+export function BoardLayout({ scope, data, area, areas, onArea, ...board }) {
   const page = decisionPage('pano', area);
   useBalanceRequest(data.balance, area === 'balance');
   // Ana sorunun bileşeni panodaysa yanıtı kendi başlığındadır; aynı cümle üstte yinelenmez.
   const answered = board.catalog.layoutFor(board.layout, page).some((item) => item.id === MAIN_QUESTIONS[area]);
   return (
     <div className={`decision-board is-${area}`}>
-      {areas.length > 1 && (
-        <div className="decision-tabs" role="group" aria-label="Karar Destek alanları">
-          {AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => {
-            const Icon = Icons[TAB_ICONS[id]];
-            return <button key={id} type="button" aria-pressed={area === id} onClick={() => onArea(id)}><Icon size={15} aria-hidden="true" />{label}</button>;
-          })}
-        </div>
-      )}
+      <StickyTop>
+        {scope}
+        {areas.length > 1 && (
+          <div className="decision-tabs" role="group" aria-label="Karar Destek alanları">
+            {AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => {
+              const Icon = Icons[TAB_ICONS[id]];
+              return <button key={id} type="button" aria-pressed={area === id} onClick={() => onArea(id)}><Icon size={15} aria-hidden="true" />{label}</button>;
+            })}
+          </div>
+        )}
+      </StickyTop>
       <div className="decision-board-body">
         {area === 'scenario' && <aside className="decision-side" aria-label="Varsayımlar"><ScenarioLevers scenarios={data.scenarios} horizon={data.horizon} people={data.people} /></aside>}
         <div className="board-page">

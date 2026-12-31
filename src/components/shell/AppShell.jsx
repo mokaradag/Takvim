@@ -502,7 +502,7 @@ export default function AppShell() {
 
   const renderView = () => {
     switch (view) {
-      case 'talepler': return <ScheduleRequestsView target={viewIntent?.request} key={currentUser?.employeeNo ?? currentUser?.id} view={t.requestsView} onViewChange={(view) => setTweak('requestsView', view)} />;
+      case 'talepler': return <ScheduleRequestsView target={viewIntent?.request} key={currentUser?.employeeNo ?? currentUser?.id} view={t.requestsView} onViewChange={(view) => setTweak('requestsView', view)} grouping={t.requestGrouping} onGroupingChange={(value) => setTweak('requestGrouping', value)} />;
       case 'ozet': return (
         <DashboardView
           focusPreference={t.homeFocus}

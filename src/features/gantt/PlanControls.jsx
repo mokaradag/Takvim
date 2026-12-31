@@ -1,12 +1,13 @@
 'use client';
 import { Icons } from '../../components/icons';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import { PLAN_VIEWS } from './planViews.js';
 
 /** Sayfanın düzen seçimi; `views` verilmezse Gantt ve Yapı'nın düzenleri. */
 export const PlanViewSwitch = ({ view, onViewChange, label, views = PLAN_VIEWS }) => (
   <div className="seg plan-view-switch" role="group" aria-label={label}>
     {views.map((item) => (
-      <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onViewChange?.(item.id)}>{item.label}</button>
+      <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onViewChange?.(item.id)}><OptionIcon name={item.icon} />{item.label}</button>
     ))}
   </div>
 );

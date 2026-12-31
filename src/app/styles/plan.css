@@ -27,6 +27,7 @@
 .plan-toolbar .topbar-search {
   flex: 3 1 150px;
   width: auto;
+  min-width: 0;
   max-width: 230px;
   min-height: 34px;
 }

@@ -207,7 +207,7 @@ test('gelen soru kendi kapsamı ve süresiyle, doğru yerde açılır; tanınmay
 
 test('Ana sayfadaki öngörü, aynı kapsamda Karar Destek ile aynı cümleyi kurar', async (t) => {
   let sentence;
-  await t.test('Karar Destek', (inner) => { sentence = textOf(mountPage(inner).host.querySelector('.course-answers h2')); });
+  await t.test('Karar Destek', (inner) => { sentence = textOf(mountPage(inner).host.querySelector('.course-head h2')); });
   await t.test('Ana sayfa', (inner) => {
     const home = mountPage(inner, { Component: DashboardView, focusPreference: 'team', layout: 'team:outlook', onFocusChange() {}, onNavigate: (...args) => { home.gone = args; } });
     assert.ok(textOf(home.host.querySelector('[data-widget="outlook"]')).includes(sentence), sentence);
@@ -377,7 +377,7 @@ test('en çok üç senaryo kurulur; her biri kendi varsayımını taşır, kald�
   click(button('Kaldır', host));
   assert.deepEqual(tabs(), ['Senaryo A', 'Senaryo B', 'Senaryo ekle']);
   click(button('Sıfırla', host));
-  assert.ok(textOf(host.querySelector('.course-answers h2')).includes('Bir varsayımı değiştirin'));
+  assert.ok(textOf(host.querySelector('.course-head h2')).includes('Bir varsayımı değiştirin'));
 });
 
 /* ── Dengeleme ───────────────────────────────────────────────── */
@@ -831,7 +831,7 @@ test('geciken işlerin yaşı, geciken iş göstermeyen soruya bağlanmaz; rapor
 test('raporun öngörü bağlantısı, raporu da daraltan ortak birim seçimini korur', async (t) => {
   const intent = Object.values(REPORT_VIEWS).map((view) => view.link?.intent({})).find((found) => found?.question === 'outlook');
   assert.deepEqual(intent, { question: 'outlook', focus: 'all' });
-  const answer = (inner, props) => textOf(mountPage(inner, props).host.querySelector('.course-answers h2'));
+  const answer = (inner, props) => textOf(mountPage(inner, props).host.querySelector('.course-head h2'));
   const unit = TASKS.filter((task) => task.assigneeIds.includes('4'));
   await t.test('birim seçili', (inner) => assert.equal(answer(inner, { organization: birim('Sınama'), intent }), outlookAnswer(outlook(unit))));
   await t.test('birim seçili değil', (inner) => assert.equal(answer(inner, { intent }), outlookAnswer(outlook())));

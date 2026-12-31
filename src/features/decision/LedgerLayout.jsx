@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons.jsx';
+import { StickyTop } from '../../components/StickyTop.jsx';
 import { removeWidget } from '../dashboard/widgetCatalog.js';
 import { Legend, SelectContext, drawnLegend, useHome } from '../dashboard/widgets/parts.jsx';
 import { AskAssistant } from './AskAssistant.jsx';
@@ -76,7 +77,7 @@ function Stage({ id, onOpen, available, focused }) {
 }
 
 /** Soru defteri: solda sorular ve o anki yanıtları, sağda seçilen sorunun kanıtı. */
-export function LedgerLayout({ data, question, onQuestion, catalog, layout, onLayoutChange }) {
+export function LedgerLayout({ scope, data, question, onQuestion, catalog, layout, onLayoutChange }) {
   const [editing, setEditing] = useState(false);
   const [stepped, setStepped] = useState(null);
   const available = (id) => Boolean(id) && catalog.available(catalog.widgetById(id), PAGE);
@@ -85,7 +86,8 @@ export function LedgerLayout({ data, question, onQuestion, catalog, layout, onLa
   const active = available(question) ? question : chosen[0] ?? 'outlook';
   const shown = catalog.widgets.map((item) => item.id).filter((id) => available(id) && (editing || chosen.includes(id) || id === active));
   const toggle = (id) => onLayoutChange(catalog.storeLayout(layout, PAGE, chosen.includes(id) ? removeWidget(items, id) : catalog.addWidget(items, id)));
-  return (
+  return <>
+    <StickyTop>{scope}</StickyTop>
     <DecisionHost data={data}>
       <div className="ledger">
         <nav className="ledger-list" aria-label="Sorular">
@@ -115,5 +117,5 @@ export function LedgerLayout({ data, question, onQuestion, catalog, layout, onLa
         <Stage key={active} id={active} onOpen={(id) => { setStepped(id); onQuestion(id); }} available={available} focused={stepped === active} />
       </div>
     </DecisionHost>
-  );
+  </>;
 }

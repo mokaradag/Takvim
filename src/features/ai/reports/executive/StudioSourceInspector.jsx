@@ -264,9 +264,9 @@ function PdfPane({ id, preview, pdf, setPdf, check, summary, unreadable, editabl
       <legend className="ers-visually-hidden">Sayfa kapsamı</legend>
       <div className="seg">
         <label className={pdf.kip === 'tum' ? 'is-active' : ''}><input type="radio" name={`${id}-pdf-kip`} checked={pdf.kip === 'tum'}
-          onChange={() => changeSelection(() => setPdf({ kip: 'tum', ilk: '1', son: String(preview.sayfalar.length) }))} /><span>Tüm belge</span></label>
+          onChange={() => changeSelection(() => setPdf({ kip: 'tum', ilk: '1', son: String(preview.sayfalar.length) }))} /><span><Icons.FileText size={13} aria-hidden="true" />Tüm belge</span></label>
         <label className={pdf.kip === 'aralik' ? 'is-active' : ''}><input type="radio" name={`${id}-pdf-kip`} checked={pdf.kip === 'aralik'}
-          onChange={() => changeSelection(() => setPdf((current) => ({ ...current, kip: 'aralik' })))} /><span>Sayfa aralığı</span></label>
+          onChange={() => changeSelection(() => setPdf((current) => ({ ...current, kip: 'aralik' })))} /><span><Icons.Columns size={13} aria-hidden="true" />Sayfa aralığı</span></label>
       </div>
       {pdf.kip === 'aralik' && <div className="ers-inspector-range">
         <label className="ers-field"><span className="ers-field-label">İlk sayfa</span>
@@ -321,9 +321,9 @@ function SheetPane({ id, preview, xlsx, setXlsx, setViewSheet, sheet, grid, chec
       <legend className="ers-visually-hidden">Hücre kapsamı</legend>
       <div className="seg">
         <label className={xlsx.kip === 'tum' ? 'is-active' : ''}><input type="radio" name={`${id}-xlsx-kip`} checked={xlsx.kip === 'tum'}
-          onChange={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, kip: 'tum' })); })} /><span>Tüm çalışma kitabı</span></label>
+          onChange={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, kip: 'tum' })); })} /><span><Icons.Table size={13} aria-hidden="true" />Tüm çalışma kitabı</span></label>
         <label className={xlsx.kip === 'aralik' ? 'is-active' : ''}><input type="radio" name={`${id}-xlsx-kip`} checked={xlsx.kip === 'aralik'}
-          onChange={() => changeSelection(() => setXlsx((current) => ({ ...current, kip: 'aralik', aralik: current.aralik || sheet?.aralik || '' })))} /><span>Bu sayfada aralık</span></label>
+          onChange={() => changeSelection(() => setXlsx((current) => ({ ...current, kip: 'aralik', aralik: current.aralik || sheet?.aralik || '' })))} /><span><Icons.HeatGrid size={13} aria-hidden="true" />Bu sayfada aralık</span></label>
       </div>
       {xlsx.kip === 'aralik' && <div className="ers-inspector-range">
         <label className="ers-field"><span className="ers-field-label">Hücre aralığı</span>

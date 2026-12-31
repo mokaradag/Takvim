@@ -2,6 +2,7 @@
 import { useEffect, useMemo } from 'react';
 import { DateInput } from './DateInput';
 import { Icons } from './icons';
+import { OptionIcon } from './Segmented.jsx';
 import { DATE_RANGE_FIELDS, DATE_RANGE_PRESETS } from '../features/shared/dateRangeFilter.js';
 import { useAllPeople, useTasks } from '../state/hooks';
 import { createEmptyOrgFilter, hasOrgSelection } from '../domain/organization/organizationHierarchy.js';
@@ -34,7 +35,7 @@ function DateRangePresets({ preset, label, onSelect, onKeyDown }) {
             onKeyDown={onKeyDown}
             onClick={() => onSelect(item.id)}
           >
-            {item.id === 'custom' && <Icons.CalendarRange size={13} aria-hidden="true" />}{item.label}
+            <OptionIcon name={item.icon} size={13} />{item.label}
           </button>
         );
       })}

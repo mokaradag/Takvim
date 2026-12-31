@@ -52,6 +52,8 @@ export const TWEAK_DEFAULTS = {
   teamView: 'harita',
   // Talepler: kutu | tablo (bkz. features/schedule-change/requestsViews.js).
   requestsView: 'kutu',
+  // Atama koordinasyonu gelen kutusunun gruplaması: gun | kisi | yok.
+  requestGrouping: 'gun',
   // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
   dailyBrief: true,
   showArchivedProjects: false,

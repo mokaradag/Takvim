@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { Icons } from '../../components/icons.jsx';
+import { StickyTop } from '../../components/StickyTop.jsx';
 import { matchesOrgFilter } from '../../domain/organization/organizationHierarchy.js';
 import { createTaskAssigneeOrganizationIndex } from '../../domain/organization/taskOrganizationFilter.js';
 import { useTaskOrganizationSelection } from '../tasks/TaskOrganizationFilterContext.jsx';
@@ -84,6 +85,7 @@ export function DashboardView({
   const availableTeam = useMemo(() => new Set(people.filter((person) =>
     (!teamIds || teamIds.has(String(person.id))) && (!selection || matchesOrgFilter(person, selection))).map((person) => String(person.id))), [people, selection, teamIds]);
   const [shift, setShift] = useState(0);
+  const [headSlot, setHeadSlot] = useState(null);
 
   const headline = useMemo(() => homeHeadline(focus, horizonTasks, today_), [focus, horizonTasks, today_]);
   const home = useMemo(() => ({
@@ -94,17 +96,21 @@ export function DashboardView({
 
   return (
     <div className="board-page">
-      <DateRangeFilter
-        sticky
-        field={dateField}
-        onFieldChange={setDateField}
-        value={dateRange}
-        onChange={setDateRange}
-        summary={activeRange
-          ? `${describeDateRange(activeRange)} · ${tasks.length}/${allTasks.length} görev`
-          : `${allTasks.length} görev`}
-      />
+      <StickyTop>
+        <DateRangeFilter
+          sticky
+          field={dateField}
+          onFieldChange={setDateField}
+          value={dateRange}
+          onChange={setDateRange}
+          summary={activeRange
+            ? `${describeDateRange(activeRange)} · ${tasks.length}/${allTasks.length} görev`
+            : `${allTasks.length} görev`}
+        />
+        <div ref={setHeadSlot} />
+      </StickyTop>
       <WidgetPage
+        headSlot={headSlot}
         data={home}
         catalog={HOME_CATALOG}
         views={VIEWS}

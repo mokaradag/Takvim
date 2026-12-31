@@ -219,6 +219,12 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
 :is(.date-range-filter, .tasks-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
   :is(.input, .searchable-select-trigger, .topbar-search, .date-input-shell, .btn) { min-height: 34px; }
 
+/* Simgeli seçimler süzgeç satırını ikinci satıra taşırmaz. */
+:is(.date-range-filter, .plan-toolbar, .team-toolbar) .seg > button {
+  gap: 5px;
+  padding-inline: 9px;
+}
+
 .date-range-filter-label {
   color: var(--text-muted);
   font-weight: 600;

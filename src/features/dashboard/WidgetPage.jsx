@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useReportDetailRevision, useReportScopeKey } from '../../state/hooks/index.js';
 import { Icons } from '../../components/icons';
 import { KpiTaskModal } from './KpiTaskModal.jsx';
@@ -19,12 +20,13 @@ import { HomeProvider } from './widgets/parts.jsx';
  * @param {{id: string}|null} [props.arrival] başka sayfadan gelen kişiye büyütülmüş açılacak bileşen; her yeni nesne bir geliştir
  * @param {() => void} [props.onArrivalClose] büyütülmüş bileşen kapatıldı; `arrival` artık yeniden açılmamalıdır
  * @param {React.ReactNode} props.head başlık ve sayfa seçimi; `useHome` ile aynı veriyi okuyabilir
+ * @param {Element|null} [props.headSlot] başlığın çizileceği sabit üst alan (bkz. StickyTop); verilmezse başlık panonun üstündedir
  */
 export function WidgetPage(props) {
   return <WidgetScope key={useReportScopeKey()} {...props} />;
 }
 
-function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange, arrival = null, onArrivalClose = null }) {
+function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange, arrival = null, onArrivalClose = null, headSlot }) {
   const [editing, setEditing] = useState(false);
   const editRef = useRef(null);
   const [detail, setDetail] = useState(null);
@@ -47,14 +49,18 @@ function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange,
     [detail, board]
   );
 
+  const header = (
+    <header className="board-head">
+      {head}
+      <button ref={editRef} type="button" className={`btn${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing((value) => !value)}>
+        {editing ? <Icons.Check size={14} /> : <Icons.Edit size={14} />}{editing ? 'Bitti' : 'Düzenle'}
+      </button>
+    </header>
+  );
+
   return (
     <HomeProvider value={board}>
-      <header className="board-head">
-        {head}
-        <button ref={editRef} type="button" className={`btn${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing((value) => !value)}>
-          {editing ? <Icons.Check size={14} /> : <Icons.Edit size={14} />}{editing ? 'Bitti' : 'Düzenle'}
-        </button>
-      </header>
+      {headSlot === undefined ? header : headSlot && createPortal(header, headSlot)}
       <WidgetBoard
         key={page}
         catalog={catalog}

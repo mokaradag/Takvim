@@ -1,3 +1,11 @@
+import { Icons } from './icons.jsx';
+
+/** Adıyla tanımlanan seçenek simgesi; seçenek listeleri simge bileşenini değil adını taşır. */
+export function OptionIcon({ name, size = 14 }) {
+  const Icon = Icons[name];
+  return Icon ? <Icon size={size} aria-hidden="true" /> : null;
+}
+
 /**
  * Tek seçimli düğme grubu. Seçenek: `[değer, etiket, simge]`; simge isteğe
  * bağlıdır ve yalnızca seçeneği tanıtır, adı her zaman metindir.

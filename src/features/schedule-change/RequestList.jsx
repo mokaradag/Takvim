@@ -1,11 +1,11 @@
 'use client';
-import { Fragment } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { ColumnHead } from '../../components/useTableColumns.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { Avatar } from '../../components/ui.jsx';
 import { RequestStatus } from './requestParts.jsx';
-import { dateTime, requestTime } from './requestInboxPresentation.js';
+import { dateTime, groupRequestRows, requestClock, requestTime } from './requestInboxPresentation.js';
 
 const ROW_ICONS = { SCHEDULE_REQUEST: Icons.Calendar, ASSIGNMENT_COORDINATION: Icons.UserPlus };
 
@@ -13,7 +13,7 @@ function Unread({ row }) {
   return row.unread ? <span className="request-unread" title="Yeni"><span className="sr-only">Yeni</span></span> : null;
 }
 
-function InboxRow({ row, current, onOpen }) {
+function InboxRow({ row, current, onOpen, time = requestTime }) {
   const Mark = ROW_ICONS[row.source];
   return (
     <li>
@@ -25,7 +25,7 @@ function InboxRow({ row, current, onOpen }) {
           <small>{row.own ? row.projectLabel : row.taskTitle}</small>
         </span>
         <em>
-          <time dateTime={row.createdAt || undefined} title={dateTime(row.createdAt)}>{requestTime(row.createdAt)}</time>
+          <time dateTime={row.createdAt || undefined} title={dateTime(row.createdAt)}>{time(row.createdAt)}</time>
           <Unread row={row} />
           {!row.actionable && <RequestStatus icon={row.statusIcon} label={row.statusLabel} />}
         </em>
@@ -34,8 +34,45 @@ function InboxRow({ row, current, onOpen }) {
   );
 }
 
-/** Gelen kutusunun sol sütunu. `grouped`: karar bekleyenler bildirimlerden ayrılır. */
-export function RequestList({ rows, openKey, onOpen, label, grouped = false }) {
+/** Açılıp kapanan bir grup; sayı yalnız ekrandaki sayfanın kayıtlarını sayar. */
+function RequestGroup({ group, open, onToggle, children }) {
+  const id = useId();
+  const waiting = group.rows.filter((row) => row.actionable).length;
+  return (
+    <section>
+      <h3>
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+          {open ? <Icons.ChevronDown size={14} aria-hidden="true" /> : <Icons.ChevronRight size={14} aria-hidden="true" />}
+          <span>{group.label}</span>
+          <small title="Bu sayfadaki kayıtlar">{group.rows.length} kayıt{waiting > 0 && `, ${waiting} karar bekliyor`}</small>
+        </button>
+      </h3>
+      <ul id={id} hidden={!open}>{children}</ul>
+    </section>
+  );
+}
+
+/** Güne ya da kişiye göre gruplanmış gelen kutusu. Kapatılan grup sayfa açık kaldıkça kapalı durur. */
+function GroupedRequests({ rows, grouping, openKey, onOpen }) {
+  const [closed, setClosed] = useState([]);
+  const time = grouping === 'gun' ? requestClock : requestTime;
+  return groupRequestRows(rows, grouping).map((group) => (
+    <RequestGroup key={group.key} group={group} open={!closed.includes(group.key)}
+      onToggle={() => setClosed((keys) => (keys.includes(group.key) ? keys.filter((key) => key !== group.key) : [...keys, group.key]))}>
+      {group.rows.map((row) => <InboxRow key={row.key} row={row} current={row.key === openKey} onOpen={onOpen} time={time} />)}
+    </RequestGroup>
+  ));
+}
+
+/** Gelen kutusunun sol sütunu. `grouped`: karar bekleyenler bildirimlerden ayrılır; `grouping`: güne ya da kişiye göre gruplar. */
+export function RequestList({ rows, openKey, onOpen, label, grouped = false, grouping = 'yok' }) {
+  if (grouping !== 'yok') {
+    return (
+      <div className="request-list is-grouped" role="group" aria-label={label}>
+        <GroupedRequests key={grouping} rows={rows} grouping={grouping} openKey={openKey} onOpen={onOpen} />
+      </div>
+    );
+  }
   const waiting = grouped ? rows.filter((row) => row.actionable) : [];
   const rest = grouped ? rows.filter((row) => !row.actionable) : rows;
   const list = (items) => items.map((row) => <InboxRow key={row.key} row={row} current={row.key === openKey} onOpen={onOpen} />);
