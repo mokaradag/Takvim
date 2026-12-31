@@ -806,6 +806,9 @@ test('gelişi bilinmeyen haftalar tabloda ve ipucunda sıfır iş gelmiş gibi y
   const bosluklu = outlook(Array.from({ length: 12 }, (_, index) => gorev(`c${index}`, { created: index === 5 ? null : -7 * index - 1, finish: -7 * index })));
   const cizgi = renderToStaticMarkup(controlLane({ outlook: bosluklu, measure: 'incoming', past: 12 }).draw(olcu)).split('<path d="')[1].split('"')[0];
   assert.equal(say(cizgi, 'M'), 2, 'çizgi bilinmeyen haftanın üstünden geçmez');
+  const eskiEksik = outlook(Array.from({ length: 24 }, (_, week) => [0, 1].map((index) => gorev(`e${week}-${index}`, { created: week === 15 ? null : -7 * week - 1, finish: -7 * week }))).flat());
+  const yazi = (measure) => renderToStaticMarkup(controlLane({ outlook: eskiEksik, measure, past: 12 }).draw(olcu));
+  assert.ok(yazi('incoming').includes('Gelişi bilinmeyen haftalar var') && !yazi('done').includes('Gelişi bilinmeyen'), 'neden, görünmeyen haftadaysa da doğru yazılır');
 });
 
 test('hafta ve termin sütunları ekrandaki tarihle süzülür ve sıralanır', () => {
