@@ -1,5 +1,5 @@
 'use client';
-import { fmt, fmtAxisDate, addDays } from '../../scheduling/dates/index.js';
+import { fmt, addDays } from '../../scheduling/dates/index.js';
 import { useHome } from '../dashboard/widgets/parts.jsx';
 import { count, share, text } from '../dashboard/widgets/index.jsx';
 import { BREAKDOWNS } from './decisionScope.js';
@@ -8,7 +8,7 @@ import { AgingList, ChangeChart, DriversChart, Insufficient, OutlookChart, Press
 import { BalancePart, BalanceRows, Frontier, MoveList, balanceAnswer, limitsText, movesDeclined } from './BalancePanel.jsx';
 import { RecoveryPlan, ScenarioTable } from './ScenarioPanel.jsx';
 
-const weekRow = (today) => ({ key: 'week', label: 'Hafta sonu', type: 'number', value: (row) => row.end, render: (row) => fmtAxisDate(addDays(today, row.end)) });
+const weekRow = (today) => ({ key: 'week', label: 'Hafta sonu', type: 'number', value: (row) => row.end, render: (row) => fmt(addDays(today, row.end)) });
 
 function ScenarioChart({ model }) {
   const { scenarios, goal } = useHome();
@@ -114,7 +114,7 @@ export const DECISION_VIEWS = Object.freeze({
     View: withPlan(Frontier), question: 'Kaç taşıma ne kazandırır?', area: 'balance', icon: 'TrendUp',
     select: ({ balance }) => ({ balance }), finding: ({ balance }) => (!balance.plan || !balance.problem.jobs.length ? balanceAnswer(balance) : balance.options.length < 2 ? 'Kazandıran bir taşıma yok'
       : `İlk seçenek: ${balance.options[1].moves.length} taşıma, ${balance.options[0].delay}${balance.plan.beyond.before ? "+" : ""} → ${balance.options[1].delay}${balance.options[1].overflow ? "+" : ""} hafta gecikme`),
-    about: 'Yatayda taşıma, dikeyde beklenen toplam gecikme. Her nokta en küçük maliyetli akışla kesin çözülür ve bağımsız denetimden geçer.',
+    about: 'Yatayda taşıma, dikeyde beklenen toplam gecikme. Her nokta en küçük maliyetli akışla kesin çözülür ve bağımsız denetimden geçer. Devretmeye başladığınız planın kalanı da seçeneklerde durur.',
     table: ({ balance }) => ({ rows: balance.options, columns: [count('moves', 'Taşıma', (option) => option.moves.length), count('delay', 'Gecikme (hafta)', (option) => option.delay), text('bound', 'Değer', (option) => (option.overflow ?? balance.plan.beyond.before) ? 'Alt sınır (+)' : 'Hesaplanan')] })
   },
   balance: {

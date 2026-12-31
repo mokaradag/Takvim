@@ -106,6 +106,33 @@ function Section({ id, active, children }) {
  * Bilgin yanıt ayrıntısı: yalnızca Bilgin ortam yapılandırmasıyla açıksa görünür. Tercih görünüm tercihleriyle aynı
  * kayıtta saklanır; her turda sunucuya gönderilir ve orada kapalı sözlükle doğrulanır (yalnızca sunum sözleşmesi).
  */
+/**
+ * Yazı boyutu sayfayı, sayfa da bu kaydırıcıyı büyütür: değer sürüklerken uygulansaydı düğme imlecin altından kayar,
+ * tarayıcı yeni bir değer okur ve ekran titrerdi. Sürüklerken yalnız yüzde değişir; bırakınca ya da ok tuşuyla uygulanır.
+ */
+function FontScaleRange({ value, onChange }) {
+  const labelRef = useRef(null);
+  const [draft, setDraft] = useState(null);
+  const shown = draft ?? value;
+  // React `onChange` her ara değerde çalışır; tarayıcının `change` olayı seçim bitince bir kez gelir.
+  useEffect(() => {
+    const label = labelRef.current;
+    const commit = (event) => {
+      setDraft(null);
+      onChange(parseFloat(event.target.value));
+    };
+    label.addEventListener('change', commit);
+    return () => label.removeEventListener('change', commit);
+  }, [onChange]);
+  return (
+    <label ref={labelRef}>
+      <RangeInput min={0.8} max={1.4} step={0.05} value={shown} aria-label="Yazı tipi ölçeği"
+        onChange={(event) => setDraft(parseFloat(event.target.value))} />
+      <span className="tabular">%{Math.round(shown * 100)}</span>
+    </label>
+  );
+}
+
 function AssistantAnswerSettings({ value, onChange }) {
   const detail = normalizeAnswerDetail(value);
   return (
@@ -159,11 +186,7 @@ export function SettingsView({
             <div className="settings-scale">
               <Segmented label="Yazı tipi boyutu önayarları" options={FONT_SCALES} value={fontPreset}
                 onChange={(value) => setTweak('fontScale', value)} />
-              <label>
-                <RangeInput min={0.8} max={1.4} step={0.05} value={fontScale} aria-label="Yazı tipi ölçeği"
-                  onChange={(e) => setTweak('fontScale', parseFloat(e.target.value))} />
-                <span className="tabular">%{Math.round(fontScale * 100)}</span>
-              </label>
+              <FontScaleRange value={fontScale} onChange={(value) => setTweak('fontScale', value)} />
             </div>
           </SettingsRow>
           <SettingsRow icon={Icons.Menu} tone="teal" title="Yoğunluk" desc="Satır ve kart boşlukları.">
@@ -200,7 +223,7 @@ export function SettingsView({
           <SettingsRow icon={Icons.Sun} tone="amber" title="Günün özeti" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
-          <SettingsRow icon={Icons.Maximize} tone="blue" title="Açılışta tam ekran" desc="Tarayıcılar tam ekranı kendiliğinden başlatmaz; sayfa açıldıktan sonraki ilk tıklamada ya da tuşta başlar.">
+          <SettingsRow icon={Icons.Maximize} tone="blue" title="Açılışta tam ekran" desc="Tarayıcınız izin veriyorsa hemen, vermiyorsa ilk tıklamanızda ya da tuşunuzda başlar.">
             <Switch label="Açılışta tam ekran" checked={!!t.fullscreenOnOpen} onChange={(value) => setTweak('fullscreenOnOpen', value)} />
           </SettingsRow>
           <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">

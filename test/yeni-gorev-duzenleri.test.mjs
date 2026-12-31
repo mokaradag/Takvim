@@ -120,7 +120,7 @@ test('silinmiş iş paketi uyarısından dönen kullanıcı açılır düzende i
   const { view, field, saved } = openWindow(t, { layout: 'akilli', task: { ...draft, wbsId: 'silinmis' } });
   await act(async () => { click(button('Oluştur', view.host)); });
   assert.equal(saved.length, 0);
-  click(button('WBS Seç'));
+  click(button('İDA Seç'));
   assert.equal(group(view, 'İş paketi').getAttribute('aria-expanded'), 'true');
   assert.equal(document.activeElement, field('İş dağılım ağacı (WBS)'));
 });

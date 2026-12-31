@@ -107,36 +107,74 @@ export function moveReadiness(problem, moves) {
   };
 }
 
-/** Çözücünün seçeneklerinden yalnız en iyi olduğu kanıtlanan, bağımsız denetimden geçen ve adım adım ulaşılabilenler; devirler uygulanacak sıradadır. */
-function* shownOptions(problem, options) {
+/** Bütün devirlerin adım adım yapılabildiği sıra; yoksa `null`. */
+function* reachableOrder(moves, start) {
+  const ordered = [];
+  for (const group of separateMoves(moves)) {
+    const order = yield* orderOf(group, start);
+    if (!order) return null;
+    ordered.push(...order);
+  }
+  return ordered;
+}
+
+/**
+ * Yapılmaya başlanan planın kalanı, yeni sorunun işleriyle. Planın en az bir devri yapılmış ve ötekiler hâlâ yapılabiliyor
+ * olmalıdır; arada başka bir şey değiştiyse `null` döner ve yalnız yeni çözüm gösterilir.
+ */
+export function remainingMoves(plan, problem) {
+  const jobs = new Map(problem.jobs.map((job) => [job.id, job]));
+  const left = [];
+  for (const { job: { id }, from, to } of plan.moves) {
+    const job = jobs.get(id);
+    if (job?.owner === to) continue;
+    if (job?.owner !== from || !job.candidates?.has(to)) return null;
+    left.push({ job, from, to });
+  }
+  return left.length && (plan.kept || left.length < plan.moves.length) ? left : null;
+}
+
+/** Kalan plan, ondan az ya da eşit devirle daha iyisi yoksa seçeneklerin arasına girer; geride bıraktığı seçenekler düşer. */
+function withRemaining(problem, shown, moves) {
+  const queues = [...queuesOf(problem, moves).values()];
+  const delay = queues.reduce((sum, queue) => sum + queue.delay, 0);
+  const count = moves.length;
+  if (!verifyPlan(problem, { moves, delay }).valid || shown.some((option) => option.moves.length <= count && option.delay <= delay
+    && (option.moves.length < count || option.delay < delay))) return shown;
+  const before = shown.filter((option) => option.moves.length < count);
+  const previous = before.at(-1);
+  const kept = { threshold: (previous.delay - delay) / (count - previous.moves.length), moves, delay, overflow: queues.some((queue) => queue.overflow), kept: true };
+  return [...before, kept, ...shown.filter((option) => option.moves.length > count && option.delay < delay)];
+}
+
+/**
+ * Çözücünün seçeneklerinden yalnız en iyi olduğu kanıtlanan, bağımsız denetimden geçen ve adım adım ulaşılabilenler; devirler
+ * uygulanacak sıradadır. `remaining`, yapılmaya başlanan planın kalan devirleridir.
+ */
+function* shownOptions(problem, options, remaining) {
   const start = startingQueues(problem);
   const shown = [];
   for (const option of options) {
     yield;
     if (!option.proven || !verifyPlan(problem, option).valid) continue;
-    const moves = [];
-    let found = true;
-    for (const group of separateMoves(option.moves)) {
-      const order = yield* orderOf(group, start);
-      if (!order) { found = false; break; }
-      moves.push(...order);
-    }
-    if (found) shown.push({ ...option, moves });
+    const moves = yield* reachableOrder(option.moves, start);
+    if (moves) shown.push({ ...option, moves });
   }
-  return shown;
+  const order = remaining && (yield* reachableOrder(remaining, start));
+  return order ? withRemaining(problem, shown, order) : shown;
 }
 
-function* solutionSteps(problem) { return yield* shownOptions(problem, yield* balanceSteps(problem)); }
+function* solutionSteps(problem, remaining) { return yield* shownOptions(problem, yield* balanceSteps(problem), remaining); }
 
 /** Gösterilecek seçenekler; `solve` verilirse çözücünün yerine geçer. */
-export const verifiedOptions = (problem, solve = null) => runSteps(solve ? shownOptions(problem, solve(problem)) : solutionSteps(problem));
+export const verifiedOptions = (problem, solve = null, remaining = null) => runSteps(solve ? shownOptions(problem, solve(problem), remaining) : solutionSteps(problem, remaining));
 
 /** Ekranı bekletmeden bir seferde çalışılan süre (ms). */
 const SLICE = 12;
 
 /** Büyük sorunu kısa dilimlerle çözer; seçenekler `done` ile verilir. Dönen işlev çözümü bırakır. */
-export function solveInSlices(problem, done) {
-  const steps = solutionSteps(problem);
+export function solveInSlices(problem, done, remaining = null) {
+  const steps = solutionSteps(problem, remaining);
   let timer = null;
   const work = () => {
     const end = performance.now() + SLICE;
@@ -151,9 +189,12 @@ export function solveInSlices(problem, done) {
 
 /**
  * Açılıştaki öneri: taşıma başına en az iki hafta kazandıran son seçenek. Daha
- * ötesinde her ek taşıma en çok bir haftalık iyileşme getirir.
+ * ötesinde her ek taşıma en çok bir haftalık iyileşme getirir. Yapılmaya başlanan
+ * planın kalanı duruyorsa öneri odur.
  */
 export function suggestedOption(options) {
+  const kept = options.findIndex((option) => option.kept);
+  if (kept >= 0) return kept;
   return Math.max(options.length > 1 ? 1 : 0, options.findLastIndex((option) => option.threshold >= 2));
 }
 

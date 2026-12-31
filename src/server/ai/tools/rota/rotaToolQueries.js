@@ -644,6 +644,7 @@ ${TEAM_ROSTER}
         statusCheck.IsCompletion,
         statusCheck.IsReopen,
         tf.IsTargetFinishChange,
+        btf.BeforeTargetFinish,
         CASE WHEN statusCheck.IsReopen = 1
           THEN ROW_NUMBER() OVER (PARTITION BY f.TaskId, statusCheck.IsReopen ORDER BY a.OccurredAt DESC, a.AuditId DESC)
         END AS ReopenRank,
@@ -718,7 +719,11 @@ ${TEAM_ROSTER}
       MAX(CASE WHEN ReopenRank = 1 THEN OccurredAt END) AS LastReopenAt,
       MAX(CASE WHEN ReopenRank = 1 THEN AuditId END) AS LastReopenAuditId,
       MAX(CASE WHEN TargetFinishRank = 1 THEN OccurredAt END) AS LastTargetFinishChangeAt,
-      MAX(CASE WHEN TargetFinishRank = 1 THEN AuditId END) AS LastTargetFinishChangeAuditId
+      MAX(CASE WHEN TargetFinishRank = 1 THEN AuditId END) AS LastTargetFinishChangeAuditId,
+      -- Hedef bitişin geçmişi: her değişikliğin anı (UTC) ve öncesindeki hedef; tarihsiz hedef boştur.
+      STRING_AGG(CASE WHEN IsTargetFinishChange = 1
+        THEN CONVERT(nvarchar(max), CONCAT(CONVERT(varchar(19), OccurredAt, 126), N'Z=', CONVERT(varchar(10), TRY_CONVERT(date, BeforeTargetFinish, 23), 23))) END, N';')
+        WITHIN GROUP (ORDER BY OccurredAt, AuditId) AS TargetFinishHistory
     FROM TaskTransitions
     GROUP BY TaskId
     ORDER BY TaskId;

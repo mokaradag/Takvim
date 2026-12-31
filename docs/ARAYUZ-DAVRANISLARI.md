@@ -62,6 +62,9 @@ pencerededir; başka bir pencereye geçilmez. Kayıt `saveTaskDraft` yolundan ge
 - Ayrıntılı görünümün düzeni Ayarlar · Görev ve takvim'den seçilir (`composerLayout`): **Geniş pencere** (varsayılan; özellikler
   solda, not ve plan sağda), **İki bölüm**, **Açılır bölümler**. Üçünde de alanlar, doğrulama ve kayıt aynıdır; dar ekranda hepsi
   tek sütuna iner.
+- Projede iş paketleri varken görev kök düzeyde açılacaksa kayıttan önce sorulur: **İDA Seç** Ayrıntılı görünümde iş paketi
+  alanına götürür, **Bu Şekilde Kaydet** görevi kökte açar. İletide yeni iş paketinin Proje Sorumlusundan isteneceği, kurumsal
+  projede önce SAP'ye eklenip sonraki eşitlemede geleceği yazar.
 - **Not** düz metindir. Madde ve numara düğmeleri satır başına yalnız karakter yazar; Enter listeyi sürdürür, boş maddede bitirir.
 - Tarih şeridinde çubuk sürüklenir ya da ok tuşlarıyla taşınır. Sürüklerken Esc eski tarihe döner, pencereyi kapatmaz.
 - Pencerede proje oluşturma yoktur; projeler Projeler sayfasında tanımlanır.
@@ -288,8 +291,10 @@ yalnızca sayfayı ve ince bir şeridi bırakan odak görünümü ya da ikisi bi
   pencere, menü ve yazı alanı `Esc`'i önce kullanır.
 - Durum tarayıcının olayından okunur; `F11` ya da `Esc` ile çıkılınca düğmeler doğru kalır.
 - Tarayıcı izin vermezse sayfa değişmez, odak görünümü önerilir. Desteklemeyen tarayıcıda odak görünümü açılır.
-- Tarayıcılar tam ekranı kendiliğinden başlatmaz. **Açılışta tam ekran** ilk tıklamayı ya da tuşu bekler, her sayfa
-  yüklemesinde bir kez dener. Yalnız odak görünümü seçiliyse veya tam ekran desteklenmiyorsa kabuk hazır olduğunda odak görünümü açılır.
+- **Açılışta tam ekran** kabuk hazır olunca hemen istenir. Tarayıcı bunu yalnızca girişteki tıklama hâlâ geçerliyse ya da
+  siteye izin verilmişse kabul eder; reddederse ilk tıklama ya da tuş beklenir. Her sayfa yüklemesinde bir kez açılır.
+  Hiç tıklamadan açılması için kurum, Edge ve Chrome'da `AutomaticFullscreenAllowedForUrls` ilkesine sitenin adresini ekler.
+- Yalnız odak görünümü seçiliyse veya tam ekran desteklenmiyorsa kabuk hazır olduğunda odak görünümü açılır.
 
 ## Kullanım Rehberi
 

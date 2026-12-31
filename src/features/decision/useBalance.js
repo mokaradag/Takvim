@@ -1,12 +1,12 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { queuesOf } from '../../scheduling/flow/allocation.js';
 import { flowHistory } from '../../scheduling/flow/history.js';
 import { createTaskAssigneeOrganizationIndex } from '../../domain/organization/taskOrganizationFilter.js';
 import { useAppState } from '../../state/AppStateProvider';
 import { useQuickAssign } from '../team/useQuickAssign.js';
 import { personLabels, withAssigneeIds } from './decisionScope.js';
-import { balanceProblem, solveInSlices, suggestedOption, verifiedOptions } from './balanceProblem.js';
+import { balanceProblem, remainingMoves, solveInSlices, suggestedOption, verifiedOptions } from './balanceProblem.js';
 
 const EMPTY = Object.freeze([]);
 /** Bu büyüklüğe kadar (iş × kişi) çözüm birkaç milisaniyedir ve sayfa açılırken hazırdır. */
@@ -23,17 +23,19 @@ function stillInside(previous, problem) {
 /**
  * Sorunun seçenekleri. Küçük sorun çizimle birlikte çözülür. Büyüğü kısa dilimlerle çözülür; bu sırada
  * önceki çözüm, bütün satırları hâlâ kapsamdaysa kendi sorunuyla ekranda kalır. `busy` yeni çözümün beklendiğini söyler.
+ * `lastPlan` en son gösterilen plandır; bir devri yapıldıysa kalanı da seçenektir.
  */
-function useSolution(problem, requested) {
+function useSolution(problem, requested, lastPlan) {
   const instant = Boolean(problem) && problem.jobs.length * problem.people.length <= INSTANT_SIZE;
-  const ready = useMemo(() => (instant ? { problem, options: verifiedOptions(problem) } : null), [problem, instant]);
+  const remaining = useMemo(() => (problem && lastPlan.current ? remainingMoves(lastPlan.current, problem) : null), [problem, lastPlan]);
+  const ready = useMemo(() => (instant ? { problem, options: verifiedOptions(problem, null, remaining) } : null), [problem, instant, remaining]);
   const [solved, setSolved] = useState(null);
   const sliced = Boolean(problem) && !instant && requested;
   useEffect(() => {
-    if (sliced) return solveInSlices(problem, (options) => setSolved({ problem, options }));
+    if (sliced) return solveInSlices(problem, (options) => setSolved({ problem, options }), remaining);
     setSolved(null);
     return undefined;
-  }, [problem, sliced]);
+  }, [problem, sliced, remaining]);
   const kept = useMemo(() => (sliced && solved && (solved.problem === problem || stillInside(solved.problem, problem)) ? solved : null), [sliced, solved, problem]);
   return { ...(ready ?? kept ?? { problem, options: EMPTY }), busy: sliced && kept?.problem !== problem };
 }
@@ -64,7 +66,8 @@ export function useBalance({ tasks, people, today, insidePeople }) {
   const latest = useMemo(() => (members.length < 2 || pending ? null : balanceProblem({
     items, members, scope: new Set(tasks.map((task) => String(task.id))), toggled, canAssign: (task) => canAssign(stored.get(task.id)), candidatesFor
   })), [items, stored, members, tasks, toggled, canAssign, candidatesFor, pending]);
-  const { problem, options, busy } = useSolution(latest, requested);
+  const lastPlan = useRef(null);
+  const { problem, options, busy } = useSolution(latest, requested, lastPlan);
   const suggested = suggestedOption(options);
   // Sıra numarası yalnız seçildiği sorunun seçeneklerinde anlamlıdır; sorun değişince öneriye dönülür.
   const step = Math.min(chosen?.problem === problem ? chosen.index : suggested, Math.max(0, options.length - 1));
@@ -77,6 +80,7 @@ export function useBalance({ tasks, people, today, insidePeople }) {
       .sort((left, right) => right.before.delay - left.before.delay || right.before.weeks - left.before.weeks);
     return { ...option, rows, beyond: { before: rows.filter((row) => row.before.overflow).length, after: rows.filter((row) => row.after.overflow).length } };
   }, [problem, options, step, toggled]);
+  useEffect(() => { lastPlan.current = plan; }, [plan]);
   const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);
   const choose = useCallback((index) => setChosen(index == null ? null : { problem, index }), [problem]);
   /** Büyük ekipte çözüm, Dengeleme gösterilince istenir. */

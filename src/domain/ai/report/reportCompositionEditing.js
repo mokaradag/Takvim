@@ -219,9 +219,13 @@ const DATA_CONVERSIONS = new Map([
   ])]
 ]);
 
-/** Dönüşümün çizim türü; çizgi ve yığılmış alan yalnızca özgün zaman grafiğinde, zaman çizelgesi yalnızca kendisinde seçilebilir. */
+/** Dönüşümün çizim türü; çizgi ve yığılmış alan yalnızca özgün zaman grafiğinde seçilebilir. Zaman çizelgesi iki yönde de dönüştürülmez. */
 function conversionDrawing(source, targetType, data, cizim) {
   const drawing = cizim ?? (source === 'grafik' ? data.cizim : 'yatay_cubuk');
+  // Çubuğu hedef tarihe uzanan çizelgenin değeri başka türde yalnızca gün sayısı kalır; tarih ve kilometre taşı kaybolur.
+  if (REPORT_CHART_SHAPES[data.cizim]?.cizelge && !(targetType === 'grafik' && drawing === data.cizim)) {
+    throw new ReportLayoutError('Zaman çizelgesi dönüştürülmez; hedef tarihler ve kilometre taşları kaybolur.');
+  }
   if (targetType === 'grafik' && REPORT_CHART_SHAPES[drawing]?.zaman && !(source === 'grafik' && REPORT_CHART_SHAPES[data.cizim]?.zaman)) {
     throw new ReportLayoutError('Çizgi ve alan grafiği zaman sırası ister; yalnızca özgün zaman grafiğinde seçilebilir.');
   }

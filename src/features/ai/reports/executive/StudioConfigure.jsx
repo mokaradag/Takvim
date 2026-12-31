@@ -641,7 +641,9 @@ function PresentationCard({ visible, config, onChange, structureHeadings, loadin
 /** Bütün belgeye uygulanan grafik ölçüsü ve karşılaştırma tablosunun boyutları; ikisi de rapor hazırlanmadan önce seçilir. */
 function DocumentVisualsField({ config, onChange }) {
   const id = useId();
-  const compared = config.sunum.karsilastirma_tablosu ?? [];
+  // Alanı taşımayan eski taslakta proje tablosu eski biçimiyle yazılır; seçim değişince yeni tabloya geçilir.
+  const legacy = !config.sunum.karsilastirma_tablosu;
+  const compared = config.sunum.karsilastirma_tablosu ?? ['proje'];
   const scale = config.sunum.grafik_olcusu ?? 'normal';
   return <>
     {studioComponentsEnabled(config) && <Field label="Grafik ölçüsü" id={`${id}-o`} hint="Bütün grafiklere uygulanır">
@@ -650,7 +652,7 @@ function DocumentVisualsField({ config, onChange }) {
         onChange={(value) => onChange(update(config, ['sunum', 'grafik_olcusu'], value))} />
       <small className="ers-hint" id={`${id}-o-aciklama`}>{STUDIO_LABELS.grafikOlcusuAciklama[scale]}</small>
     </Field>}
-    <Field label="Karşılaştırma tablosu" id={`${id}-t`} hint={compared.length ? 'Seçilenler tek tabloda' : 'Tablo eklenmez'}>
+    <Field label="Karşılaştırma tablosu" id={`${id}-t`} hint={legacy ? 'Bu taslakta önceki proje tablosu kullanılır' : compared.length ? 'Seçilenler tek tabloda' : 'Tablo eklenmez'}>
       <div className="ers-chips" role="group" aria-labelledby={`${id}-t`} aria-describedby={`${id}-t-aciklama`}>
         {STUDIO_OPTIONS.karsilastirmaBoyutlari.map((value) => {
           const on = compared.includes(value);

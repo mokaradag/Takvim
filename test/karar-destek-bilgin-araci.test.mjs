@@ -13,11 +13,10 @@ import { parsedRequest, verifyRequested } from './helpers/requestScenario.mjs';
 const { evidenceNotes } = await import('../src/features/ai/assistant/assistantPresentation.js');
 const { narrativeValue } = await import('../src/domain/ai/evidenceNarrative.js');
 const { normalizeAnalysisContext } = await import('../src/domain/ai/analysisContext.js');
-const { analysisHints, expandAnalysis, parseAnalysis } = await import('../src/server/ai/tools/analysisPlan.js');
+const { analysisHints, expandAnalysis, parseAnalysis, plannedReads } = await import('../src/server/ai/tools/analysisPlan.js');
 const { derivedReads, requestCapabilityProblems } = await import('../src/server/ai/tools/requestPopulation.js');
 const { createToolScope } = await import('../src/server/ai/tools/toolScope.js');
 const { flowOutlook, reasonText } = await import('../src/scheduling/flow/outlook.js');
-const { flowPressure } = await import('../src/scheduling/flow/pressure.js');
 
 const planCall = (plan) => ({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: plan }] });
 const TODAY = '2026-11-18';
@@ -42,7 +41,7 @@ const partialFor = (sicil, tasks) => [...projectsOf(tasks)].filter((id) => SEED.
 
 function assertSameAsPage(data, outlook) {
   const end = outlook.forecast.at(-1).open;
-  const pace = flowPressure(outlook.flow);
+  const { pace } = outlook;
   assert.deepEqual(
     [data.openNow, data.forecastOpen, data.forecastOpenLow, data.forecastOpenHigh, data.incomingPerWeek, data.completedPerWeek, data.dueNext14Days, data.expectedLateLow, data.expectedLateHigh],
     [outlook.open.length, ...[end[2], end[0], end[4]].map(Math.round), ...[pace.incoming, pace.done].map((value) => Math.round(value * 10) / 10), outlook.soon.total, outlook.soon.low, outlook.soon.high]
@@ -407,6 +406,14 @@ test('öngörünün aynı okumadan gelen bölümleri bütçede tek yer tutar; ba
   assert.equal(answer.finishReason, 'stop', answer.content);
   assert.throws(() => expandAnalysis({ scope: 'person', names: ['A', 'B'], focus: ['forecast', 'priority', 'schedule', 'deadlines'] }, { today: TODAY }),
     (error) => error.details.includes('$.analysis.focus:requestBudget'));
+});
+
+test('teslimleri ters sırada isteyen öngörü bölümü bütçede ayrı okuma sayılır', () => {
+  const bolum = (extra) => ({ entities: [], filters: { assignee: 'team' }, population: { tool: 'rota_work_forecast', collection: 'atRisk' }, ...extra });
+  const sirali = (order) => bolum({ operation: 'rank', rank: { metric: 'task.lateProbability', order, limit: 3 } });
+  assert.equal(plannedReads([bolum({ operation: 'value' }), sirali('desc')]), 1, 'araç zaten en olasıyı başa alır');
+  assert.equal(plannedReads([bolum({ operation: 'value' }), sirali('asc')]), 2);
+  assert.equal(plannedReads([sirali('asc'), sirali('asc')]), 1);
 });
 
 test('bitmiş dönemle sorulan öngörü ipucuyla onarılır; önceki sorunun geçmiş dönemi öngörü takibine geçmez', async (t) => {

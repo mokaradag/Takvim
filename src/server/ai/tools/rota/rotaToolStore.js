@@ -135,7 +135,11 @@ export async function readTaskFacts(executor, scope, {
     lastReopenAt: row.LastReopenAt ? new Date(row.LastReopenAt).toISOString() : null,
     lastReopenAuditId: row.LastReopenAuditId != null && Number.isFinite(Number(row.LastReopenAuditId)) ? Number(row.LastReopenAuditId) : null,
     lastTargetFinishChangeAt: row.LastTargetFinishChangeAt ? new Date(row.LastTargetFinishChangeAt).toISOString() : null,
-    lastTargetFinishChangeAuditId: row.LastTargetFinishChangeAuditId != null && Number.isFinite(Number(row.LastTargetFinishChangeAuditId)) ? Number(row.LastTargetFinishChangeAuditId) : null
+    lastTargetFinishChangeAuditId: row.LastTargetFinishChangeAuditId != null && Number.isFinite(Number(row.LastTargetFinishChangeAuditId)) ? Number(row.LastTargetFinishChangeAuditId) : null,
+    targetFinishHistory: String(row.TargetFinishHistory ?? '').split(';').filter(Boolean).map((entry) => {
+      const [at, before] = entry.split('=');
+      return { at, before: before || null };
+    })
   })).filter((row) => Boolean(row.taskId));
   const { rows, truncated } = capped(factRows, maxRows);
   const roster = withRoster ? capped(rosterRowsRead, rosterRows) : null;

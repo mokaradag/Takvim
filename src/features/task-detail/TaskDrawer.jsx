@@ -479,7 +479,7 @@ export function TaskDrawer({
           onClose={closeAdvisory}
           restoreFocusRef={saveButtonRef}
           secondary={{ label: 'Bu Şekilde Kaydet', onClick: saveAtRoot }}
-          primary={{ label: 'WBS Seç', onClick: chooseWbs }}
+          primary={{ label: 'İDA Seç', onClick: chooseWbs }}
         >
           <p>Seçtiğiniz projede alt WBS kırılımları var. Bu görev proje kök seviyesinde kaydedilecek.</p>
           <p>Görevi ilgili iş paketi altında takip etmek için bir WBS kırılımı seçebilirsiniz.</p>

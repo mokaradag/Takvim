@@ -12,7 +12,8 @@ let openedAtStart = false;
 /**
  * Tam ekran: tarayıcının tam ekranı, yalnızca sayfayı bırakan odak görünümü ya da ikisi birlikte.
  *
- * Tam ekran yalnızca kullanıcının tıklaması ya da tuşuyla başlar; tarayıcı bunu kendiliğinden başlatmaya izin vermez.
+ * Açılışta tam ekran önce hemen istenir: girişteki tıklama hâlâ geçerliyse ya da kurum siteye izin verdiyse tarayıcı kabul
+ * eder. Reddederse ilk tıklama ya da tuş beklenir; tarayıcılar bunun dışında kendiliğinden başlatmaya izin vermez.
  * Tarayıcı tam ekranı açamıyorsa odak görünümü açılır. Çıkış her zaman ekrandaki düğmeden ve Esc ile yapılır.
  */
 export function useScreenView({ preference, openAtStart, ready, headingRef }) {
@@ -95,16 +96,24 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
       // Sayfanın kendi ürettiği tıklama (dosya indirme gibi) kullanıcı eylemi sayılmaz; tarayıcı onu reddeder.
       if (event && navigator.userActivation?.isActive === false) return;
       setStarting(false);
-      enter();
+      if (!document.fullscreenElement) enter();
     };
     if (mode === 'odak' || !canUseFullscreen()) {
       start();
       return undefined;
     }
+    let waiting = true;
+    // Hemen yapılan bu denemenin reddi kullanıcıya bildirilmez; aşağıdaki dinleyiciler bekler.
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => {
+      if (!waiting || !document.fullscreenElement) return;
+      setStarting(false);
+      if (mode === 'ikisi') setFocused(true);
+    }, () => {});
     // Pencere sürükleme tıklamasını bastırdıktan sonra, iç denetimlerden önce yakala.
     document.addEventListener('click', start, true);
     window.addEventListener('keydown', start, true);
     return () => {
+      waiting = false;
       document.removeEventListener('click', start, true);
       window.removeEventListener('keydown', start, true);
     };

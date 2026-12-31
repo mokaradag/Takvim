@@ -199,12 +199,12 @@ test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydet
   click(notify);
   const save = button('Kaydet', form);
   click(save);
-  assert.ok(document.activeElement === button('WBS Seç', wbsDialog()), 'Odağın ilgili denetime dönmesi gerekir.');
+  assert.ok(document.activeElement === button('İDA Seç', wbsDialog()), 'Odağın ilgili denetime dönmesi gerekir.');
   key('Escape');
   await nextFrame();
   assert.ok(document.activeElement === save, 'Odağın ilgili denetime dönmesi gerekir.');
   click(save);
-  click(button('WBS Seç', wbsDialog()));
+  click(button('İDA Seç', wbsDialog()));
   await nextFrame();
   assert.equal(requests.length, 0);
   assert.ok(document.activeElement === button('İş dağılım ağacı (WBS)', form), 'Odağın ilgili denetime dönmesi gerekir.');
@@ -269,26 +269,65 @@ test('WBS onayı açıkken seçilen proje değişirse yeni kök onayı gerekir',
   assert.equal(calls[0][0].task, 'Güncel görev');
 });
 
-test('yeni görev penceresi ve yalnız atama kapsamına düşen proje WBS uyarısını açmaz', async (t) => {
+test('yeni görev kök düzeyde açılmadan önce iş paketi seçimi sorulur; onayla kökte kaydedilir', async (t) => {
   const calls = [];
   const state = durum([], {
     selectedTask: task, taskCreationDraft: { task, scope: 'FULL' },
     actions: { saveTaskDraft: (...args) => { calls.push(args); return Promise.resolve({ ok: true, value: task }); } }
   });
-  const view = mountDom(TaskDetailOverlay, {}, state);
-  try {
-    await act(async () => click(button('Oluştur', view.host)));
-    assert.equal(wbsDialog(), undefined);
-    assert.equal(calls.length, 1);
-  } finally {
-    view.unmount();
+  for (const [kaynak, wbsId] of [['manual', root.id], ['corporate', null]]) {
+    state.projects = [{ ...project, source: kaynak }, other];
+    state.selectedTask = { ...task, wbsId };
+    state.taskCreationDraft = { task: state.selectedTask, scope: 'FULL' };
+    let planDetailsOpen = false;
+    const props = () => ({ planDetailsOpen, onPlanDetailsChange: (open) => { planDetailsOpen = open; view.render(props()); } });
+    const view = mountDom(TaskDetailOverlay, props(), state);
+    try {
+      calls.length = 0;
+      await act(async () => click(button('Oluştur', view.host)));
+      assert.equal(calls.length, 0, 'sorulmadan kaydedilmez');
+      assert.equal(document.activeElement.textContent, 'İDA Seç', 'önerilen eylem seçimdir');
+      assert.ok(wbsDialog().textContent.includes('Proje Sorumlusundan yeni bir iş paketi isteyebilirsiniz'));
+      assert.equal(wbsDialog().textContent.includes('SAP’de ekler'), kaynak === 'corporate', 'SAP adımı yalnız kurumsal projede yazılır');
+      click(button('İDA Seç', wbsDialog()));
+      assert.ok(!wbsDialog());
+      assert.equal(document.activeElement.getAttribute('aria-label'), 'İş dağılım ağacı (WBS)', 'Sade görünümden de seçim odağa gelir');
+      await act(async () => click(button('Oluştur', view.host)));
+      await act(async () => click(button('Bu Şekilde Kaydet', wbsDialog())));
+      assert.deepEqual(calls.map(([input]) => input.wbsId), [root.id]);
+    } finally {
+      view.unmount();
+    }
   }
+});
+
+test('iş paketi seçilmiş, iş paketi olmayan ve yalnız atama kapsamına düşen projede yeni görev sorusuz kaydedilir', async (t) => {
+  const calls = [];
+  const state = durum([], {
+    actions: { saveTaskDraft: (...args) => { calls.push(args); return Promise.resolve({ ok: true, value: task }); } }
+  });
+  for (const [wbs, wbsId] of [[[root, child], child.id], [[root], root.id]]) {
+    state.wbs = wbs;
+    state.selectedTask = { ...task, wbsId };
+    state.taskCreationDraft = { task: state.selectedTask, scope: 'FULL' };
+    const view = mountDom(TaskDetailOverlay, {}, state);
+    try {
+      await act(async () => click(button('Oluştur', view.host)));
+      assert.ok(!wbsDialog());
+      assert.equal(calls.at(-1)?.[0].wbsId, wbsId);
+    } finally {
+      view.unmount();
+    }
+  }
+  state.wbs = [root, child];
+  state.selectedTask = task;
+  state.taskCreationDraft = { task, scope: 'FULL' };
   state.projects = [{ ...project, accessLevel: 'PARTIAL' }, other];
   state.assignableProjects = [project];
   const assigned = mountDom(TaskDetailOverlay, {}, state);
   t.after(() => assigned.unmount());
   assert.equal(button('İş dağılım ağacı (WBS)', assigned.host).disabled, true);
   await act(async () => click(button('Oluştur', assigned.host)));
-  assert.equal(wbsDialog(), undefined);
-  assert.equal(calls.length, 2);
+  assert.ok(!wbsDialog());
+  assert.equal(calls.length, 3);
 });

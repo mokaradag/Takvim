@@ -692,7 +692,7 @@ export default function AppShell() {
           <AppLogo size={34} />
           <div className="brand-copy col" style={{ gap: 0 }}>
             <div className="brand-name"><span>MERGEN</span><span className="brand-accent">Rota</span></div>
-            <div className="brand-sub">Görev Yönetimi</div>
+            <div className="brand-sub">Net Hedef, Tek Rota</div>
           </div>
         </div>
         {/* Dar ekranda kurum logosu üst çubuktan açılan gezinme menüsüne taşınır. */}

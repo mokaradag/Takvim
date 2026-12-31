@@ -146,12 +146,15 @@ test('karşılaştırma tablosu: kısmi görünürlükte oran ve ortalama yazıl
   });
 });
 
+const birimliGorev = (id, birimler, extra = {}) => ({ id, birimler, priority: 'high', targetFinish: '2026-11-10', gecikme: 0, ...extra });
+/** Birim yolu `direktörlük/müdürlük/birim` yazılır; boş kademe kayıtta yoktur. */
+const birimleriSay = (acik, extra = {}) => reportComparisons({
+  boyutlar: ['birim'], acik, tamamlanan: [], onceki: null, gecikmeGunu: (task) => task.gecikme, tamamlanmaGunu: () => null, projesi: () => 'P', projeAdi: (id) => id,
+  birimleri: (task) => task.birimler.map((yol) => { const [ad, ...ustler] = yol.split('/').reverse(); return { anahtar: yol, ad, ustler: ustler.map((ust) => ust || null) }; }), tam: true, ...extra
+});
+
 test('karşılaştırma sayımı: görev her sorumlu biriminde sayılır, toplam tekildir; taşan satırlar ve birimi bilinmeyenler toplanır', () => {
-  const gorev = (id, birimler, extra = {}) => ({ id, birimler, priority: 'high', targetFinish: '2026-11-10', gecikme: 0, ...extra });
-  const say = (acik, extra = {}) => reportComparisons({
-    boyutlar: ['birim'], acik, tamamlanan: [], onceki: null, gecikmeGunu: (task) => task.gecikme, tamamlanmaGunu: () => null, projesi: () => 'P',
-    projeAdi: (id) => id, birimleri: (task) => task.birimler.map((ad) => ({ anahtar: ad, ad: ad.split('/').at(-1), ust: ad.split('/').at(-2) ?? null })), tam: true, ...extra
-  });
+  const [gorev, say] = [birimliGorev, birimleriSay];
   const { gruplar: [grup], toplam } = say([gorev('1', ['A/Yazılım', 'B/Yazılım'], { gecikme: 4 }), gorev('2', ['A/Yazılım']), gorev('3', [])]);
   assert.deepEqual(grup.satirlar.map(({ ad, acik }) => [ad, acik]), [['Yazılım (B)', 1], ['Yazılım (A)', 2], ['Birimi bilinmeyen', 1]]);
   assert.equal(toplam.acik, 3, 'iki birimdeki görev toplamda bir kez sayılır');
@@ -160,6 +163,27 @@ test('karşılaştırma sayımı: görev her sorumlu biriminde sayılır, toplam
   assert.equal(genis.length, 8);
   assert.deepEqual([genis.at(-1).ad, genis.at(-1).acik], ['Diğer 4 birim', 4]);
   assert.equal(say([gorev('1', ['A'])]), null, 'tek satır karşılaştırma değildir');
+  const bilinmeyenli = say([gorev('x', []), ...Array.from({ length: 8 }, (_, i) => gorev(String(i), [`Birim ${i}`]))]).gruplar[0].satirlar;
+  assert.deepEqual([bilinmeyenli.length, ...bilinmeyenli.slice(-2).map(({ ad, acik }) => [ad, acik])], [8, ['Diğer 2 birim', 2], ['Birimi bilinmeyen', 1]], 'bilinmeyen satırı sınırın içindedir');
+});
+
+test('karşılaştırma sayımı: aynı adlı birimler ayırt edilene kadar üst birimleriyle yazılır', () => {
+  const adlar = (...yollar) => birimleriSay(yollar.map((yol, i) => birimliGorev(String(i), [yol]))).gruplar[0].satirlar.map(({ ad }) => ad).sort();
+  assert.deepEqual(adlar('A/Planlama/Destek', 'B/Planlama/Destek', 'A/Planlama/Yazılım'), ['Destek (Planlama · A)', 'Destek (Planlama · B)', 'Yazılım']);
+  assert.deepEqual(adlar('A/Planlama/Destek', 'A/Üretim/Destek'), ['Destek (Planlama)', 'Destek (Üretim)']);
+  assert.deepEqual(adlar('A//Destek', '/A/Destek'), ['Destek (A · —)', 'Destek (— · A)'], 'eksik kademe iki birimi birleştirmez');
+});
+
+test('karşılaştırma sayımı: işi olmayan seçili proje satırını korur; yeri bilinmeyen tamamlanma varken satırlar dönem farkı vermez', () => {
+  const [bir, iki] = [birimliGorev('1', ['A'], { proje: 'P1' }), birimliGorev('2', ['B'], { proje: 'P1', priority: 'low' })];
+  const say = (extra) => birimleriSay([bir], { boyutlar: ['proje', 'birim', 'oncelik'], tamamlanan: [iki], onceki: [bir, iki], projesi: (task) => task.proje, ...extra });
+  const projeler = say({ seciliProjeler: ['P1', 'P2'] }).gruplar[0];
+  assert.deepEqual([projeler.boyut, ...projeler.satirlar.map(({ ad, acik, tamamlanan, onceki }) => [ad, acik, tamamlanan, onceki])], ['proje', ['P1', 1, 1, 2], ['P2', 0, 0, 0]]);
+  const farklar = (extra) => Object.fromEntries(say({ seciliProjeler: ['P1', 'P2'], ...extra }).gruplar.map(({ boyut, satirlar }) => [boyut, satirlar.map(({ onceki }) => onceki)]));
+  assert.deepEqual(farklar({}), { proje: [2, 0], birim: [1, 1], oncelik: [1, 1] });
+  assert.deepEqual(farklar({ oncekiKayitDisi: ['P2'] }), { proje: [2, 1], birim: [null, null], oncelik: [null, null] }, 'silinen görevin projesi bilinir, birimi ve önceliği bilinmez');
+  assert.deepEqual(farklar({ kayitDisi: [null] }), { proje: [null, null], birim: [null, null], oncelik: [null, null] });
+  assert.equal(say({ oncekiKayitDisi: ['P2'] }).toplam.onceki, 3, 'toplam farkı kalır');
 });
 
 test('Yapılandır: grafik ölçüsü ve karşılaştırma boyutları rapor hazırlanmadan seçilir; geçersiz değer reddedilir', () => {
@@ -208,6 +232,21 @@ test('sunum durumu: tek projede yalnızca proje boyutu seçiliyse tablo yer alma
   assert.equal(durum(ekip, null).etiket, 'Tablo 1 · Proje tablosu', 'eski taslağın tablosu adını korur');
 });
 
+test('Yapılandır: karşılaştırma alanı olmayan eski taslakta proje tablosu açık görünür, boş seçim kapalı görünür', () => {
+  const base = defaultStudioConfig();
+  base.istek.kapsam = { tur: 'ekip', kimlikler: ['tum_ekip'] };
+  const options = { yapiBasliklari: { appendixHeading: 'Ekler', hasIndicatorCards: true }, modeller: [{ kimlik: 'otomatik', etiket: 'Otomatik' }], kapsam: { ekip: [{ deger: 'tum_ekip', etiket: 'Tüm ekip' }] } };
+  for (const [secim, basili, ipucu] of [[undefined, 'true', 'Bu taslakta önceki proje tablosu kullanılır'], [[], 'false', 'Tablo eklenmez'], [['proje'], 'true', 'Seçilenler tek tabloda']]) {
+    const { karsilastirma_tablosu: _eski, ...sunum } = base.sunum;
+    const view = mountConfigureStage({ initialConfig: { ...base, sunum: { ...sunum, ...(secim ? { karsilastirma_tablosu: secim } : {}) } }, options, now: MONTHLY_TEAM_NOW.getTime() });
+    try {
+      openConfigureTab(view.host, 'sunum');
+      assert.equal(button('Projeler', view.host).getAttribute('aria-pressed'), basili, ipucu);
+      assert.ok(view.host.textContent.includes(ipucu), ipucu);
+    } finally { view.unmount(); }
+  }
+});
+
 const nokta = (etiket, deger, donemi = null) => ({ etiket, olcu: { tur: 'deger', birim: 'adet', deger, kanitlar: ['E1'], ...(donemi ? { donem: donemi } : {}) } });
 const gunler = (n) => Array.from({ length: n }, (_, i) => `2026-11-${String(i * 3 + 1).padStart(2, '0')}`);
 const grafik = (kimlik, cizim, seriler, extra = {}, konum = 1) => ({ kimlik, tur: 'grafik', konum, kaynaklar: ['E1'], veri: { baslik: kimlik, cizim, birim: 'adet', seriler, ...extra } });
@@ -228,6 +267,32 @@ test('grafik ölçüsü: iki kısa grafik yalnızca art arda, aynı yerde ve oto
   assert.equal(cift[0].yerlesim.yukseklik, cift[1].yerlesim.yukseklik);
   const yukseklik = (olcu) => composition.reportChartLayout({ ...cizgi('a').veri, ...(olcu ? { yerlesim: { olcu } } : {}) }).yukseklik;
   assert.ok(yukseklik('kompakt') < yukseklik('uyarlanir') && yukseklik('uyarlanir') < yukseklik(null));
+});
+
+test('grafik ölçüsü: çok satırlı yatay grafik Word sayfasının metin alanını aşmaz', () => {
+  const noktalar = Array.from({ length: 12 }, (_, i) => nokta(`Proje ${i}`, i + 1));
+  for (const olcu of ['uyarlanir', 'kompakt', 'normal']) for (const sayi of [1, 3, 4]) {
+    const chart = { ...grafik('g', 'yatay_cubuk', Array.from({ length: sayi }, (_, i) => ({ ad: `Seri ${i}`, noktalar }))).veri, yerlesim: { olcu } };
+    assert.ok(composition.reportChartLayout(chart).yukseklik <= 20 * 360000, `${olcu}, ${sayi} seri`);
+  }
+});
+
+test('Stüdyo: %100 yığının açılan tablosu sayının yanında payı, yüzde eğrisinin ekseni yüzde birimini yazar', () => {
+  const ciz = (component, olcu) => mountDom(StudioMeasureProvider, { evidence: [], grafikOlcusu: olcu, children: React.createElement(ReportComponent, { component, captions: new Map([[component.kimlik, { numara: 1 }]]) }) });
+  const gun = { baslangic: '2026-11-30', bitis: '2026-11-30' };
+  const yigin = ciz(grafik('riskler:grafik.1', 'yuzde_yigilmis_yatay_cubuk', [['Geciken', 1, 0], ['Diğer', 999, 4]].map(([ad, a, b]) => ({ ad, noktalar: [nokta('A', a, gun), nokta('B', b, gun)] }))), 'uyarlanir');
+  try {
+    assert.deepEqual([...yigin.host.querySelectorAll('.ers-chart-values tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent)),
+      [['A', '1 (%0,1)', '999 (%99,9)'], ['B', '0 (%0)', '4 (%100)']]);
+  } finally { yigin.unmount(); }
+  const yuzde = cizgi('riskler:grafik.1');
+  yuzde.veri.birim = 'yuzde';
+  yuzde.veri.seriler.forEach(({ noktalar }) => noktalar.forEach(({ olcu }) => { olcu.birim = 'yuzde'; }));
+  const egri = ciz(yuzde, 'uyarlanir');
+  try {
+    const eksen = [...egri.host.querySelectorAll('.ers-line-tick')].map((node) => node.textContent);
+    assert.ok(eksen.length > 1 && eksen.every((value) => value.startsWith('%')), eksen.join());
+  } finally { egri.unmount(); }
 });
 
 test('Stüdyo: çizim yüksekliği belge ölçüsünden gelir; yöneticinin boyut seçtiği grafikte belge ölçüsü uygulanmaz', () => {
@@ -366,6 +431,49 @@ test('açık görev eğrisi: yeniden açılan görev kapalı kaldığı günlerd
   const [once, sonra] = [await egri(monthlyTeamReportSeed()), await egri(seed)];
   assert.ok(once.size > 3);
   for (const [gun, deger] of once) assert.equal(sonra.get(gun), deger - (gun >= '2026-11-08' && gun < '2026-11-20' ? 1 : 0), gun);
+});
+
+/** Tek görevi değiştirilen cetvelin gün sonu eğrisi: gün → değer. */
+const gunSonu = (olcu, seed = monthlyTeamReportSeed()) => uret({}, async ({ pkg }) => new Map(pkg.kanitlar.filter((item) => item.olcu === olcu).map((item) => [item.donem.bitis, item.deger])), { seed });
+const denetimKaydi = (seed, gorev, at, once, sonra) => {
+  seed.auditLog.push({ AuditId: 0, ActionCode: 'UPDATE', EntityType: 'TASK', CorrelationId: `78000000-0000-4000-8000-${String(seed.auditLog.length).padStart(12, '0')}`,
+    OccurredAt: at, ActorSicil: gorev.sorumlu, ActorDisplayName: 'Üye', EntityId: gorev.kimlik, ProjectId: AY.is_akislari.find(({ kod }) => kod === gorev.is_akisi).proje_kimligi,
+    BeforeJson: JSON.stringify(once), AfterJson: JSON.stringify(sonra) });
+  seed.auditLog.sort((a, b) => a.OccurredAt.localeCompare(b.OccurredAt)).forEach((row, i) => { row.AuditId = i + 1; });
+};
+
+test('geciken görev eğrisi: hedefi ertelenen görev, ertelenene kadar eski hedefiyle sayılır', async () => {
+  const gorev = AY.gorevler.find((item) => item.durum !== 'done' && item.olusturma < '2026-11-01' && item.hedef_bitis > '2026-12-05');
+  const seed = monthlyTeamReportSeed();
+  denetimKaydi(seed, gorev, '2026-11-09T09:00:00.000Z', { TargetFinish: '2026-11-02' }, { TargetFinish: '2026-11-07' });
+  denetimKaydi(seed, gorev, '2026-11-20T09:00:00.000Z', { TargetFinish: '2026-11-07' }, { TargetFinish: gorev.hedef_bitis });
+  const [once, sonra] = [await gunSonu('geciken_gun_sonu'), await gunSonu('geciken_gun_sonu', seed)];
+  assert.ok(once.size > 3);
+  assert.ok([...once.keys()].some((gun) => gun >= '2026-11-02' && gun < '2026-11-20'));
+  for (const [gun, deger] of once) assert.equal(sonra.get(gun), deger + (gun >= '2026-11-02' && gun < '2026-11-20' ? 1 : 0), gun);
+});
+
+test('açık görev eğrisi: bitiş günü denetim kaydından bulunur; bulunamıyorsa eğri tam gösterilmez', async () => {
+  const biten = AY.gorevler.find((item) => item.durum === 'done' && item.gercek_bitis > donem.baslangic && item.gercek_bitis <= donem.bitis);
+  const tarihsiz = (updatedAt, kayitli = false) => {
+    const seed = monthlyTeamReportSeed();
+    Object.assign(seed.tasks.find(({ TaskId }) => TaskId.toLowerCase() === biten.kimlik.toLowerCase()), { ActualFinish: null, UpdatedAt: updatedAt });
+    seed.auditLog = seed.auditLog.filter(({ EntityId }) => EntityId.toLowerCase() !== biten.kimlik.toLowerCase());
+    if (kayitli) denetimKaydi(seed, biten, '2026-10-20T09:00:00.000Z', { Status: 'in-progress' }, { Status: 'done' });
+    return seed;
+  };
+  assert.equal((await gunSonu('acik_gun_sonu', tarihsiz('2026-11-15T09:00:00.000Z'))).size, 0, 'dönem içinde değişen görevin ne zaman bittiği bilinmez');
+  assert.ok((await gunSonu('acik_gun_sonu', tarihsiz('2026-10-15T09:00:00.000Z'))).size > 3, 'dönemden önce son kez değişen görev her günde kapalıdır');
+  assert.ok((await gunSonu('acik_gun_sonu', tarihsiz('2026-11-15T09:00:00.000Z', true))).size > 3, 'denetim kaydı günü söyler');
+});
+
+test('termini gelen eğrisi: sonradan oluşturulan görev geçmişteki hedef gününde beklenen iş sayılmaz', async () => {
+  const gorev = AY.gorevler.find((item) => item.durum !== 'done' && item.olusturma < '2026-11-01' && item.hedef_bitis > donem.baslangic && item.hedef_bitis < '2026-11-25');
+  const seed = monthlyTeamReportSeed();
+  seed.tasks.find(({ TaskId }) => TaskId.toLowerCase() === gorev.kimlik.toLowerCase()).CreatedAt = '2026-11-25T09:00:00.000Z';
+  const [once, sonra] = [await gunSonu('termini_gelen_birikimli'), await gunSonu('termini_gelen_birikimli', seed)];
+  assert.ok(once.size > 3);
+  for (const [gun, deger] of once) assert.equal(sonra.get(gun), deger - (gun >= gorev.hedef_bitis && gun < '2026-11-25' ? 1 : 0), gun);
 });
 
 test('üretilen bileşen sınırı dolu bölüme sunucu grafiği eklenmez', async () => {

@@ -87,7 +87,8 @@ export const GUIDE_TOPICS = Object.freeze([
       { title: 'Yeni görev açma', question: 'Nasıl yeni görev açarım?', steps: [
         'Üst çubuktaki artı simgesine ya da listedeki **Yeni görev** düğmesine basın.',
         'Görev adını yazın. Yazarken `@` kişi, `#` proje, `!` öncelik önerir; seçtiğiniz öneri ilgili alana geçer.',
-        'Terminini seçip **Oluştur**’a basın.'
+        'Terminini seçip **Oluştur**’a basın.',
+        'Projede iş paketleri varsa uygun olanı seçin; seçmediğinizde kayıttan önce sorulur.'
       ], go: { label: 'Yeni görev aç', action: 'task' } },
       { title: 'Arka arkaya görev girme', question: 'Arka arkaya nasıl görev girerim?', steps: [
         '**Oluştur ve yenisine geç**’e basın; proje ve görünüm seçiminiz korunur.'
@@ -438,7 +439,7 @@ export const GUIDE_TOPICS = Object.freeze([
         'Menü gizliyken sayfalara `Ctrl` `K` ile gidersiniz.'
       ], go: { label: 'Ayarlar’ı aç', view: 'ayarlar' } }
     ],
-    notes: ['Tarayıcılar tam ekranı kendiliğinden başlatmaz. **Açılışta tam ekran** açıkken sayfadaki ilk tıklamanız ya da tuşunuz başlatır.']
+    notes: ['**Açılışta tam ekran** açıkken tam ekran hemen istenir. Tarayıcınız izin vermezse sayfadaki ilk tıklamanız ya da tuşunuz başlatır.']
   },
   {
     id: 'sistem', view: 'sistem', group: 'kisisel', title: 'Sistem Yönetimi',

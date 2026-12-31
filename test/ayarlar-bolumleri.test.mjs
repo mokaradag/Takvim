@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { button, click, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { act } from 'react';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { SettingsView } = await import('../src/features/settings/SettingsView.jsx');
 const { TWEAK_DEFAULTS } = await import('../src/lib/tweaks-defaults.js');
@@ -72,4 +73,22 @@ test('bölüm değiştirmek hiçbir bölümü sökmez; yarım kalan giriş korun
   click(button('Görünüm'));
   assert.deepEqual([...document.querySelectorAll('.settings-section')], panels);
   view.unmount();
+});
+
+test('yazı tipi ölçeği sürüklerken sayfayı değiştirmez, seçim bitince bir kez uygulanır', () => {
+  const uygulanan = [];
+  let t = TWEAK_DEFAULTS;
+  const props = () => ({ t, setTweak: (name, value) => { uygulanan.push([name, value]); t = { ...t, [name]: value }; view.render(props()); } });
+  const view = mountDom(SettingsView, props(), { actions: { flushPendingChanges() {} } });
+  try {
+    const slider = view.host.querySelector('[aria-label="Yazı tipi ölçeği"]');
+    for (const [value, yuzde] of [['1.1', '%110'], ['1.25', '%125'], ['1.3', '%130']]) {
+      enter(slider, value);
+      assert.deepEqual([slider.value, slider.closest('label').textContent], [value, yuzde]);
+    }
+    assert.deepEqual(uygulanan, []);
+    act(() => { slider.dispatchEvent(new window.Event('change', { bubbles: true })); });
+    assert.deepEqual(uygulanan, [['fontScale', 1.3]]);
+    assert.equal(slider.closest('label').textContent, '%130');
+  } finally { view.unmount(); }
 });

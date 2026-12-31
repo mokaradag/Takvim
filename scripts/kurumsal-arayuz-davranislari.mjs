@@ -2022,6 +2022,8 @@ export async function gorevOlusturmaAyrintiTercihi(page) {
   await dugme('Varsayılan yap').click();
   assert.equal(await tercih(), false, 'Varsayılan yap tercihi yazmalı.');
   await dugme('Oluştur').click();
+  // Projede iş paketleri varken kök düzeyde açılacak görev kayıttan önce sorulur.
+  await page.locator('.task-action-dialog').getByRole('button', { name: 'Bu Şekilde Kaydet', exact: true }).click();
   await pencere.waitFor({ state: 'detached' });
   await pencereyiAc();
   await seciliGorunum('Sade');
@@ -4079,13 +4081,12 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
         // %100 yığının sayıları kapalı gelen, klavyeyle de açılan tablodadır.
         const degerTablosu = sekil.locator('details.ers-chart-values');
         assert.equal(await degerTablosu.locator('table').isVisible(), false);
-        await degerTablosu.locator('summary').focus();
-        await page.keyboard.press('Enter');
+        await degerTablosu.locator('summary').press('Enter');
         const satir = degerTablosu.locator('tbody tr').filter({ hasText: 'PRJ-PORTAL' });
         assert.ok(await satir.isVisible());
         assert.equal(await degerTablosu.locator('thead th').nth(1).innerText(), 'Geciken görev');
-        assert.equal(await satir.locator('td').first().innerText(), '1');
-        await page.keyboard.press('Enter');
+        assert.equal(await satir.locator('td').first().innerText(), '1 (%20)', 'Sayının yanında çizilen pay yazar: beş açık işin biri.');
+        await degerTablosu.locator('summary').press('Enter');
       }
     }
     if (ayar.projeSayisi === 12) {

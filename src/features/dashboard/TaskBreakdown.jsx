@@ -32,7 +32,7 @@ export function TaskBreakdown({ groups }) {
                     <i aria-hidden="true" style={{ '--share': `${(row.count / peak) * 100}%` }} />
                     {row.icon}
                     {row.person && <Avatar name={row.label} person={row.person} personId={row.value} size="sm" />}
-                    <span>{row.label}</span>
+                    <span title={row.label}>{row.label}</span>
                     <b>{row.count}</b>
                   </button>
                 </li>

@@ -2,7 +2,6 @@ import 'server-only';
 import { recentTaskCutoff } from '../../../../domain/calendar/businessDate.js';
 import { isCompleteTaskView } from './rotaScope.js';
 import { flowOutlook, reasonText, RISK_DAYS } from '../../../../scheduling/flow/outlook.js';
-import { flowPressure } from '../../../../scheduling/flow/pressure.js';
 import { invalidArguments } from '../toolErrors.js';
 import { buildCardPopulation } from './cardPopulation.js';
 import { readCalendar } from './rotaToolStore.js';
@@ -24,7 +23,7 @@ const READINESS = Object.freeze({ ready: 'Yeterli geçmiş var', limited: 'Sın�
 /** Teslim satırlarının istekten kurulabilen sırası; verilmezse en olası gecikme başta kalır. */
 const RISK_ORDERS = Object.freeze({ 'task.lateProbability': ({ risk }) => risk.probability * 100 });
 
-const oneDecimal = (value) => Math.round(value * 10) / 10;
+const oneDecimal = (value) => (value == null ? null : Math.round(value * 10) / 10);
 
 const workForecast = {
   name: 'rota_work_forecast',
@@ -63,8 +62,7 @@ const workForecast = {
       tasks: facts.map((fact) => ({ ...fact, recurrence: fact.recurrenceRule })), today: call.today, calendar, horizon,
       partial: [...projects.values()].filter((project) => used.has(project.projectId) && !isCompleteTaskView(project)).length
     });
-    const { open, forecast, soon, readiness } = outlook;
-    const pace = flowPressure(outlook.flow);
+    const { open, forecast, soon, readiness, pace } = outlook;
     const end = forecast?.at(-1).open;
     const due = outlook.risks.filter(({ item }) => item.due < RISK_DAYS);
     const measured = due.filter(({ risk }) => risk);
@@ -96,7 +94,7 @@ const workForecast = {
         openNow: open.length,
         // Bilinmeyen öngörü `null`dır; sıfır yazılmaz.
         forecastOpen: end ? Math.round(end[2]) : null, forecastOpenLow: end ? Math.round(end[0]) : null, forecastOpenHigh: end ? Math.round(end[4]) : null,
-        incomingPerWeek: pace.state === 'unknown' ? null : oneDecimal(pace.incoming), completedPerWeek: pace.state === 'unknown' ? null : oneDecimal(pace.done),
+        incomingPerWeek: oneDecimal(pace?.incoming), completedPerWeek: oneDecimal(pace?.done),
         dueNext14Days: soon.total,
         measuredDeliveries: measured.length,
         expectedLateLow: measured.length ? soon.low : null, expectedLateHigh: measured.length ? soon.high : null,

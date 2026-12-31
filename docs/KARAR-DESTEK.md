@@ -121,7 +121,8 @@ yeniden hesaplanıp tutuyorsa gösterilir. Kanıtlanamayan seçenek gösterilmez
 azaltan bir sırayla tamamlanamayan seçenek de gösterilmez. "En iyi" sözü yalnız bu modelin içindedir. Büyük ekipte hesap kısa dilimlere
 bölünür; yenisi hazır olana dek önceki öneri ekranda kalır ve devir kapalıdır. Kapsamdan bir kişi ya da iş çıktıysa önceki öneri de kalkar.
 
-**Devret**, tek başına gecikmeyi azaltan ve kalan önerilerin sırasını bozmayan bir işi listede onay isteyerek devreder. Diğer öneriler kuyruk değişince yeniden değerlendirilir. Toplu uygulama ve kendiliğinden atama yoktur.
+**Devret**, tek başına gecikmeyi azaltan ve kalan önerilerin sırasını bozmayan bir işi listede onay isteyerek devreder. Diğer öneriler kuyruk değişince yeniden değerlendirilir;
+başlanan planın kalan devirleri, daha azıyla daha iyisi yoksa öneri olarak sürer. Toplu uygulama ve kendiliğinden atama yoktur.
 
 ## 6. Sayfa
 

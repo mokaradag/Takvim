@@ -1511,15 +1511,18 @@ function comparisonTable(pkg, facts) {
     NUMBER.format(row.acik),
     `${NUMBER.format(row.geciken)}${tam && row.geciken ? ` (${share(row.geciken, row.acik)})` : ''}`,
     ...(tam ? [row.geciken ? `${AVERAGE_DAYS.format(row.gecikme_gunu / row.geciken)} gün` : '—'] : []),
-    `${NUMBER.format(row.tamamlanan)}${compared ? ` (${change(row)})` : ''}`,
+    `${NUMBER.format(row.tamamlanan)}${compared && row.onceki !== null ? ` (${change(row)})` : ''}`,
     ...(tam ? [row.terminli ? share(row.zamaninda, row.terminli) : '—'] : [])
   ];
   const single = data.gruplar.length === 1;
   const names = data.gruplar.map(({ boyut }) => COMPARISON_NAMES[boyut]);
   const lowered = names.map(({ tekil }) => tekil.toLocaleLowerCase('tr-TR'));
   const subject = single ? names[0].cogul : `${names[0].tekil}${lowered.length > 2 ? `, ${lowered.slice(1, -1).join(', ')}` : ''} ve ${lowered.at(-1)}`;
+  const changeNote = data.gruplar.some(({ satirlar }) => satirlar.some(({ onceki }) => onceki === null))
+    ? 'Tamamlananlarda parantez içi önceki döneme farktır; silinen ya da taşınan görevlerin yeri bilinmeyen kırılımda yalnızca toplamda verilir.'
+    : 'Tamamlananlarda parantez içi önceki döneme farktır.';
   const notes = [
-    tam ? `Geciken payı açık görevlere, zamanında payı termini olan tamamlanmış görevlere göredir.${compared ? ' Tamamlananlarda parantez içi önceki döneme farktır.' : ''}`
+    tam ? `Geciken payı açık görevlere, zamanında payı termini olan tamamlanmış görevlere göredir.${compared ? ` ${changeNote}` : ''}`
       : 'Yalnızca görünür görevler sayılmıştır; oran ve ortalama hesaplanmadı.',
     ...(data.gruplar.some(({ boyut, satirlar }) => boyut === 'birim' && satirlar.reduce((sum, row) => sum + row.acik + row.tamamlanan, 0) > toplam.acik + toplam.tamamlanan)
       ? ['Sorumluları farklı birimlerde olan görev her birimde sayılır; toplam tekil görev sayısıdır.'] : []),
@@ -2752,19 +2755,46 @@ function tinySlice(category, part) {
 
 // Çizim yüksekliğine oranla dilimli grafiğin çapı; pastada değer etiketleri dilimin dışındadır ve çevrede yer ister.
 const SLICE_DIAMETER = Object.freeze({ halka: 0.86, pasta: 0.7 });
+const SLICE_LEGEND_HEIGHT = 0.9;
+
+/** Sözcükler verilen genişlikte kaç satır tutar? Satırdan uzun sözcük bölünür. */
+function wrappedLines(text, chars) {
+  let lines = 1;
+  let used = 0;
+  for (const word of text.split(' ')) {
+    const length = Array.from(word).length;
+    if (used && used + 1 + length <= chars) used += 1 + length;
+    else {
+      if (used) lines += 1;
+      lines += Math.ceil(length / chars) - 1;
+      used = length % chars || chars;
+    }
+  }
+  return lines;
+}
+
+/** Dilimli grafiğin göstergesi: çerçeveye oranla genişlik ve bütün satırların istediği yükseklik. */
+function sliceLegend(chart) {
+  const { cx, cy } = componentChartExtent(chart);
+  const plot = SLICE_DIAMETER[chart.cizim] * cy / cx;
+  // Gösterge en uzun satırı kadar geniştir; fazlası satırların yan yana iki sütuna dizilmesine yol açar.
+  const longest = Math.max(...chart.seriler[0].noktalar.map(({ etiket }) => Array.from(etiket).length));
+  const width = Math.min(0.88 - plot, (longest * 5 + 24) * 12700 / cx);
+  // Dar göstergede bölünen her ek satır da yer ister; ayrılan yüksekliğe sığmayan satırı Word göstermez.
+  const chars = Math.max(1, Math.floor((width * cx / 12700 - 24) / 5));
+  const height = chart.seriler[0].noktalar.reduce((sum, { etiket }) => sum + 21 + (wrappedLines(etiket, chars) - 1) * 13, 0) * 12700 / cy;
+  return { width, height, sigar: height <= SLICE_LEGEND_HEIGHT };
+}
 
 /** Dilimli grafikte çizim solda, gösterge kalan genişliktedir; Word'ün göstergeyi daraltıp satır bölmesi önlenir. */
 function sliceLayouts(chart) {
   const { cx, cy } = componentChartExtent(chart);
   const height = SLICE_DIAMETER[chart.cizim];
   const width = height * cy / cx;
-  // Gösterge en uzun satırı kadar geniştir; fazlası satırların yan yana iki sütuna dizilmesine yol açar.
-  const longest = Math.max(...chart.seriler[0].noktalar.map(({ etiket }) => Array.from(etiket).length));
-  const legendWidth = Math.min(0.88 - width, (longest * 5 + 24) * 12700 / cx);
-  const legendHeight = Math.min(0.9, chart.seriler[0].noktalar.length * 21 * 12700 / cy);
+  const legend = sliceLegend(chart);
   const box = (x, w, h, inner = '') => `<c:layout><c:manualLayout>${inner}<c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${x.toFixed(4)}"/>`
     + `<c:y val="${((1 - h) / 2).toFixed(4)}"/><c:w val="${w.toFixed(4)}"/><c:h val="${h.toFixed(4)}"/></c:manualLayout></c:layout>`;
-  return { plot: box(0.05, width, height, '<c:layoutTarget val="inner"/>'), legend: box(0.11 + width, legendWidth, legendHeight) };
+  return { plot: box(0.05, width, height, '<c:layoutTarget val="inner"/>'), legend: box(0.11 + width, legend.width, Math.min(SLICE_LEGEND_HEIGHT, legend.height)) };
 }
 
 /** Halka dilimi değer etiketini taşıyamayacak kadar dar mı? Etiket, halkanın orta çemberindeki yaya sığmalıdır. */
@@ -3318,7 +3348,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             const missing = series.noktalar.filter((point) => point.olcu.tur === 'bos').map((point) => `${point.etiket}: Yetkili kayıtlarda değer yok`);
             return missing.length ? [`${series.ad} — ${missing.join(' · ')}`] : [];
           });
-          const notes = [...values, ...chartShareNotes(data, partialRefs), componentNote(component)].filter(Boolean);
+          // Göstergeye sığmayan dilim satırları kaybolmasın diye aynı metinler grafiğin altına da yazılır.
+          const slices = REPORT_CHART_SHAPES[data.cizim].dilim && !sliceLegend(drawn).sigar ? `${drawn.seriler[0].noktalar.map(({ etiket }) => etiket).join(' · ')}.` : null;
+          const notes = [...values, slices, ...chartShareNotes(data, partialRefs), componentNote(component)].filter(Boolean);
           const total = REPORT_CHART_SHAPES[data.cizim].dilim ? reportChartShares(data)[0].toplam : null;
           const captionXml = fill(numberCaption(withoutBookmarks(captionBlock), 'Şekil', figureNumber), 'SEKIL_1_BASLIGI',
             total === null ? data.baslik : `${data.baslik} · Toplam ${NUMBER.format(total)}`);

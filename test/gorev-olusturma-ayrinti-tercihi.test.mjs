@@ -16,7 +16,7 @@ const wbs = [
   { id: 'paket', projectId: 'p1', parentId: 'kok', code: '1.1', name: 'İş paketi' }
 ];
 const draft = {
-  id: 'yeni', task: 'Rapor', projectId: 'p1', wbsId: 'kok', assigneeIds: ['100'], sorumlu: ['Ayşe Işık'], keyword: '',
+  id: 'yeni', task: 'Rapor', projectId: 'p1', wbsId: 'paket', assigneeIds: ['100'], sorumlu: ['Ayşe Işık'], keyword: '',
   status: 'todo', priority: 'medium', deps: [], plannedStart: '2026-12-22', plannedFinish: '2026-12-24', targetFinish: '2026-12-24'
 };
 

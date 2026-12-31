@@ -1,4 +1,4 @@
-import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextBlockText, richTextLayoutPositionValid } from './reportRichText.js';
+import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextBlockText, richTextLayoutPositionValid, visibleReportText } from './reportRichText.js';
 import {
   isSnapshotProjectRow, isTimelineMeasure, isTrendMeasure, parseIsoTimestampNanos, REPORT_SCOPE_TYPES, REPORT_TIMELINE_MEASURES, REPORT_TIMELINE_ROWS,
   REPORT_TREND_MEASURES, roundPercent, snapshotBusinessDay
@@ -430,6 +430,8 @@ const CHART_HEIGHTS = Object.freeze({
   uyarlanir: Object.freeze({ zaman: 1850000, yarim: 1700000, dikey: 1900000, dilim: 1700000, cerceve: 570000, satir: 300000, cizelge: 205000 }),
   kompakt: Object.freeze({ zaman: 1650000, yarim: 1550000, dikey: 1650000, dilim: 1450000, cerceve: 540000, satir: 270000, cizelge: 180000 })
 });
+/** Yatay grafiğin en çok yüksekliği (20 cm): başlığı ve notlarıyla birlikte A4 sayfanın metin alanına sığar. */
+const CHART_MAX_HEIGHT = 7200000;
 /** Yatay grafikte çubuklara kalan yükseklik (EMU). */
 export function reportChartRowsHeight(chart, height) {
   const heights = CHART_HEIGHTS[chart.yerlesim?.olcu];
@@ -493,7 +495,7 @@ export function reportChartLayout(chart) {
   if (heights) {
     if (shape.dilim) yukseklik = heights.dilim;
     else if (shape.cizelge) yukseklik = 380000 + points * heights.cizelge;
-    else if (shape.yon === 'yatay') yukseklik = heights.cerceve + rows * (shape.yigin ? heights.satir : Math.round(heights.satir * 0.8));
+    else if (shape.yon === 'yatay') yukseklik = Math.min(CHART_MAX_HEIGHT, heights.cerceve + rows * (shape.yigin ? heights.satir : Math.round(heights.satir * 0.8)));
     else yukseklik = shape.zaman ? (yarim ? heights.yarim : heights.zaman) : (yarim ? heights.yarim : heights.dikey);
   } else if (shape.dilim) yukseklik = Math.min(2880000, Math.max(2160000, Math.round(Math.round(REPORT_TEXT_WIDTH_EMU * genislik) * 0.5)));
   else if (shape.yon === 'yatay') yukseklik = Math.min(4320000, Math.max(1764000, 600000 + rows * 230000 + (shape.yigin ? 300000 : 0)));
@@ -1694,9 +1696,10 @@ function timelinePoints(items, measure) {
     return (chars.length > room ? `${chars.slice(0, room - 1).join('').trimEnd()}…` : text) + suffix;
   };
   return items.map((item) => {
-    let etiket = fit(item.baslik);
-    if (used.has(etiket)) etiket = fit(item.baslik, ` (${formatShortReportDay(item.donem.bitis)})`);
-    for (let n = 2; used.has(etiket); n += 1) etiket = fit(item.baslik, ` (${n})`);
+    const ad = visibleReportText(item.baslik) || 'Adsız görev';
+    let etiket = fit(ad);
+    if (used.has(etiket)) etiket = fit(ad, ` (${formatShortReportDay(item.donem.bitis)})`);
+    for (let n = 2; used.has(etiket); n += 1) etiket = fit(ad, ` (${n})`);
     used.add(etiket);
     return { etiket, olcu: measure(item) };
   });

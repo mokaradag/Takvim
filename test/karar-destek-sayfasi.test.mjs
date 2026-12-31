@@ -16,6 +16,7 @@ import { createEmptyOrgFilter, orgKeyFor } from '../src/domain/organization/orga
 import { reasonText } from '../src/scheduling/flow/outlook.js';
 import { sharedOutlook } from '../src/features/decision/sharedOutlook.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
+import { addDays, fmtDisplayDate, setAppDateDisplayFormat } from '../src/scheduling/dates/index.js';
 
 const { RecoveryPlan } = await import('../src/features/decision/ScenarioPanel.jsx');
 const { DecisionView } = await import('../src/features/decision/DecisionView.jsx');
@@ -794,6 +795,15 @@ test('öngörüsü olmayan kısa geçmişin tablosu kayıtlı haftayı yazar', (
   const model = DECISION_VIEWS.outlook.select({ outlook: outlook([{ ...TASKS[0], ...gorev('tek', { created: -1 }) }]), today: TODAY });
   const { rows, columns } = DECISION_VIEWS.outlook.table(model);
   assert.deepEqual([rows.length, columns.at(-1).value(rows[0])], [1, 1]);
+});
+
+test('hafta tablosu günü seçilen tarih biçimiyle yazar', (t) => {
+  setAppDateDisplayFormat('dd/mm/yyyy');
+  t.after(() => setAppDateDisplayFormat());
+  const model = DECISION_VIEWS.rates.select({ outlook: outlook(TASKS), today: TODAY });
+  const { rows, columns: [week] } = DECISION_VIEWS.rates.table(model);
+  assert.ok(rows.length > 4);
+  assert.deepEqual(rows.map((row) => week.render(row)), rows.map((row) => fmtDisplayDate(addDays(TODAY, row.end))));
 });
 
 test('toparlanmanın önerebildiği her tempo sürgüyle denenebilir', (t) => {

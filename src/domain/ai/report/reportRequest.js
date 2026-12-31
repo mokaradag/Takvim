@@ -809,7 +809,7 @@ function validComparisons(value) {
   return isPlainObject(value) && typeof value.tam === 'boolean' && validComparisonCounts(value.toplam)
     && Array.isArray(value.gruplar) && value.gruplar.length > 0
     && value.gruplar.every((group) => isPlainObject(group) && Array.isArray(group.satirlar)
-      && group.satirlar.length > 1 && group.satirlar.length <= REPORT_COMPARISON_MAX_ROWS + 1
+      && group.satirlar.length > 1 && group.satirlar.length <= REPORT_COMPARISON_MAX_ROWS
       && group.satirlar.every((row) => validComparisonCounts(row) && typeof row.ad === 'string' && row.ad.trim().length > 0))
     && REPORT_COMPARISON_DIMENSIONS.filter((key) => value.gruplar.some(({ boyut }) => boyut === key)).join() === value.gruplar.map(({ boyut }) => boyut).join();
 }

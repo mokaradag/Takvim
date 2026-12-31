@@ -925,12 +925,14 @@ function finalizeBoundedPackage({
     });
   }
 
-  // Sunucu grafiklerinin ölçüleri yazara gitmez; kanıt sayısı sınırından pay almaz, karakter sınırına sığmazsa eklenmez.
-  // Proje kırılımının ayrıntısı yalnızca kırılımın kendisi pakette ise anlamlıdır.
-  const charts = [...(breakdownMetrics.length && fitted.includes(breakdownMetrics[0]) ? breakdownDetails : []), ...chartMetrics];
-  if (charts.length) {
-    const extended = buildForPrefix(kept, [...fitted, ...charts]);
-    if (extended.serializedLength <= maxChars) return extended.pkg;
+  // Sunucu grafiklerinin ölçüleri yazara gitmez; kanıt sayısı sınırından pay almaz. Karakter sınırına sığmayan grafiğin
+  // ölçüleri bütün olarak dışarıda kalır, ötekiler eklenir. Proje kırılımının ayrıntısı yalnızca kırılımla birlikte anlamlıdır.
+  for (const metrics of [fitted.includes(breakdownMetrics[0]) ? breakdownDetails : [], ...chartMetrics]) {
+    if (!metrics.length) continue;
+    const extended = buildForPrefix(kept, [...fitted, ...metrics]);
+    if (extended.serializedLength > maxChars) continue;
+    built = extended;
+    fitted = [...fitted, ...metrics];
   }
 
   return built.pkg;
@@ -1778,23 +1780,33 @@ export async function buildExecutiveReportEvidence({
     const completedDay = (task) => (auditCompletedInPeriodIds.has(task.id) ? auditCompletedDayByTaskId.get(task.id) : task.actualFinish);
 
     // Zaman grafikleri: yeni sorgu yoktur, günler yukarıdaki görevlerin oluşturma, hedef ve tamamlanma günlerinden okunur.
-    // Tamamlanma günü bilinmeyen görev hiçbir günde açık sayılmaz. Hesap veri anındaki açık ve geciken sayısını ya da
-    // dönem toplamını vermiyorsa (ör. silinmiş görev) o grafiğin ölçüleri hiç eklenmez.
-    const chartMetrics = [];
+    // Hedefi değişen görev her günde o gün geçerli olan hedefiyle sayılır. Ne zaman bittiği bilinmeyen görev varsa ya da
+    // hesap veri anındaki açık ve geciken sayısını, dönem toplamını vermiyorsa (ör. silinmiş görev) o grafiğin ölçüleri eklenmez.
+    const chartMetrics = []; // Her grafiğin ölçüleri ayrı listededir.
     if (componentMeasures && snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete') {
       const yesterday = addDays(snapshotDay, -1);
       // Şimdi açık olan görev yeniden açıldıysa, son kapanışıyla açılışı arasındaki günlerde kapalıydı.
-      const closedBetween = new Map((taskFactsResult.taskAuditTransitions || [])
+      const transitions = new Map((taskFactsResult.taskAuditTransitions || []).map((entry) => [entry.taskId, entry]));
+      const auditDay = (at) => (at ? businessDate(new Date(at)) : null);
+      const closedBetween = new Map([...transitions.values()]
         .filter(({ lastCompletedAuditAt, lastReopenAt }) => lastCompletedAuditAt && lastReopenAt && Date.parse(lastCompletedAuditAt) < Date.parse(lastReopenAt))
-        .map((entry) => [entry.taskId, [entry.lastCompletedAuditAt, entry.lastReopenAt].map((at) => businessDate(new Date(at)))]));
+        .map((entry) => [entry.taskId, [entry.lastCompletedAuditAt, entry.lastReopenAt].map(auditDay)]));
+      const finishedDay = (task) => completedDay(task) ?? auditDay(transitions.get(task.id)?.lastCompletedAuditAt);
       const openOn = (task, day) => {
-        if (task.status === 'done') return completedDay(task) > day;
+        if (task.status === 'done') return finishedDay(task) > day;
         const [closed, reopened] = closedBetween.get(task.id) ?? [];
         return !closed || day < closed || day >= reopened;
       };
+      const targetOn = (task, day) => {
+        const next = transitions.get(task.id)?.targetFinishHistory.find(({ at }) => auditDay(at) > day);
+        return next ? next.before : task.targetFinish;
+      };
       const stock = (day) => {
         const open = visibleTasks.filter((task) => !(task.createdDay > day) && openOn(task, day));
-        const late = open.filter(({ targetFinish }) => targetFinish && targetFinish <= (day < yesterday ? day : yesterday)).length;
+        const late = open.filter((task) => {
+          const target = targetOn(task, day);
+          return target && target <= (day < yesterday ? day : yesterday);
+        }).length;
         return [open.length, late];
       };
       const completions = [
@@ -1805,23 +1817,30 @@ export async function buildExecutiveReportEvidence({
       const { baslangic } = normalizedRequest.donem;
       const until = (list, day) => list.filter((value) => value && value >= baslangic && value <= day).length;
       const days = reportTrendDays(normalizedRequest.donem, snapshotDay);
-      const push = (olcu, scope, start, value) => chartMetrics.push(...days.map((day) => ({
+      const series = (olcu, scope, start, value) => days.map((day) => ({
         _metricKey: `${olcu}:${day}`, tur: 'olcu', kaynak: 'rota_task_analytics', olcu, deger: value(day), ...scope,
         donem: { baslangic: start ?? day, bitis: day }, tamlik: 'complete'
-      })));
+      }));
       const [open, late] = stock(snapshotDay);
-      if (late === overdueTasks.length && open === openTasks.length) {
-        push(REPORT_TREND_MEASURES.acik, commonScopeFields, null, (day) => stock(day)[0]);
-        push(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stock(day)[1]);
+      // Bitiş günü bilinmeyen görev son değişikliğinden sonra bitmiş olamaz; ilk günden önce değiştiyse her günde kapalıdır.
+      const historyKnown = visibleTasks.every((task) => task.status !== 'done' || finishedDay(task) || auditDay(task.updatedAt) <= days[0]);
+      if (historyKnown && late === overdueTasks.length && open === openTasks.length) {
+        chartMetrics.push([
+          ...series(REPORT_TREND_MEASURES.acik, commonScopeFields, null, (day) => stock(day)[0]),
+          ...series(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stock(day)[1])
+        ]);
       }
       if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {
-        push(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => until(visibleTasks.map((task) => task.targetFinish), day));
-        push(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day));
+        chartMetrics.push([
+          ...series(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => (
+            until(visibleTasks.filter((task) => !(task.createdDay > day)).map((task) => task.targetFinish), day))),
+          ...series(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day))
+        ]);
       }
     }
 
     if (componentMeasures) {
-      chartMetrics.push(...reportTimelineTasks(narrativeTasks, snapshotDay).map((task) => ({
+      chartMetrics.push(reportTimelineTasks(prioritizedTasks, snapshotDay).map((task) => ({
         _metricKey: `timeline:${task.id}`, tur: 'olcu', kaynak: 'rota_task_analytics',
         olcu: task.milestone ? REPORT_TIMELINE_MEASURES.kilometreTasi : REPORT_TIMELINE_MEASURES.gorev,
         baslik: dataText(task.title, 160), deger: daysBetween(snapshotDay, task.targetFinish), ...commonScopeFields, kapsam: [projectLabelOf(task.projectId)],
@@ -1844,16 +1863,17 @@ export async function buildExecutiveReportEvidence({
         ...deletedCompletions(compActivityAgg?.contributingProjects)
       ],
       gecikmeGunu: (task) => (isOverdue(task, snapshotDay) ? overdueDays(task, snapshotDay) : 0),
-      tamamlanmaGunu: completedDay,
+      tamamlanmaGunu: (task) => task.actualFinish ?? completedDay(task),
       projesi: (task, measure) => (measure === 'acik' ? task.projectId
         : (measure === 'onceki' ? comparedProject : auditCompletedProjectByTaskId).get(task.id) || task.projectId),
       projeAdi: projectLabelOf,
+      seciliProjeler: resolvedScope.projectIds,
       birimleri: (task) => [...new Map((taskFactsResult.assignees.get(task.id) || [])
         .filter(({ sicil }) => !resolvedScope.allowedAssigneeSicils || (sicil != null && resolvedScope.allowedAssigneeSicils.has(Number(sicil))))
-        .map(({ unit, department, directorate }) => [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160) : null)).filter(Boolean))
-        .filter((path) => path.length)
-        .map((path) => [path.join(ORGANIZATION_PATH_SEPARATOR), path]))]
-        .map(([anahtar, path]) => ({ anahtar, ad: path.at(-1), ust: path.at(-2) ?? null })),
+        .map(({ unit, department, directorate }) => [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160) : null)))
+        .filter((path) => path.at(-1))
+        .map((path) => [path.map((name) => name ?? '').join(ORGANIZATION_PATH_SEPARATOR), path]))]
+        .map(([anahtar, [directorate, department, ad]]) => ({ anahtar, ad, ustler: [department, directorate] })),
       tam: snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete'
         && (comparisonCompletedCount === null || comparisonPeriodCompleteness === 'complete')
     }) : null;

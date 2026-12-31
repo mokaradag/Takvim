@@ -7,7 +7,7 @@ import { balanceWork, dueWeek, observedPace, queueOf, queuesOf, verifyPlan, week
 import { flowHistory } from '../src/scheduling/flow/history.js';
 import { createRandom } from '../src/scheduling/flow/random.js';
 
-import { balanceProblem, moveReadiness, solveInSlices, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
+import { balanceProblem, moveReadiness, remainingMoves, solveInSlices, suggestedOption, verifiedOptions } from '../src/features/decision/balanceProblem.js';
 
 const delayOf = (problem, moves) => [...queuesOf(problem, moves).values()].reduce((sum, queue) => sum + queue.delay, 0);
 
@@ -344,6 +344,45 @@ test('açık tutulan devirlerin hangisi yapılırsa yapılsın söylenen gecikme
     }
   };
   visit(start, verifiedOptions(start).at(-1).delay);
+});
+
+test('başlanan planın kalanı her devirden sonra öneri olarak kalır ve söylenen gecikmeye ulaştırır', () => {
+  const alicilar = new Set(['A', 'C', 'D']);
+  const isler = (kayitli, candidates) => Object.entries(kayitli).flatMap(([owner, gunler]) => Object.entries(gunler).map(([id, due]) => ({ id, owner, due, week: dueWeek(due), project: 'p', candidates })));
+  const people = Object.entries({ A: 0.25, B: 0.125, C: 0.5, D: 0.25 }).map(([id, pace]) => ({ id, projects: new Set(), slots: weeklySlots(pace, 26) }));
+  let problem = { people, jobs: [...isler({ B: { 0: 8 }, C: { 2: 6, 6: 55 } }, null), ...isler({ A: { 5: 30, 7: 4 }, B: { 8: 50 }, C: { 4: 49 }, D: { 1: 36, 3: 3 } }, alicilar)] };
+  const plan = verifiedOptions(problem).at(-1);
+  assert.deepEqual([delayOf(problem, []), plan.delay, plan.moves.length], [26, 14, 4]);
+  let kalan = plan;
+  let solverAlone = plan.delay;
+  for (let adim = 1; adim < plan.moves.length; adim += 1) {
+    const { job, to } = kalan.moves[0];
+    problem = { ...problem, jobs: problem.jobs.map((item) => (item.id === job.id ? { ...item, owner: to } : item)) };
+    solverAlone = Math.max(solverAlone, verifiedOptions(problem).at(-1).delay);
+    const options = verifiedOptions(problem, null, remainingMoves(kalan, problem));
+    const next = options[suggestedOption(options)];
+    assert.deepEqual([next.delay, next.moves.length], [14, plan.moves.length - adim], `${adim}. devirden sonra`);
+    siraylaYap(problem, next);
+    assert.deepEqual(options.map((option) => option.moves.length), options.map((option) => option.moves.length).sort((left, right) => left - right));
+    assert.ok(options.every((option, index) => !index || option.delay < options[index - 1].delay));
+    // Aynı kayıtlar yeniden yüklenince (hiçbir devir yapılmadan) kalan plan yine sürer.
+    assert.equal(remainingMoves(next, problem).length, next.moves.length);
+    kalan = next;
+  }
+  assert.ok(solverAlone > 14, 'kalan plan verilmeseydi söylenen sonuca ulaşılamazdı');
+});
+
+test('kalan plan yalnız devri yapılmış ve hâlâ yapılabilir planda sürer; daha iyisi varsa yerini ona bırakır', () => {
+  const problem = kuyruklar({ a: 0.25, b: 1, c: 0.5 }, { a: [0, 0, 0], b: [], c: [0] });
+  const plan = verifiedOptions(problem).at(-1);
+  assert.ok(plan.moves.length > 1);
+  assert.equal(remainingMoves(plan, problem), null, 'hiçbir devir yapılmadıysa yeni çözüm yeter');
+  const yap = (degistir) => ({ ...problem, jobs: problem.jobs.map((item) => (item.id === plan.moves[0].job.id ? { ...item, owner: plan.moves[0].to } : item)).map(degistir) });
+  assert.equal(remainingMoves(plan, yap((item) => item)).length, plan.moves.length - 1);
+  assert.equal(remainingMoves(plan, yap((item) => (item.id === plan.moves[1].job.id ? { ...item, candidates: new Set() } : item))), null, 'alıcı artık iş alamıyor');
+  const [ilk] = verifiedOptions(problem).slice(1);
+  const kotu = problem.jobs.filter(({ owner }) => owner === 'c').map((job) => ({ job, from: 'c', to: 'a' }));
+  assert.deepEqual(verifiedOptions(problem, null, kotu).map(({ delay }) => delay), verifiedOptions(problem).map(({ delay }) => delay), `gecikmeyi azaltmayan devir (${ilk.delay}) seçenek olmaz`);
 });
 
 test('bin işlik iki kişilik ekipte her seçeneğin sırası bulunur', () => {

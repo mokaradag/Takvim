@@ -10,7 +10,7 @@ import { mountDom } from './helpers/clientDomHarness.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { all, componentChartLinks, parseDocxXml } from './helpers/docxXml.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
-import { evidenceOf } from './helpers/reportComponentScenario.mjs';
+import { componentGateway, evidenceOf } from './helpers/reportComponentScenario.mjs';
 import { MONTHLY_TEAM_LEADER, MONTHLY_TEAM_LEDGER as AY, MONTHLY_TEAM_NOW, monthlyTeamReportConfig, monthlyTeamReportSeed } from './helpers/monthlyTeamReportScenario.mjs';
 import { WEEKLY_TEAM_LEADER, WEEKLY_TEAM_LEDGER as HAFTA, WEEKLY_TEAM_NOW, weeklyTeamReportConfig, weeklyTeamReportSeed } from './helpers/weeklyTeamReportScenario.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
@@ -146,6 +146,83 @@ test('zaman grafiği yalnızca güvenilir ve değişen veriyle kurulur', async (
     assert.equal(new Set(egri(pkg, OLCULER.acik).map((item) => item.deger)).size, 1);
     assert.ok(grafikler(view).every(({ veri }) => !composition.REPORT_CHART_SHAPES[veri.cizim].zaman));
   }, { seed });
+});
+
+test('karakter sınırı daraldığında sığan grafiklerin ölçüleri kalır; sığmayan grafiğin ölçüleri bütün olarak çıkar', async () => {
+  const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
+  const { REPORT_EVIDENCE_LIMITS } = await import('../src/domain/ai/report/reportRequest.js');
+  await withStudioStack({ sicil: AYLIK.sicil, seed: AYLIK.seed(), gateway: studioGateway(), now: AYLIK.now }, async () => {
+    const { istek: { rapor_turu, donem, kapsam } } = AYLIK.config({ bilesenler: BILESENLER });
+    const kur = async (maxPackageChars) => (await buildExecutiveReportEvidence({ request: { rapor_turu, donem, kapsam, karsilastirma: 'yok', notlar: 'haric' }, sicil: AYLIK.sicil, now: AYLIK.now,
+      studioTeamSelectors: true, componentMeasures: true, limits: { ...REPORT_EVIDENCE_LIMITS, maxPackageChars } })).evidencePackage;
+    const say = (pkg) => [[OLCULER.acik, OLCULER.geciken], [OLCULER.termin, OLCULER.tamamlanan], Object.values(CIZELGE)].map((adlar) => pkg.kanitlar.filter((item) => adlar.includes(item.olcu)).length);
+    const tam = await kur(REPORT_EVIDENCE_LIMITS.maxPackageChars);
+    const grupta = say(tam);
+    assert.ok(grupta.every((sayi) => sayi > 0));
+    const eksik = say(await kur(tam.tamlik.karakter_sayisi - 100));
+    assert.ok(eksik.some((sayi) => sayi > 0), 'sığmayan tek grafik ötekileri düşürmez');
+    assert.ok(eksik.some((sayi) => sayi === 0));
+    assert.ok(eksik.every((sayi, i) => sayi === 0 || sayi === grupta[i]));
+  });
+});
+
+test('zaman çizelgesi anlatı görev seçiminden etkilenmez', async () => {
+  const cizelge = async (gorev_secimi) => {
+    const config = AYLIK.config({ bilesenler: BILESENLER });
+    return uret({ ...AYLIK, config: () => ({ ...config, istek: { ...config.istek, ...(gorev_secimi ? { gorev_secimi } : {}) } }) }, async ({ pkg }) => pkg.kanitlar.filter((item) => isTimelineMeasure(item.olcu)).map(({ baslik, donem }) => [baslik, donem.bitis]));
+  };
+  const butun = await cizelge(null);
+  assert.equal(butun.length, REPORT_TIMELINE_ROWS.enCok);
+  assert.deepEqual(await cizelge({ oncelik: 'tum', odaklar: ['tamamlanan'] }), butun);
+});
+
+test('zaman çizelgesi: görünmez karakterli ve yalnızca yazımı farklı görev adları çizelgeyi düşürmez', async () => {
+  const satirlar = await uret(AYLIK, async ({ pkg }) => pkg.kanitlar.filter((item) => isTimelineMeasure(item.olcu)).map(({ baslik }) => baslik));
+  const seed = AYLIK.seed();
+  const adlar = ['\u26A0\uFE0F Finans\tgösterge seti', 'Yu\u00ADmuşak tire', 'Aynı görev', 'Aynı görev ', 'Ayn\u0131 go\u0308rev', '\u200D'];
+  adlar.forEach((ad, i) => { seed.tasks.find(({ Title }) => Title === satirlar[i]).Title = ad; });
+  await uret(AYLIK, async ({ view }) => {
+    const cizelge = grafikler(view).find(({ veri }) => veri.cizim === 'zaman_cizelgesi');
+    assert.ok(cizelge, 'çizelge raporda kalır');
+    const etiketler = cizelge.veri.seriler[0].noktalar.map(({ etiket }) => etiket);
+    assert.equal(new Set(etiketler).size, etiketler.length);
+    assert.ok(etiketler.includes('\u26A0 Finans gösterge seti') && etiketler.includes('Yumuşak tire') && etiketler.includes('Aynı görev'), etiketler.join(' | '));
+  }, { seed });
+});
+
+test('zaman çizelgesi başka türe dönüştürülmez; dönüştürme menüsü nedenini söyler', async () => {
+  await uret(AYLIK, async ({ view }) => {
+    const cizelge = grafikler(view).find(({ veri }) => veri.cizim === 'zaman_cizelgesi');
+    const secenekler = editing.componentConversionOptions(cizelge);
+    assert.deepEqual(secenekler.filter(({ uygun }) => uygun).map(({ tur, cizim }) => [tur, cizim]), [['grafik', 'zaman_cizelgesi']], 'yalnızca kendisi olarak kalır');
+    assert.ok(secenekler.length > 3 && secenekler.every(({ uygun, neden }) => uygun || neden === 'Zaman çizelgesi dönüştürülmez; hedef tarihler ve kilometre taşları kaybolur.'));
+    assert.equal(editing.convertComponentData(cizelge, 'grafik').cizim, 'zaman_cizelgesi', 'kayıtlı yerleşim kendisi olarak kalır');
+  });
+});
+
+test('Word: halkanın göstergesine sığmayan dilim adları, sayıları ve paylarıyla grafiğin altına yazılır', async () => {
+  const goster = async (ek) => {
+    const seed = AYLIK.seed();
+    for (const project of seed.projects) project.ProjectCode += ek;
+    const gateway = componentGateway({ gorsellestirme: 'katalog-a' });
+    return withStudioStack({ sicil: AYLIK.sicil, seed, gateway, now: AYLIK.now }, async ({ deps }) => {
+      const config = AYLIK.config({ bilesenler: BILESENLER });
+      const taslak = await svc.generateStudioDraft({ deps, body: { yapilandirma: { ...config, sunum: { ...config.sunum, grafik_olcusu: 'kompakt' } } } });
+      const { surum, incelemeSurumu } = await svc.saveStudioDraft({ draftId: taslak.kimlik, deps, body: { surum: taslak.surum, incelemeSurumu: taslak.incelemeSurumu,
+        sorunKararlari: taslak.sorunluIddialar.filter(({ durum }) => durum === 'acik').map(({ kimlik }) => ({ kimlik, korundu: true })) } });
+      const view = { ...taslak, surum, incelemeSurumu };
+      const parts = await wordeAktar(deps, view);
+      const sira = grafikler(view).findIndex(({ veri }) => veri.cizim === 'halka');
+      const chart = parseDocxXml(parts.get(componentChartLinks(parts)[sira].name).toString('utf8'), 'chart.xml');
+      const adlar = [...new Set(all(all(chart, 'c:cat')[0], 'c:v').map((node) => node.textContent))];
+      const metin = all(parseDocxXml(parts.get('word/document.xml').toString('utf8'), 'document.xml'), 'w:t').map((node) => node.textContent).join('');
+      return { adlar, yazili: metin.includes(`${adlar.join(' · ')}.`), yukseklik: Number(all(all(chart, 'c:legend')[0], 'c:h')[0].getAttribute('val')) };
+    });
+  };
+  const [kisa, uzun] = [await goster(''), await goster('-MUSTERI-PORTALI-YENILEME')];
+  assert.ok(kisa.adlar.length >= 3 && uzun.adlar.length === kisa.adlar.length);
+  assert.deepEqual([kisa.yazili, uzun.yazili], [false, true]);
+  assert.ok(uzun.yukseklik >= kisa.yukseklik && uzun.yukseklik <= 0.9);
 });
 
 test('değer ekseni sıfırdan yuvarlak adımlarla başlar, en yüksek değeri kapsar ve en çok beş aralıktır', () => {

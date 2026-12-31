@@ -40,11 +40,10 @@ export function outlookAnswer({ forecast, open, readiness }) {
   return `Belirgin bir yön yok: bugün ${now}, ${tail}`;
 }
 
-export function flowAnswer({ recent, readiness }) {
-  const weeks = recent.slice(-12);
-  if (weeks.length < 4) return reasonText(readiness.reasons[0]);
-  const average = (pick) => weeks.reduce((sum, week) => sum + pick(week), 0) / weeks.length;
-  return `Haftada ${decimal(average((week) => week.incoming + week.planned))} iş geliyor, ${decimal(average((week) => week.done))} iş bitiyor`;
+export function flowAnswer({ pace, readiness }) {
+  if (!pace) return reasonText(readiness.reasons[0]);
+  if (pace.incoming === null) return `Haftada ${decimal(pace.done)} iş bitiyor; gelen işlerin günü yazılı değil`;
+  return `Haftada ${decimal(pace.incoming)} iş geliyor, ${decimal(pace.done)} iş bitiyor`;
 }
 
 /** Açık iş var ama hiçbirinin termini yazılmamış: "teslim yok" demek yanıltır. */

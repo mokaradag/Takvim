@@ -350,7 +350,7 @@ function TimePlot({ chart, area, children }) {
   const labels = reportTimeAxisLabels(chart);
   const { adim, en_fazla: top, baslik } = reportValueAxis(chart);
   const ticks = Array.from({ length: Math.floor(top / adim + 1e-9) + 1 }, (_, index) => index * adim);
-  const tickLabel = (tick) => formatReportMeasure({ tur: 'deger', deger: tick, birim: 'adet' });
+  const tickLabel = (tick) => formatReportMeasure({ tur: 'deger', deger: tick, birim: chart.birim });
   return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length, '--ers-tick-length': tickLabel(top).length }}>
     {baslik && <span className="ers-line-title">{baslik}</span>}
     <div className="ers-vchart-plot">
@@ -459,6 +459,7 @@ function ChartValues({ chart, partialRefs }) {
   const { nameOf, valueOf } = React.useContext(MeasureLookup);
   const shape = REPORT_CHART_SHAPES[chart.cizim];
   if (shape?.dilim || shape?.cizelge) return null;
+  const shares = shape?.yigin === 'yuzde' ? reportChartShares(chart, partialRefs) : null;
   // Ara değerleri etiketsiz kalan grafiğin sayıları klavye ve dokunmayla da açılır; kapalıyken grafiğin altını doldurmaz.
   if ((shape?.zaman && chart.seriler.every(({ noktalar }) => noktalar.every(({ olcu }) => olcu.tur === 'deger'))) || (shape?.yigin === 'yuzde' && chart.yerlesim)) {
     return <details className="ers-chart-values">
@@ -467,12 +468,11 @@ function ChartValues({ chart, partialRefs }) {
         <table className="ers-table ers-table-dense">
           <thead><tr><th scope="col">{shape.zaman ? 'Tarih' : 'Kategori'}</th>{chart.seriler.map(({ ad }) => <th key={ad} scope="col" className="is-measure">{ad}</th>)}</tr></thead>
           <tbody>{chart.seriler[0].noktalar.map(({ etiket }, index) => <tr key={index}><th scope="row">{etiket}</th>
-            {chart.seriler.map(({ ad, noktalar }) => <td key={ad} className="is-measure"><Measure cell={noktalar[index].olcu} /></td>)}</tr>)}</tbody>
+            {chart.seriler.map(({ ad, noktalar }, part) => <td key={ad} className="is-measure"><Measure cell={noktalar[index].olcu} />{shares && ` (${formatReportShare(shares[index].parcalar[part])})`}</td>)}</tr>)}</tbody>
         </table>
       </div>
     </details>;
   }
-  const shares = shape?.yigin === 'yuzde' ? reportChartShares(chart, partialRefs) : null;
   return <ul aria-hidden="true" className={chart.cizim === 'cizgi' || shape?.yigin ? 'ers-line-values' : 'ers-line-values ers-bar-values'}>
     {chart.seriler.map((series, index) => <li key={series.ad}>
       <strong style={{ '--ers-series': seriesColour(chart, index, nameOf) }}>{series.ad}</strong>

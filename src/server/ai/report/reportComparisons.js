@@ -25,6 +25,24 @@ function mergeRows(rows) {
 }
 
 /**
+ * Aynı adlı birimleri ayıran en kısa etiketler: önce ad, sonra bilinen en yakın üst birim, o da yetmezse bütün hiyerarşi.
+ * Etiket yalnızca aynı adı taşıyan birimlerin hepsini ayırdığında kısaltılır.
+ */
+function unitLabels(units) {
+  const labels = new Map();
+  for (const [ad, same] of Map.groupBy(units.entries(), ([, unit]) => unit.ad)) {
+    const stages = [
+      () => ad,
+      ({ ustler }) => { const nearest = ustler.find(Boolean); return nearest ? `${ad} (${nearest})` : ad; },
+      ({ ustler }) => `${ad} (${ustler.map((name) => name ?? '—').join(' · ')})`
+    ];
+    const stage = stages.find((format) => new Set(same.map(([, unit]) => format(unit))).size === same.length) ?? stages.at(-1);
+    for (const [key, unit] of same) labels.set(key, stage(unit));
+  }
+  return labels;
+}
+
+/**
  * @param {object} input
  * @param {string[]} input.boyutlar - Yöneticinin seçtiği boyutlar.
  * @param {object[]} input.acik - Veri anında açık görevler.
@@ -33,15 +51,16 @@ function mergeRows(rows) {
  * @param {(string | null)[]} input.kayitDisi - Silinen ya da taşınan görevlerin dönemdeki tamamlanmalarının projeleri.
  * @param {(string | null)[]} input.oncekiKayitDisi - Aynısı, karşılaştırma dönemi için.
  * @param {(task: object) => number} input.gecikmeGunu - Açık görevin gecikme günü; gecikmediyse 0.
- * @param {(task: object) => string | null} input.tamamlanmaGunu - Tamamlanan görevin günü.
+ * @param {(task: object) => string | null} input.tamamlanmaGunu - İşin bittiği gün; hedefle bu gün karşılaştırılır.
  * @param {(task: object, donem: 'acik' | 'tamamlanan' | 'onceki') => string} input.projesi - Görevin o ölçüde yazıldığı proje.
- * @param {(task: object) => { anahtar: string, ad: string, ust: string | null }[]} input.birimleri - Görevin sorumlularının birimleri.
+ * @param {(task: object) => { anahtar: string, ad: string, ustler: (string | null)[] }[]} input.birimleri - Görevin sorumlularının bilinen birimleri; `ustler` yakından uzağa.
  * @param {(projectId: string) => string} input.projeAdi - Proje etiketi.
+ * @param {string[]} input.seciliProjeler - Yöneticinin tek tek seçtiği projeler; işi olmasa da satırı yazılır.
  * @param {boolean} input.tam - Sayımların kapsamın tamamını gösterip göstermediği.
  * @returns {object | null} Karşılaştırılacak en az iki satır yoksa `null`.
  */
 export function reportComparisons({
-  boyutlar, acik, tamamlanan, onceki, kayitDisi = [], oncekiKayitDisi = [], gecikmeGunu, tamamlanmaGunu, projesi, birimleri, projeAdi, tam
+  boyutlar, acik, tamamlanan, onceki, kayitDisi = [], oncekiKayitDisi = [], gecikmeGunu, tamamlanmaGunu, projesi, birimleri, projeAdi, seciliProjeler = [], tam
 }) {
   const counts = (row) => {
     const late = [...row.acik].map(gecikmeGunu).filter((days) => days > 0);
@@ -60,8 +79,8 @@ export function reportComparisons({
   const unitKeys = (task) => {
     const units = birimleri(task);
     if (!units.length) return [null];
-    return units.map(({ anahtar, ad, ust }) => {
-      names.set(anahtar, { ad, ust });
+    return units.map(({ anahtar, ...unit }) => {
+      names.set(anahtar, unit);
       return anahtar;
     });
   };
@@ -73,6 +92,7 @@ export function reportComparisons({
   const group = (boyut) => {
     const rows = new Map();
     const rowOf = (key) => rows.get(key) ?? rows.set(key, emptyRow()).get(key);
+    if (boyut === 'proje') seciliProjeler.forEach(rowOf);
     for (const [measure, tasks] of [['acik', acik], ['tamamlanan', tamamlanan], ['onceki', onceki ?? []]]) {
       for (const task of tasks) for (const key of keysOf[boyut](task, measure)) rowOf(key)[measure].add(task);
     }
@@ -80,20 +100,21 @@ export function reportComparisons({
       for (const projectId of kayitDisi) if (projectId) rowOf(projectId).kayitDisi += 1;
       for (const projectId of oncekiKayitDisi) if (projectId) rowOf(projectId).oncekiKayitDisi += 1;
     }
+    // Silinen ya da taşınan tamamlanmalardan satırı bilinmeyen varsa iki dönem aynı kapsamda sayılamaz; satırlar farkı taşımaz.
+    const unplaced = [...kayitDisi, ...oncekiKayitDisi].some((projectId) => boyut !== 'proje' || !projectId);
+    const rowCounts = (row) => ({ ...counts(row), ...(unplaced ? { onceki: null } : {}) });
     if (boyut === 'oncelik') {
-      return { boyut, satirlar: PRIORITIES.filter(([key]) => rows.has(key)).map(([key, ad]) => ({ ad, ...counts(rows.get(key)) })) };
+      return { boyut, satirlar: PRIORITIES.filter(([key]) => rows.has(key)).map(([key, ad]) => ({ ad, ...rowCounts(rows.get(key)) })) };
     }
-    const label = (key) => {
-      if (boyut === 'proje') return projeAdi(key);
-      const { ad, ust } = names.get(key);
-      return ust && [...names.values()].filter((other) => other.ad === ad).length > 1 ? `${ad} (${ust})` : ad;
-    };
+    const labels = boyut === 'birim' ? unitLabels(names) : null;
+    const label = (key) => (labels ? labels.get(key) : projeAdi(key));
     const unknown = rows.get(null);
     rows.delete(null);
     const volume = (row) => row.acik + row.tamamlanan;
-    const listed = [...rows].map(([key, row]) => ({ row, ad: label(key), ...counts(row) }))
+    const listed = [...rows].map(([key, row]) => ({ row, ad: label(key), ...rowCounts(row) }))
       .sort((left, right) => volume(right) - volume(left) || left.ad.localeCompare(right.ad, 'tr'));
-    const head = listed.length > REPORT_COMPARISON_MAX_ROWS + (unknown ? -1 : 0) ? listed.slice(0, REPORT_COMPARISON_MAX_ROWS - 1) : listed;
+    const slots = REPORT_COMPARISON_MAX_ROWS - (unknown ? 1 : 0);
+    const head = listed.length > slots ? listed.slice(0, slots - 1) : listed;
     const rest = listed.slice(head.length);
     // Kısmi görünürlükte pay hesaplanmaz; sıra da payı ima etmesin diye geciken sayısına göre kurulur.
     const share = (row) => (tam ? (row.acik ? row.geciken / row.acik : 0) : row.geciken);
@@ -102,8 +123,8 @@ export function reportComparisons({
       boyut,
       satirlar: [
         ...head.map(({ row, ...entry }) => entry),
-        ...(rest.length ? [{ ad: `Diğer ${rest.length} ${REST_LABELS[boyut]}`, ...counts(mergeRows(rest.map(({ row }) => row))) }] : []),
-        ...(unknown ? [{ ad: UNKNOWN_UNIT, ...counts(unknown) }] : [])
+        ...(rest.length ? [{ ad: `Diğer ${rest.length} ${REST_LABELS[boyut]}`, ...rowCounts(mergeRows(rest.map(({ row }) => row))) }] : []),
+        ...(unknown ? [{ ad: UNKNOWN_UNIT, ...rowCounts(unknown) }] : [])
       ]
     };
   };

@@ -572,7 +572,8 @@ function taskFacts(db, params) {
         LastReopenAt: null,
         LastReopenAuditId: null,
         LastTargetFinishChangeAt: null,
-        LastTargetFinishChangeAuditId: null
+        LastTargetFinishChangeAuditId: null,
+        targetFinishChanges: []
       };
       const occurredDate = new Date(occurredMs);
       const auditId = Number(row.AuditId) || 0;
@@ -588,6 +589,7 @@ function taskFacts(db, params) {
         }
       }
       if (isTargetFinishChange) {
+        entry.targetFinishChanges.push({ occurredMs, auditId, before: btf.value });
         if (!entry.LastTargetFinishChangeAt
           || occurredMs > entry.LastTargetFinishChangeAt.getTime()
           || (occurredMs === entry.LastTargetFinishChangeAt.getTime() && auditId > (entry.LastTargetFinishChangeAuditId ?? -1))) {
@@ -597,7 +599,9 @@ function taskFacts(db, params) {
       }
       transitionsByTask.set(taskId, entry);
     }
-    results.push([...transitionsByTask.values()]);
+    results.push([...transitionsByTask.values()].map(({ targetFinishChanges, ...entry }) => ({ ...entry,
+      TargetFinishHistory: targetFinishChanges.sort((a, b) => a.occurredMs - b.occurredMs || a.auditId - b.auditId)
+        .map(({ occurredMs, before }) => `${new Date(occurredMs).toISOString().slice(0, 19)}Z=${before}`).join(';') || null })));
   }
   return results;
 }

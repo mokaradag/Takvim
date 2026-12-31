@@ -85,6 +85,7 @@ test('kısayolla seçilen kişi ve öncelik ilgili alana yazılır, metinden ç�
   key('Enter', title());
   assert.equal(saved.length, 0, 'Öneri seçmek kaydetmemelidir.');
   await act(async () => { key('Enter', title()); });
+  await act(async () => { click(button('Bu Şekilde Kaydet')); });
   assert.equal(saved.length, 1);
   assert.equal(saved[0][0].task, 'Raporu gönder');
   assert.deepEqual(saved[0][0].assigneeIds, ['100', '200']);
@@ -162,7 +163,7 @@ test('taslak yalnızca kendine görev açılabilen projeye taşınınca sorumlu 
 });
 
 test('Ayrıntılı görünüm aynı taslağı aynı pencerede sürdürür', async (t) => {
-  const { view, saved, title } = openNewTask(t);
+  const { view, saved, title } = openNewTask(t, { task: { ...draft, wbsId: 'paket' } });
   enter(title(), 'Taşınan başlık');
   click(button('Ayrıntılı', view.host));
   const composer = view.host.querySelector('.task-composer');
@@ -272,7 +273,7 @@ test('eski etiket yinelenmez ve arama temizleme tuşu yeni etiket seçmez', (t) 
 
 test('İstanbul gece yarısını geçtiğinde termin kısayolları takvim gününü izler', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T21:15:00Z') });
-  const { saved, title } = openNewTask(t);
+  const { saved, title } = openNewTask(t, { task: { ...draft, wbsId: 'paket' } });
   enter(title(), 'Yeni yıl');
   for (const [label, date] of [['Bugün', '2027-01-01'], ['Yarın', '2027-01-02'], ['Haftaya', '2027-01-08']]) {
     click(button(label));

@@ -17,12 +17,14 @@ export function flowPressure({ weeks, firstWeek, arrivals }, count = PRESSURE_WE
   const open = recent.at(-1).open;
   // Bu haftalarda bitenlerin hiçbirinin geldiği gün bilinmiyorsa akış yalnız azalır görünür; birikme de erime de söylenemez.
   const undated = arrivals === 0 || (recent.some((week) => week.done) && !recent.some((week) => week.dated));
-  if (undated || weeks.length - firstWeek < count) return { open, state: 'unknown', weeks: recent };
+  const done = recent.reduce((sum, week) => sum + week.done, 0) / count;
+  if (weeks.length - firstWeek < count) return { open, state: 'unknown', weeks: recent };
+  // Biten işler sayılmıştır; gelişlerin bilinmemesi kolun temposunu ve kaç haftalık işi olduğunu gizlemez.
+  if (undated) return { open, state: 'unknown', weeks: recent, done, weeksOfWork: done ? open / done : null };
   const changes = recent.map((week) => week.incoming + week.planned - week.done);
   const net = changes.reduce((sum, value) => sum + value, 0) / count;
   const variance = changes.reduce((sum, value) => sum + (value - net) ** 2, 0) / (count - 1);
   const reach = T80 * Math.sqrt(variance / count);
-  const done = recent.reduce((sum, week) => sum + week.done, 0) / count;
   return {
     open, net, low: net - reach, high: net + reach, done, weeks: recent,
     incoming: recent.reduce((sum, week) => sum + week.incoming + week.planned, 0) / count,

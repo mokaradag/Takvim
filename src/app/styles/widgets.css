@@ -1794,8 +1794,10 @@ button.person-head:hover b { color: var(--accent-ink); }
   font-weight: 550;
 }
 
+/* Uzun ad sütunu genişletmez; sayı kaydırma çubuğunun altında ya da listenin dışında kalmaz. */
 .task-breakdown ul {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;

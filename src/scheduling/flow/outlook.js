@@ -19,6 +19,8 @@ const FULL_WEEKS = 26;
 const MIN_COVERAGE = 0.65;
 const MAX_UNDATED = 0.1;
 const CONTROL_WEEKS = 26;
+/** Haftalık ortalama en çok on iki haftadan alınır; dörtten az haftada söylenmez. */
+const PACE_WEEKS = { min: 4, max: 12 };
 export const RISK_DAYS = 14;
 
 /** Sonucun güveni: yeterli, sınırlı ya da yetersiz; gerekçeler kullanıcıya olduğu gibi yazılır. */
@@ -74,6 +76,14 @@ export function flowBase(items, horizon) {
   };
 }
 
+/** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Hiçbir işin geldiği gün bilinmiyorsa gelen `null`dır. */
+function weeklyPace(recent, arrivals) {
+  const weeks = recent.slice(-PACE_WEEKS.max);
+  if (weeks.length < PACE_WEEKS.min) return null;
+  const average = (pick) => weeks.reduce((sum, week) => sum + pick(week), 0) / weeks.length;
+  return { incoming: arrivals ? average((week) => week.incoming + week.planned) : null, done: average((week) => week.done) };
+}
+
 /**
  * @param {object} input
  * @param {Array<object>} input.tasks kapsamdaki yetkili görevler
@@ -114,7 +124,7 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
     readiness: readiness({ weeks: base.weeks, finished: base.finished, arrivals: base.arrivals, quality: sample, partial, backtest }),
     forecast: fit ? forecastFlow(fit, options) : null,
     control: incoming || done ? { incoming, done } : null,
-    recent,
+    recent, pace: weeklyPace(recent, base.arrivals),
     late: open.filter((item) => item.due != null && item.due < 0),
     risks, soon: { total: soon.length, unknown: soon.length - measured.length, measured: measured.length, ...(measured.length ? countDistribution(measured.map(({ risk }) => risk.probability)) : { low: null, high: null, expected: null }) },
     deadlines: validateDeadlines(items, workday),

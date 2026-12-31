@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { TODAY, bilinenAkis, gorev, karistir, kayitlar, poisson } from './helpers/akisFixtures.mjs';
+import { flowAnswer } from '../src/features/decision/decisionText.js';
 import { MIN_AT_RISK, workAging } from '../src/scheduling/flow/aging.js';
 import { controlChart } from '../src/scheduling/flow/control.js';
 import { calibrationBins, countDistribution, deadlineHistory, lateRisk, similarItems, validateDeadlines, wilson } from '../src/scheduling/flow/deadlines.js';
@@ -460,6 +461,12 @@ test('birikim, net akışın %80 aralığı sıfırın üstündeyse söylenir', 
   assert.deepEqual([unknown.state, unknown.net], ['unknown', undefined]);
 });
 
+test('gelişi bilinmeyen kolun bitirme temposu ve kaç haftalık işi olduğu kaybolmaz', () => {
+  const flow = { weeks: Array.from({ length: 12 }, () => ({ incoming: 0, planned: 0, done: 5, dated: 0, open: 50 })), firstWeek: 0, arrivals: 0 };
+  const { state, net, done, weeksOfWork } = flowPressure(flow);
+  assert.deepEqual([state, net, done, weeksOfWork], ['unknown', undefined, 5, 10]);
+});
+
 test('yalnız bitişi bilinen geçmiş, işler eriyor diye okunmaz', () => {
   const flow = weeklyFlow(kayitlar(Array.from({ length: 40 }, (_, index) => gorev(`b${index}`, { finish: -index * 5 }))));
   assert.equal(flow.arrivals, 0);
@@ -488,6 +495,18 @@ test('yetersiz geçmişte öngörü sıfır değil, yoktur; gerekçesi yazılır
   const young = flowOutlook({ tasks: Array.from({ length: 60 }, (_, index) => gorev(`g${index}`, { created: -(index % 50), finish: index % 50 > 8 ? -2 : null })), today: TODAY });
   assert.deepEqual(young.readiness.reasons.map((reason) => reason.id), ['weeks']);
   assert.equal(reasonText(young.readiness.reasons[0]), 'Kayıtlar 8 haftalık; öngörü için en az 12 hafta gerekir.');
+});
+
+test('haftalık tempo dört haftadan sonra söylenir; gelişi hiç bilinmeyen işte gelen sayı sıfır yazılmaz', () => {
+  const ortak = (tasks) => flowOutlook({ tasks, today: TODAY });
+  const alti = ortak(Array.from({ length: 6 }, (_, index) => gorev(`g${index}`, { created: -7 * index - 1, finish: -7 * index })));
+  assert.equal(alti.recent.length, 6);
+  assert.deepEqual(alti.pace, { incoming: 1, done: 1 });
+  assert.equal(flowAnswer(alti), 'Haftada 1 iş geliyor, 1 iş bitiyor');
+  assert.equal(ortak(Array.from({ length: 3 }, (_, index) => gorev(`g${index}`, { created: -7 * index - 1, finish: -7 * index }))).pace, null);
+  const gelissiz = ortak(Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { finish: -7 * index })));
+  assert.deepEqual(gelissiz.pace, { incoming: null, done: 1 });
+  assert.equal(flowAnswer(gelissiz), 'Haftada 1 iş bitiyor; gelen işlerin günü yazılı değil');
 });
 
 test('eski bir açık iş kayıtları uzun göstermez', () => {

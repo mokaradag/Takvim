@@ -9,8 +9,10 @@ const { SidebarUserPanel } = await import('../src/components/shell/SidebarUserPa
 const { resolveScreenView, SCREEN_VIEWS } = await import('../src/components/shell/screenView.js');
 
 /** jsdom tam ekranı bilmez; tarayıcının kuralları (izin, olay, ret) burada verilir. */
-function browser(t, { enabled = true, refuse = false } = {}) {
+function browser(t, { enabled = true, refuse = false, gesture = true } = {}) {
   let element = null;
+  // Tarayıcı, kullanıcı eylemi yokken isteği reddeder; sınama eylemi burada verir ya da geri alır.
+  const izin = { gesture };
   const requests = [];
   const change = (next) => {
     element = next;
@@ -23,14 +25,14 @@ function browser(t, { enabled = true, refuse = false } = {}) {
   });
   document.documentElement.requestFullscreen = async (options) => {
     requests.push(options);
-    if (refuse) throw new TypeError('Permissions check failed');
+    if (refuse || !izin.gesture) throw new TypeError('Permissions check failed');
     change(document.documentElement);
   };
   t.after(() => {
     for (const name of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen']) delete document[name];
     delete document.documentElement.requestFullscreen;
   });
-  return { requests, leave: () => act(async () => change(null)), isOpen: () => Boolean(element) };
+  return { requests, izin, leave: () => act(async () => change(null)), isOpen: () => Boolean(element) };
 }
 
 function Kabuk({ onView, ...props }) {
@@ -60,28 +62,55 @@ test('tanınmayan tam ekran tercihi tarayıcı tam ekranına döner', () => {
 });
 
 test('açılışta tam ekran ilk tıklamayı bekler, sayfa yüklemesinde bir kez denenir', async (t) => {
-  const tarayici = browser(t);
+  const tarayici = browser(t, { gesture: false });
+  let screen;
   const kabuk = open(t, { preference: 'tarayici', openAtStart: true, ready: false });
   click(kabuk.host.querySelector('h1'));
   assert.equal(tarayici.requests.length, 0, 'karşılama açıkken başlamaz');
-  kabuk.render({ preference: 'tarayici', openAtStart: true, ready: true, onView: () => {} });
+  kabuk.render({ preference: 'tarayici', openAtStart: true, ready: true, onView: (value) => { screen = value; } });
+  await settle();
+  assert.equal(tarayici.requests.length, 1, 'kabuk hazır olunca beklemeden istenir');
+  assert.deepEqual([screen.active, screen.refused], [false, false], 'kendiliğinden yapılan denemenin reddi bildirilmez');
+  tarayici.izin.gesture = true;
   key('Escape', kabuk.host.querySelector('h1'));
-  assert.equal(tarayici.requests.length, 0, 'Esc tam ekran başlatmaz');
+  assert.equal(tarayici.requests.length, 1, 'Esc tam ekran başlatmaz');
   kabuk.host.querySelector('h1').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, keyCode: 229 }));
-  assert.equal(tarayici.requests.length, 0, 'IME başlangıcı tam ekran başlatmaz');
+  assert.equal(tarayici.requests.length, 1, 'IME başlangıcı tam ekran başlatmaz');
   window.addEventListener('click', event => event.stopPropagation(), { capture: true, once: true });
   click(kabuk.host.querySelector('h1'));
-  assert.equal(tarayici.requests.length, 0, 'sürüklemenin bastırdığı tıklama tam ekran başlatmaz');
+  assert.equal(tarayici.requests.length, 1, 'sürüklemenin bastırdığı tıklama tam ekran başlatmaz');
   click(kabuk.host.querySelector('h1'));
   await settle();
-  assert.equal(tarayici.requests.length, 1);
+  assert.deepEqual([tarayici.requests.length, screen.active], [2, true]);
   await tarayici.leave();
   click(kabuk.host.querySelector('h1'));
   await settle();
   const again = open(t, { preference: 'tarayici', openAtStart: true });
   click(again.host.querySelector('h1'));
   await settle();
-  assert.equal(tarayici.requests.length, 1, 'çıkan kullanıcı yeniden tam ekrana alınmaz');
+  assert.equal(tarayici.requests.length, 2, 'çıkan kullanıcı yeniden tam ekrana alınmaz');
+});
+
+test('girişteki tıklama geçerliyken ya da kurum izin verdiyse açılışta tam ekran beklemeden açılır', async (t) => {
+  for (const [preference, focused] of [['tarayici', false], ['ikisi', true]]) {
+    // Kabuk başına bir deneme kuralı yeni sayfa yüklemesiyle sıfırlanır.
+    const { useScreenView: yeniYukleme } = await import(`../src/components/shell/useScreenView.js?yukleme=${preference}`);
+    const tarayici = browser(t);
+    let screen;
+    const { host, unmount } = mountDom(function Sayfa() {
+      const headingRef = React.useRef(null);
+      screen = yeniYukleme({ preference, openAtStart: true, ready: true, headingRef });
+      return React.createElement('h1', { ref: headingRef, tabIndex: -1 }, 'Plan');
+    });
+    await settle();
+    assert.deepEqual([screen.active, screen.focused], [true, focused], preference);
+    const { length } = tarayici.requests;
+    await tarayici.leave();
+    click(host.querySelector('h1'));
+    await settle();
+    assert.deepEqual([tarayici.requests.length, screen.active], [length, false], 'çıkan kullanıcı ilk tıklamada geri alınmaz');
+    unmount();
+  }
 });
 
 test('tarayıcı tam ekranı açılır, menü yerinde kalır; çıkış düğmesi görünür ve odak başlığa döner', async (t) => {
