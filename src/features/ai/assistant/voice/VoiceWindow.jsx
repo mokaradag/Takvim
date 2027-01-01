@@ -7,6 +7,10 @@ import { VoiceFeedback } from './VoiceFeedback.jsx';
 
 /** Kalan süre ancak sınıra yaklaşınca yazılır. */
 const REMAINING_FROM_MS = 20_000;
+/** Yazma kutusu bundan darsa şerit sıkışık düzene geçer. */
+const NARROW_PX = 480;
+/** Pencereyi açan çift tıklamanın ikincisi, mikrofonun yerinde beliren Bitir'e düşer; kaydı bitirmez. */
+const DOUBLE_CLICK_MS = 500;
 const clock = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 const HEARD = {
@@ -39,6 +43,7 @@ function VoiceClock({ session, phase }) {
     <span className="voice-clock" data-ending={ending || undefined}>
       <b>{clock(second * 1000)}</b>
       <small>{ending ? `${clock(Math.max(0, left))} kaldı` : `en çok ${clock(session.maxMs)}`}</small>
+      <span className="sr-only" role="status">{ending ? `Kaydın bitmesine ${REMAINING_FROM_MS / 1000} saniye kaldı.` : ''}</span>
     </span>
   );
 }
@@ -66,6 +71,7 @@ function useAnchorPlace(anchorRef, layer, panel, enabled) {
         const text = `${Math.round(value * 100) / 100}px`;
         if (node.style[name] !== text) node.style[name] = text;
       }
+      node.toggleAttribute('data-narrow', place.width < NARROW_PX);
     };
     follow();
     return () => cancelAnimationFrame(frame);
@@ -93,7 +99,7 @@ export function VoiceWindow({ layout, feedback, session, anchorRef, closing = fa
 
   const failed = phase === 'error';
   let act = null;
-  if (phase === 'recording') act = { label: 'Bitir', icon: Icons.Check, run: session.finish };
+  if (phase === 'recording') act = { label: 'Bitir', icon: Icons.Check, run: (event) => { if (!event.detail || session.signal.elapsed >= DOUBLE_CLICK_MS) void session.finish(); } };
   else if (failed && !problem.final) act = { label: 'Yeniden dene', icon: Icons.Refresh, run: session.retry };
   const PrimaryIcon = act?.icon;
   const note = failed ? problem.message : appends ? 'Metin taslağınıza eklenir, siz göndermeden gönderilmez.' : 'Metin yazma alanına gelir, siz göndermeden gönderilmez.';
@@ -123,6 +129,7 @@ export function VoiceWindow({ layout, feedback, session, anchorRef, closing = fa
         <div className="voice-view"><VoiceFeedback kind={feedback} phase={phase} session={session} heard={heard} /></div>
         <p className="voice-status" role="status" data-heard={phase === 'recording' ? heard : undefined}>
           {phase === 'recording' && <i aria-hidden="true" />}{statusText({ phase, heard, problem })}
+          {failed && <span className="sr-only">. {problem.message}</span>}
         </p>
         <VoiceClock session={session} phase={phase} />
         <p id={noteId} className="voice-note">{note}</p>

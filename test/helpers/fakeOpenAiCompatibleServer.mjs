@@ -301,11 +301,12 @@ export async function startFakeOpenAiCompatibleServer({
           json(response, 200, scenario.semanticPayload ? scenario.semanticPayload(windowed, semanticKind) : semanticPayload(semanticKind, windowed, { ...DEFAULT_SEMANTIC, ...semantic }));
           return;
         }
-        if (entry.bytes && request.method === 'POST' && request.url.endsWith('/audio/transcriptions') && !scenario.malformed && !scenario.oversizedBytes) {
+        const transcription = entry.bytes && request.method === 'POST' && request.url.endsWith('/audio/transcriptions');
+        if (transcription && !scenario.malformed && !scenario.oversizedBytes) {
           json(response, 200, scenario.transcription ?? { text });
           return;
         }
-        if (!semanticKind && !entry.bytes && (!request.url.endsWith('/chat/completions') || request.method !== 'POST')) {
+        if (!semanticKind && !transcription && (!request.url.endsWith('/chat/completions') || request.method !== 'POST')) {
           json(response, 404, { error: { message: 'not found' } });
           return;
         }

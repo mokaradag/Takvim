@@ -22,6 +22,9 @@ const { createOpenAiCompatibleProvider } = await import('../src/server/ai/provid
 const { activeSpeechTranscriptionsForTests: suren } = await import('../src/server/ai/assistant/speechTranscription.js');
 const { POST } = await import('../src/app/api/mergen-rota/ai/assistant/transcriptions/route.js');
 
+const { aiCallBudgetMs, AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS } = await import('../src/server/ai/aiDeadline.js');
+const { readAiConfig } = await import('../src/server/ai/aiConfig.js');
+
 const SOZ = 'Pompa istasyonu projesinde geciken görevler hangileri?';
 const MODEL = 'whisper-large-v3';
 
@@ -140,6 +143,21 @@ test('bozuk, aşırı uzun ve metinsiz yanıtlar kabul edilmez; hata gövdesi ta
   }
 });
 
+test('sesli istek yanlış yola ya da yöntemle giderse ikiz sunucu 404 verir', async (t) => {
+  const server = await sunucu(t, { text: SOZ });
+  const giden = (yol, method = 'POST') => {
+    const form = new FormData();
+    form.set('file', new Blob([konusmaWav()], { type: 'audio/wav' }), 'konusma.wav');
+    return fetch(`${server.baseUrl}${yol}`, { method, headers: { authorization: `Bearer ${PERSONAL_KEY_A}` }, body: form }).then(({ status }) => status);
+  };
+  assert.equal(await giden('/audio/transcriptions'), 200);
+  for (const scenario of [null, { malformed: true }, { oversizedBytes: 64 }]) {
+    server.setScenario(scenario);
+    assert.equal(await giden('/audio/translations'), 404);
+    assert.equal(await giden('/audio/transcriptions', 'PUT'), 404);
+  }
+});
+
 /* ── Ağ geçidi ───────────────────────────────────────────── */
 
 const gecit = (t, options) => {
@@ -182,6 +200,18 @@ test('süre aşımı, iptal ve sağlayıcı hatası kirayı bırakır; pahalı m
   provider.enqueue({ type: 'reply', model: 'baska-model' });
   await assert.rejects(transcribe(), (error) => error.details.reason === 'MODEL_MISMATCH');
   assertIdle(admission);
+});
+
+test('konuşmaya izni olmayan kurumsal anahtar reddedilmiş sayılmaz; geçersiz anahtar sayılır', async (t) => {
+  const { transcribe, provider } = gecit(t);
+  const anahtar = () => aiTelemetrySnapshot().provider.defaultKey.lastFailureCode;
+  provider.enqueue({ type: 'status', status: 403 });
+  await assert.rejects(transcribe(), { code: 'AI_UNAUTHORIZED' });
+  assert.equal(anahtar(), null);
+  assert.equal(aiTelemetrySnapshot().lastFailure.code, 'AI_UNAUTHORIZED', 'son isteğin hatası yine görünür');
+  provider.enqueue({ type: 'status', status: 401 });
+  await assert.rejects(transcribe(), { code: 'AI_KEY_INVALID' });
+  assert.equal(anahtar(), 'AI_KEY_INVALID');
 });
 
 test('yalnızca sağlayıcıya hiç ulaşmayan istek bir kez yinelenir', async (t) => {
@@ -293,23 +323,28 @@ test('gövdesini tamamlamayan istemci süre sınırında bırakılır', async (t
   assert.equal(suren(), 1);
   await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.tick(60_000);
-  assert.deepEqual(nedeni(await giden), [400, 'AI_REQUEST_INVALID', 'BODY_TIMEOUT']);
+  const yanit = await giden;
+  assert.deepEqual(nedeni(yanit), [504, 'AI_TIMEOUT', 'BODY_TIMEOUT']);
+  assert.equal(yanit.body.error.details.retryable, true, 'kayıt bozuk değildir, yeniden gönderilebilir');
+  assert.match(yanit.body.error.message, /zamanında yüklenemedi/);
   assert.equal(birakildi, true);
   assert.equal(suren(), 0);
   assert.equal(provider.calls.length, 0);
 });
 
 test('ses ve döküm günlüğe, adres ve anahtar yanıta sızmaz; ses dosyaya yazılmaz', async (t) => {
-  const { provider } = createAiStack(t, { env: { MERGEN_ROTA_AI_BASE_URL: 'http://yapay-zeka.ic.ornek:8080/v1' } });
+  const { provider } = createAiStack(t, { env: { MERGEN_ROTA_AI_BASE_URL: 'https://yapay-zeka.ic.ornek:8080/v1' } });
   const satirlar = captureConsole(t);
   const yazimlar = ['writeFile', 'writeFileSync', 'createWriteStream', 'open', 'openSync'].map((ad) => t.mock.method(fs, ad));
   provider.enqueue({ type: 'reply', text: SOZ });
-  await gonder();
+  assert.deepEqual((await gonder()).body, { text: SOZ });
   provider.enqueue({ type: 'network', code: 'ECONNRESET' });
   const hata = await gonder();
-  assert.equal(hata.status, 503);
+  assert.deepEqual(nedeni(hata).slice(0, 2), [502, 'AI_PROVIDER_UNAVAILABLE']);
   provider.enqueue({ type: 'status', status: 404 });
   const yapilandirma = await gonder();
+  assert.equal(nedeni(yapilandirma)[1], 'AI_CONFIGURATION_ERROR');
+  assert.equal(provider.calls.length, 3, 'üç kayıt da sağlayıcıya ulaşır');
   for (const metin of [hata.text, yapilandirma.text]) {
     for (const gizli of ['ic.ornek', '8080', DEFAULT_KEY, MODEL]) assert.equal(metin.includes(gizli), false, gizli);
   }
@@ -322,10 +357,16 @@ test('hazırlık yanıtı yazıya çevirmeyi yalnızca profil açıkken bildirir
   createAiStack(t);
   const acik = (await assistantReadiness()).body.assistant.speech;
   assert.equal(acik.available, true);
-  assert.ok(Number.isSafeInteger(acik.timeoutMs) && acik.timeoutMs >= 90_000);
+  const config = readAiConfig();
+  assert.equal(acik.timeoutMs, AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS + 60_000 + aiCallBudgetMs(config, config.requestTimeoutMs), 'rehber, yükleme ve ağ geçidi bütçesinin hepsi');
   assert.deepEqual(Object.keys(acik).sort(), ['available', 'timeoutMs']);
   createAiStack(t, { env: { MERGEN_ROTA_AI_ENABLED: 'false' } });
   const kapali = await assistantReadiness();
   assert.equal(kapali.body.assistant.speech, undefined);
-  assert.equal(nedeni(await gonder())[1], 'AI_DISABLED');
+  for (const baytlar of [konusmaWav(), new Uint8Array(8)]) {
+    const { izleme, body } = izlenenGovde(baytlar);
+    assert.equal(nedeni(await gonder(body))[1], 'AI_DISABLED');
+    assert.equal(izleme.okundu, false, 'kapalıyken ses okunmaz');
+  }
+  assert.equal(suren(), 0);
 });

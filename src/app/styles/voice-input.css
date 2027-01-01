@@ -75,14 +75,13 @@
 .is-alan .voice-cancel:hover { background: var(--bg-hover); color: var(--text); }
 .is-alan .voice-finish { grid-area: finish; }
 
-/* Dar yazma alanında vazgeçme düğmesi simgeye iner; adı yardımcı teknolojide kalır. */
-@container sesle-yaz (width < 480px) {
-  .is-alan > .voice-window { grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 7px; }
-  .is-alan .voice-status { line-height: 1.25; white-space: normal; }
-  .is-alan .voice-actions .btn { padding-inline: 10px; }
-  .is-alan .voice-cancel > svg { display: block; }
-  .is-alan .voice-cancel > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
+/* Dar yazma alanında (ekran geniş olsa da; ör. sağ dok) vazgeçme düğmesi simgeye iner; adı yardımcı teknolojide kalır.
+   Genişlik yazma kutusununkidir ve pencere yerleşirken ölçülür. */
+.is-alan > .voice-window:where([data-narrow]) { grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 7px; }
+.is-alan > :where([data-narrow]) .voice-status { line-height: 1.25; white-space: normal; }
+.is-alan > :where([data-narrow]) .voice-actions .btn { padding-inline: 10px; }
+.is-alan > :where([data-narrow]) .voice-cancel > svg { display: block; }
+.is-alan > :where([data-narrow]) .voice-cancel > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Sahne: yalnızca süre, ses ve tek düğme. */
 .is-sahne > .voice-backdrop { display: none; }
@@ -120,6 +119,8 @@
   font-size: 14px;
 }
 .is-sahne .voice-finish > svg { box-sizing: content-box; padding: 21px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-fg); transition: box-shadow .15s ease; }
+/* Basılınca dolan genel düğme zemini, zeminsiz sütunda yuvarlak simgeyi örterdi. */
+.is-sahne .voice-actions .voice-finish:is(:hover, :active):not(:disabled) { background: none; box-shadow: none; }
 .is-sahne .voice-finish:hover > svg { box-shadow: inset 0 0 0 2px var(--accent-fg), 0 0 0 2px var(--accent-fill); }
 .is-sahne .voice-finish:focus-visible { outline: none; }
 .is-sahne .voice-finish:focus-visible > svg { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
@@ -222,8 +223,9 @@
 .voice-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .voice-button:disabled { color: var(--text-dim); cursor: not-allowed; }
 .voice-button.is-labelled { display: inline-flex; align-items: center; gap: 7px; width: auto; padding: 0 10px; border-radius: var(--r-md); font-size: 13px; white-space: nowrap; }
-.voice-button.is-labelled > svg { color: var(--selection-ink); }
-.voice-button.is-prominent { background: var(--selection-fill); color: var(--selection-fg); }
+.voice-button.is-labelled:not(:disabled) > svg { color: var(--selection-ink); }
+.voice-button.is-prominent:not(:disabled) { background: var(--selection-fill); color: var(--selection-fg); }
+.voice-button.is-prominent:disabled { background: var(--bg-hover); }
 .voice-button.is-prominent:is(:hover, [aria-expanded="true"]):not(:disabled) { background: color-mix(in oklab, var(--selection-fill) 88%, var(--selection-fg)); color: var(--selection-fg); }
 /* Gönderin yerindeki mikrofon: yuvayı alan boşken mikrofon, yazı varken gönder düğmesi kullanır. */
 .voice-slot { animation: voice-arrive .18s ease-out; }

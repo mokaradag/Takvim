@@ -346,7 +346,8 @@ Gerçek mikrofon, HTTPS adresi ve kurum içi konuşma modeliyle yapın.
 - Mikrofona basın, izin verin, konuşun ve **Bitir**'e basın. Metin yazma alanına gelmeli, **gönderilmemeli**; düzeltip gönderin.
 - Yarım bir taslağın ortasına imleci koyup konuşun: metin oraya girmeli, taslak değişmemeli.
 - Kayıtta **Vazgeç** ve Esc; çeviri sürerken **Vazgeç**. Tarayıcı sekmesindeki kayıt işareti her durumda sönmeli.
-- İzni reddedin, mikrofonu çıkarın, hiç konuşmadan bitirin: her biri nedenini yazmalı, taslak durmalı.
+- İzni reddedin, mikrofon takılı değilken başlatın, hiç konuşmadan bitirin: her biri nedenini yazmalı, taslak durmalı.
+- Konuştuktan sonra mikrofonu kayıt sürerken çıkarın: o ana kadarki konuşma yazıya çevrilip taslağa eklenmeli.
 - 2 dakika konuşun: son 20 saniyede kalan süre yazmalı, kayıt kendiliğinden bitmeli ve metnin sonu da gelmeli.
 - Görev kodu, tarih, kişi adı, kısaltma ve İngilizce terim söyleyin; yanlış yazılanları not edin.
 - Ayarlar › Yapay zekâ'da üç satırın her seçeneğini iki temada ve telefonda deneyin.

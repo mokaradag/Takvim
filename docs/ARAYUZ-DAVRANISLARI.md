@@ -727,13 +727,14 @@ okur, düzeltir ve gönderir. Mikrofon yalnız model kaydında konuşmayı yazı
 | Kayıt | "Dinliyorum", geçen süre ve gerçek ses düzeyinin çizimi; son 20 saniyede kalan süre | **Bitir**, **Vazgeç**; 2 dakikada kendiliğinden biter |
 | Çeviri | "Yazıya çevriliyor" ve seçili çizimin bekleme hareketi | **Vazgeç** isteği sunucuda da keser |
 | Tamam | "Metin eklendi"; pencere kapanır, imleç eklenen metnin sonundadır | — |
-| Hata | Ne olduğu ve ne yapılabileceği | Kayıt duruyorsa **Yeniden dene** aynı kaydı gönderir; **Kapat** taslağa döner |
+| Hata | Ne olduğu ve ne yapılabileceği | Yeniden denemek işe yarayabilecekse kayıt durur ve **Yeniden dene** aynı kaydı gönderir; yaramayacaksa (ör. yetki, boyut sınırı) düğme yoktur. **Kapat** taslağa döner |
 
-- Metin imlecin olduğu yere girer; imleç hiç konmadıysa sona eklenir. Seçili metin dahil taslaktan hiçbir şey silinmez, gerekirse
+- Metin imlecin olduğu yere girer; yeniden açılan taslakta imleç sondadır. Kayıt sürerken taslak değiştiyse metin sona eklenir. Seçili metin dahil taslaktan hiçbir şey silinmez, gerekirse
   araya boşluk konur. Vazgeçince ve hatada taslak olduğu gibi kalır. Tarayıcının **geri al** komutu eklenen metni geri almaz.
 - Kayıt sırasında ses gelmiyorsa, kısıksa ya da çok yüksekse pencere bunu yazar: "Sesiniz duyulmuyor", "Sesiniz kısık geliyor".
 - Esc ve **Vazgeç** kaydı siler. Sayfadan ayrılmak, Bilgin'i kapatmak ve sekmeyi kapatmak mikrofonu hemen bırakır.
-- Baştaki ve sondaki sessizlik gönderilmez. Hiç konuşma yoksa istek gitmez: "Konuşma duyulmadı".
+- Baştaki ve sondaki sessizlik gönderilmez. Kayıt sessizse ya da yalnız çok kısa bir ses varsa istek gitmez: "Konuşma duyulmadı". Süzgeç
+  ses düzeyine bakar, konuşmayı tanımaz: yeterince yüksek bir arka plan gürültüsü gönderilir ve modele uydurma metin yazdırabilir.
 - Aynı anda tek kayıt ve tek çeviri vardır. Aynı kullanıcının ikinci sekmesindeki çeviri "yoğun" yanıtı alır; kaydı silinmez, yeniden denenir.
 - Tarayıcı mikrofonu yalnız HTTPS ya da `localhost` adresinde açar. Düz HTTP'de pencere bunu söyler; kayıt başlamaz.
 - Özel adlar, görev kodları ve kısaltmalar yanlış yazılabilir; bu yüzden metin her zaman önce yazma alanına gelir.

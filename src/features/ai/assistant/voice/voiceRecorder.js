@@ -14,7 +14,8 @@ export function canRecord() {
 
 /**
  * Mikrofonu açar ve kaydı başlatır. Ses yalnızca bu sekmenin belleğindedir. `onEnded`, mikrofon kayıt sürerken
- * kesilirse (ör. çıkarılan kulaklık) çağrılır; o ana kadarki ses `stop()` ile yine alınır.
+ * kesilirse (ör. çıkarılan kulaklık) çağrılır; o ana kadarki ses `stop()` ile yine alınır. Kaydedicinin kendisi hata
+ * verdiyse elde kalan ses eksik olabilir: `stop()` onu vermez, hata fırlatır.
  */
 export async function openRecorder({ onEnded }) {
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -37,7 +38,11 @@ export async function openRecorder({ onEnded }) {
     const recorder = new MediaRecorder(stream);
     const parts = [];
     recorder.addEventListener('dataavailable', ({ data }) => parts.push(data));
-    const ended = new Promise((resolve) => { recorder.addEventListener('stop', resolve, { once: true }); });
+    let failed = false;
+    const ended = new Promise((resolve) => {
+      recorder.addEventListener('stop', resolve, { once: true });
+      recorder.addEventListener('error', () => { failed = true; resolve(); }, { once: true });
+    });
     let stopping = false;
     void ended.then(() => { if (!stopping) onEnded(); });
     recorder.start();
@@ -53,6 +58,7 @@ export async function openRecorder({ onEnded }) {
         if (recorder.state !== 'inactive') recorder.stop();
         await ended;
         close();
+        if (failed) throw new Error('Kaydedici kaydı tamamlayamadı.');
         return new Blob(parts, { type: recorder.mimeType });
       },
       close() {

@@ -15,7 +15,7 @@ import { ASSISTANT_APPEARANCE } from '../src/features/ai/assistant/assistantAppe
 import { speechTimeoutMs, transcribeSpeechRequest } from '../src/features/ai/assistant/assistantClient.js';
 import { trimSilence } from '../src/features/ai/assistant/voice/voiceRecorder.js';
 import { advanceSignal, createSignal, hearing, levelOf } from '../src/features/ai/assistant/voice/voiceSignal.js';
-import { PopoversSuspended } from '../src/hooks/useModalFocusTrap.js';
+import { PopoversSuspended, useModalFocusTrap } from '../src/hooks/useModalFocusTrap.js';
 
 const { AssistantComposer } = await import('../src/features/ai/assistant/AssistantComposer.jsx');
 const { insertTranscript } = await import('../src/features/ai/assistant/voice/VoiceInput.jsx');
@@ -25,7 +25,12 @@ const { createAssistantController } = await import('../src/features/ai/assistant
 const SOZ = 'Pompa istasyonu projesinde geciken görevler hangileri?';
 const pencere = () => document.querySelector('.voice-window');
 const evre = () => pencere()?.dataset.phase ?? null;
-const durum = () => pencere().querySelector('.voice-status').textContent;
+/** Gerçek süre bekler; `setTimeout` sınamalarda durdurulmuştur. */
+const bekle = (ms) => act(() => new Promise((resolve) => { const son = Date.now() + ms; (function dene() { if (Date.now() >= son) resolve(); else requestAnimationFrame(dene); })(); }));
+const durumAlani = () => pencere().querySelector('.voice-status');
+/** Görünen durum; yalnızca ekran okuyucuya yazılan neden ayrıca sınanır. */
+const durum = () => [...durumAlani().childNodes].filter((node) => node.nodeType === 3).map((node) => node.data).join('');
+const ipucu = (ev) => ev.view.host.querySelector('.rota-assistant-composer-hint').textContent;
 const secenekler = (ad) => ASSISTANT_APPEARANCE[ad].options.map(({ id }) => id);
 
 /** Bekleyen sözleri ve React güncellemelerini bitirir. */
@@ -37,6 +42,7 @@ function kur(t, { taslak = '', ses = {}, askida = false, ...ek } = {}) {
   const gonderilen = [];
   const cevrilen = [];
   const istekler = [];
+  let yaz;
   const voice = {
     window: 'alan', feedback: 'iz', entry: 'yan',
     transcribe: (wav, { signal }) => new Promise((resolve) => {
@@ -48,6 +54,7 @@ function kur(t, { taslak = '', ses = {}, askida = false, ...ek } = {}) {
   function Ev({ voice: guncelVoice, askida: kapali, ...props }) {
     const inputRef = useRef(null);
     const [value, setValue] = useState(taslak);
+    yaz = setValue;
     return React.createElement(PopoversSuspended.Provider, { value: kapali },
       React.createElement(AssistantComposer, {
         value, onChange: setValue, onSubmit: (metin) => { gonderilen.push(metin); setValue(''); return { ok: true }; }, onStop() {},
@@ -59,6 +66,8 @@ function kur(t, { taslak = '', ses = {}, askida = false, ...ek } = {}) {
   const alan = () => view.host.querySelector('textarea');
   return {
     view, voice, gonderilen, cevrilen, istekler, alan,
+    /** Taslağı dışarıdan (konuşma değişimi, geri dönen soru) değiştirir. */
+    yaz: (metin) => yaz(metin),
     async ac(ad = 'Sesle yaz') { click(button(ad, view.host)); await yerles(); },
     async bitir() { click(button('Bitir')); await yerles(); },
     async yanitla(sonuc) { istekler.at(-1).yanit(sonuc); await yerles(); },
@@ -102,10 +111,7 @@ test('metin imlecin yerine eklenir; seçili metin silinmez ve sözcükler yapı�
   sahteMikrofon(t);
   const ev = kur(t, { taslak: 'Önce bakın sonra yazın' });
   const alan = ev.alan();
-  act(() => { alan.focus(); alan.setSelectionRange(5, 10); alan.dispatchEvent(new window.Event('select', { bubbles: true })); });
-  act(() => { document.dispatchEvent(new window.Event('selectionchange')); });
-  key('ArrowRight', alan);
-  act(() => alan.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })));
+  act(() => { alan.focus(); alan.setSelectionRange(5, 10); });
   await ev.ac();
   await ev.bitir();
   await ev.yanitla({ ok: true, text: 'şu kayıtlara' });
@@ -114,16 +120,79 @@ test('metin imlecin yerine eklenir; seçili metin silinmez ve sözcükler yapı�
   assert.equal(alan.selectionStart, 'Önce bakın şu kayıtlara'.length);
 });
 
-test('imleç hiç konmamışsa metin taslağın sonuna eklenir', async (t) => {
+test('sağdan sola seçimde metin imlecin durduğu uca, seçimin başına eklenir', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t, { taslak: 'Önce bakın sonra yazın' });
+  act(() => { ev.alan().focus(); ev.alan().setSelectionRange(5, 10, 'backward'); });
+  await ev.ac();
+  await ev.bitir();
+  await ev.yanitla({ ok: true, text: 'şimdi' });
+  await ev.kapanis();
+  assert.equal(ev.alan().value, 'Önce şimdi bakın sonra yazın');
+});
+
+test('yeniden açılan taslakta alan odaklanıp geçilse de metin sona eklenir', async (t) => {
   sahteMikrofon(t);
   const ev = kur(t, { taslak: 'Kaldığım yerden:' });
-  ev.alan().setSelectionRange(0, 0);
+  // Panel alanı kendisi odaklar; kullanıcı imleci oynatmadan Tab ile mikrofona geçer.
+  act(() => ev.alan().focus());
+  key('Tab', ev.alan());
+  act(() => { document.dispatchEvent(new window.Event('selectionchange')); });
   await ev.ac();
   assert.match(pencere().querySelector('.voice-note').textContent, /taslağınıza eklenir/);
   await ev.bitir();
   await ev.yanitla({ ok: true, text: 'devam' });
   await ev.kapanis();
   assert.equal(ev.alan().value, 'Kaldığım yerden: devam');
+});
+
+test('kayıt sürerken taslak değişirse metin eski imlece değil sona eklenir', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t);
+  act(() => { ev.alan().focus(); ev.alan().dispatchEvent(new window.Event('select', { bubbles: true })); });
+  await ev.ac();
+  // Reddedilen ilk soru boş taslağa geri döner.
+  act(() => ev.yaz('Önceki soru'));
+  await ev.bitir();
+  await ev.yanitla({ ok: true, text: 'yeni soru' });
+  await ev.kapanis();
+  assert.equal(ev.alan().value, 'Önceki soru yeni soru');
+});
+
+test('ekleme ipucu yalnızca metnin eklendiği taslakta görünür', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t, { maxChars: 15 });
+  const ekle = async (text) => { await ev.ac(); await ev.bitir(); await ev.yanitla({ ok: true, text }); await ev.kapanis(); };
+  await ekle('kısa söz');
+  assert.match(ipucu(ev), /^Metin eklendi/);
+  act(() => ev.yaz(''));
+  assert.equal(ipucu(ev), '', 'yeni konuşmanın boş taslağına metin eklenmedi');
+  await ekle('sınırı aşan uzun söz');
+  assert.match(ipucu(ev), /en fazla 15/);
+  enter(ev.alan(), 'kısaltıldı');
+  assert.equal(ipucu(ev), '', 'düzenlenmiş metin yeni eklenmiş sayılmaz');
+});
+
+test('eklemeden sonra odak, üstte açılan pencereden ve kapanan alandan alınmaz', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t);
+  const kullan = async () => { await ev.ac(); await ev.bitir(); await ev.yanitla({ ok: true, text: 'söz' }); };
+  await kullan();
+  function Ust() {
+    const ref = useRef(null);
+    useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, onClose() {} });
+    return React.createElement('div', { ref, tabIndex: -1, id: 'ust' });
+  }
+  const ust = mountDom(Ust);
+  await ev.kapanis();
+  assert.equal(document.activeElement.id, 'ust');
+  ust.unmount();
+  await kullan();
+  ev.view.render({ voice: ev.voice, askida: false, disabled: true });
+  await ev.kapanis();
+  assert.equal(ev.alan().value, 'söz söz', 'metin kaybolmaz');
+  assert.notEqual(document.activeElement, ev.alan());
+  assert.equal(ipucu(ev), '', 'düzenlenemeyen alanda düzenleme önerilmez');
 });
 
 test('eklenen metin ileti sınırını aşarsa hiçbir şey kırpılmaz ve sınır söylenir', async (t) => {
@@ -167,6 +236,65 @@ test('vazgeçmek her evrede taslağı korur, mikrofonu bırakır ve süren iste�
   assert.equal(pencere(), null);
   assert.equal(ev.alan().value, 'Yarım kalan');
   assert.equal(mikrofon.acikBaglam, 0);
+});
+
+test('kayıt durdurulurken ya da hazırlanırken vazgeçilirse ses çözülmez ve gönderilmez', async (t) => {
+  const ses = konusmaOrnekleri(2000);
+  const cozulenler = [];
+  const mikrofon = sahteMikrofon(t, { coz: () => new Promise((resolve) => {
+    cozulenler.push(() => resolve({ numberOfChannels: 1, getChannelData: () => ses }));
+  }) });
+  const ev = kur(t);
+  await ev.ac();
+  // Kaydedicinin `stop` olayı gelmeden vazgeçilir.
+  act(() => { button('Bitir').click(); button('Vazgeç').click(); });
+  await yerles();
+  assert.deepEqual([cozulenler.length, ev.cevrilen.length, mikrofon.acik()], [0, 0, 0]);
+  await ev.gec(150);
+  await ev.ac();
+  await ev.bitir();
+  assert.deepEqual([evre(), cozulenler.length, ev.cevrilen.length], ['processing', 1, 0]);
+  click(button('Vazgeç'));
+  cozulenler[0]();
+  await yerles();
+  assert.equal(ev.cevrilen.length, 0);
+});
+
+test('kapanış geçişi sürerken basılan düğme yeni kayıt başlatmaz ve hata göstermez', async (t) => {
+  const mikrofon = sahteMikrofon(t);
+  const ev = kur(t);
+  await ev.ac();
+  const bitir = button('Bitir');
+  key('Escape');
+  click(bitir);
+  await yerles();
+  assert.notEqual(evre(), 'error');
+  await ev.gec(150);
+  await ev.ac();
+  await ev.bitir();
+  await ev.yanitla({ ok: false, code: 'AI_BUSY', message: null });
+  const kayitSayisi = mikrofon.kaydediciler.length;
+  const yeniden = button('Yeniden dene');
+  key('Escape');
+  click(yeniden);
+  await yerles();
+  assert.deepEqual([mikrofon.kaydediciler.length, mikrofon.acik(), ev.cevrilen.length], [kayitSayisi, 0, 1]);
+});
+
+test('mikrofona çift tıklamak kaydı bitirmez; klavye ve sonraki tıklama bitirir', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t);
+  const tikla = (detail) => act(() => { button('Bitir').dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail })); });
+  const simdi = t.mock.method(performance, 'now', () => 1000);
+  await ev.ac();
+  tikla(2);
+  await yerles();
+  assert.equal(evre(), 'recording');
+  simdi.mock.mockImplementation(() => 1600);
+  await act(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  tikla(1);
+  await yerles();
+  assert.equal(evre(), 'processing');
 });
 
 test('izin istenirken vazgeçilirse sonradan açılan mikrofon hemen bırakılır', async (t) => {
@@ -218,6 +346,35 @@ test('ağ ve yapılandırma hataları ayrı anlatılır; iç ayrıntı gösteril
   assert.equal(pencere(), null);
 });
 
+test('yeniden deneme yalnızca sonucu değiştirebilecekse önerilir; neden ekran okuyucuya da söylenir', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t);
+  for (const [sonuc, yeniden, neden] of [
+    [{ code: 'AI_CONFIGURATION_ERROR', httpStatus: 503 }, false, /yapılandırması/],
+    [{ code: 'AI_REQUEST_INVALID', httpStatus: 400 }, false, /geçersiz/],
+    [{ code: 'REQUEST_FAILED', httpStatus: 413 }, false, /kabul ettiği boyutu aşıyor/],
+    [{ code: 'UNAUTHORIZED', httpStatus: 401, message: 'Oturumunuz bulunamadı.' }, false, /Oturumunuz bulunamadı/],
+    [{ code: 'FORBIDDEN', httpStatus: 403, message: 'Erişim yok.' }, false, /Erişim yok/],
+    [{ code: 'AI_TIMEOUT', httpStatus: 504, message: 'Kayıt sunucuya zamanında yüklenemedi.' }, true, /zamanında yüklenemedi/],
+    [{ code: 'DATABASE_UNAVAILABLE', httpStatus: 503, message: 'Kaynak yanıt vermedi.' }, true, /Kaynak yanıt vermedi/],
+    [{ code: 'REQUEST_FAILED', httpStatus: 502 }, true, /tamamlanamadı/],
+    [{ code: 'REQUEST_TIMEOUT' }, true, /süre sınırında/]
+  ]) {
+    await ev.ac();
+    await ev.bitir();
+    await ev.yanitla({ ok: false, message: null, ...sonuc });
+    const ad = `${sonuc.code} ${sonuc.httpStatus}`;
+    const aciklama = pencere().querySelector('.voice-note').textContent;
+    assert.equal([...pencere().querySelectorAll('button')].some((node) => node.textContent === 'Yeniden dene'), yeniden, ad);
+    assert.equal(/Kaydınız duruyor/.test(aciklama), yeniden, ad);
+    assert.match(aciklama, neden, ad);
+    assert.equal(durumAlani().getAttribute('role'), 'status');
+    assert.ok(durumAlani().textContent.includes(aciklama), ad);
+    click(button('Kapat'));
+    await ev.gec(150);
+  }
+});
+
 test('mikrofon sorunları nedeniyle anlatılır ve yazmaya dönülebilir', async (t) => {
   const mikrofon = sahteMikrofon(t);
   const ev = kur(t, { taslak: 'Yazı' });
@@ -267,6 +424,15 @@ test('okunamayan kayıt pencereyi takılı bırakmaz', async (t) => {
   assert.deepEqual([evre(), durum(), mikrofon.acik()], ['error', 'Kayıt alınamadı', 0]);
 });
 
+test('kaydedicinin hatası normal bitiş sayılmaz: eksik ses yazıya çevrilmez', async (t) => {
+  const mikrofon = sahteMikrofon(t);
+  const ev = kur(t);
+  await ev.ac();
+  act(() => mikrofon.bozul());
+  await yerles();
+  assert.deepEqual([evre(), durum(), mikrofon.acik(), ev.cevrilen.length], ['error', 'Kayıt alınamadı', 0, 0]);
+});
+
 /* ── Sınırlar ve yaşam döngüsü ───────────────────────────── */
 
 test('süre sınırında kayıt kendiliğinden biter ve yalnızca bir kez gönderilir', async (t) => {
@@ -276,8 +442,24 @@ test('süre sınırında kayıt kendiliğinden biter ve yalnızca bir kez gönde
   assert.match(pencere().querySelector('.voice-clock').textContent, /en çok 2:00/);
   await ev.gec(SPEECH_INPUT.maxRecordingMs);
   assert.equal(evre(), 'processing');
+  assert.equal(pencere().querySelector('.voice-clock b').textContent, '2:00', 'son kare sınırdan önce çizilmiş olsa da süre sınırdır');
   await ev.gec(SPEECH_INPUT.maxRecordingMs);
   assert.equal(ev.cevrilen.length, 1);
+});
+
+test('son 20 saniye ekran okuyucuya bir kez söylenir', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t);
+  let an = 0;
+  t.mock.method(performance, 'now', () => an);
+  await ev.ac();
+  const duyuru = () => pencere().querySelector('.voice-clock [role="status"]').textContent;
+  // Sayaç saniyeyi 200 ms'de bir okur.
+  const sure = async (ms) => { an = ms; await bekle(300); return duyuru(); };
+  assert.equal(await sure(99_000), '');
+  const soz = await sure(101_000);
+  assert.match(soz, /20 saniye kaldı/);
+  assert.equal(await sure(104_000), soz, 'her saniye yeniden okunmaz');
 });
 
 test('kayıt sürerken çıkarılan mikrofonun o ana kadarki sesi yazıya çevrilir', async (t) => {
@@ -354,6 +536,30 @@ test('Bilgin paneli mikrofonu sunucunun bildirimine ve kullanıcının tercihler
   assert.deepEqual([gonderilen, fetch.mock.callCount()], [[], 1]);
 });
 
+test('yazma alanı ses penceresi açıkken kalkarsa odak Bilgin panelinde kalır', async (t) => {
+  sahteMikrofon(t);
+  const hazirliklar = [];
+  const controller = createAssistantController({ api: {
+    loadAssistantReadinessRequest: () => new Promise((resolve) => hazirliklar.push(resolve)),
+    listAssistantConversationsRequest: async () => ({ ok: true, conversations: [], nextCursor: null })
+  } });
+  const assistant = { controller, open: true, actual: true, focused: true, focusRequest: 1, launcherRef: { current: null }, close() {} };
+  const view = mountDom(RotaAssistantPanel, { assistant });
+  t.after(() => { view.unmount(); controller.dispose(); });
+  const hazir = (ek) => act(async () => {
+    void controller.activate({ refresh: true });
+    hazirliklar.pop()({ ok: true, assistant: { available: true, modes: [{ id: 'standard', available: true }], speech: { available: true, timeoutMs: 1000 }, ...ek } });
+  });
+  await hazir();
+  click(view.host.querySelector('.voice-button'));
+  await yerles();
+  assert.ok(pencere().contains(document.activeElement));
+  await hazir({ available: false });
+  await act(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(pencere(), null);
+  assert.ok(view.host.contains(document.activeElement) && document.activeElement !== document.body, document.activeElement.tagName);
+});
+
 /* ── Seçenekler ──────────────────────────────────────────── */
 
 test('her pencere ve her ses gösterimi aynı akışı tamamlar', async (t) => {
@@ -387,6 +593,37 @@ test('gönderin yerindeki mikrofon alan boşken görünür; yazı varken gönder
   assert.equal(mikrofon().textContent, 'Sesle yaz');
 });
 
+test('konuşma izi yerine oturunca çizim durur; yeni kayıtta eski iz kalmaz', async (t) => {
+  sahteMikrofon(t);
+  globalThis.ResizeObserver = class {
+    constructor(bildir) { this.bildir = bildir; }
+    observe(node) { for (const [ad, deger] of [['clientWidth', 300], ['clientHeight', 54]]) Object.defineProperty(node, ad, { value: deger }); this.bildir(); }
+    disconnect() {}
+  };
+  const ev = kur(t, { ses: { window: 'pencere' } });
+  const iz = () => pencere().querySelector('.voice-trace-ink').getAttribute('d');
+  await ev.ac();
+  await bekle(200);
+  assert.notEqual(iz(), '');
+  await ev.bitir();
+  let yazim = 0;
+  const cizgi = pencere().querySelector('.voice-trace-ink');
+  const asil = cizgi.setAttribute.bind(cizgi);
+  cizgi.setAttribute = (...args) => { yazim += 1; asil(...args); };
+  for (let deneme = 0, onceki = -1; deneme < 50 && yazim !== onceki; deneme += 1) { onceki = yazim; await bekle(150); }
+  assert.ok(yazim > 1, 'iz yerine kare kare oturur');
+  yazim = 0;
+  await bekle(150);
+  assert.equal(yazim, 0, 'yerine oturmuş iz yeniden hesaplanmaz');
+  await ev.yanitla({ ok: true, text: '' });
+  assert.equal(evre(), 'error');
+  assert.notEqual(iz(), '');
+  globalThis.navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+  click(button('Yeniden dene'));
+  await yerles();
+  assert.deepEqual([evre(), iz()], ['requesting', '']);
+});
+
 /* ── Ses sinyali ─────────────────────────────────────────── */
 
 test('ses düzeyi yalnızca gerçek örneklerden gelir; sessizlik sıfırdır ve duyulmayınca söylenir', () => {
@@ -398,6 +635,24 @@ test('ses düzeyi yalnızca gerçek örneklerden gelir; sessizlik sıfırdır ve
   assert.ok(signal.history.every((deger) => deger === 0), 'konuşma yokken iz düz kalır');
   for (let ms = 2620; ms <= 3200; ms += 20) advanceSignal(signal, 0.7, ms);
   assert.equal(hearing(signal), 'listening');
+});
+
+test('normal sesin ilk hecesi kısık sayılmaz; gerçekten kısık ses ekran hızından bağımsız söylenir', () => {
+  const duyulanlar = (kare, tepe) => {
+    const signal = createSignal();
+    const liste = new Map();
+    for (let ms = 0; ms <= 4000; ms += kare) {
+      advanceSignal(signal, ms < 1500 ? 0 : Math.min(tepe, 0.17 + (ms - 1500) / 60 * tepe), ms);
+      const duyulan = hearing(signal);
+      if (!liste.has(duyulan)) liste.set(duyulan, ms);
+    }
+    return liste;
+  };
+  for (const kare of [1000 / 60, 1000 / 144]) {
+    assert.deepEqual([...duyulanlar(kare, 0.62).keys()], ['listening'], `${kare}`);
+    const kisik = duyulanlar(kare, 0.25).get('faint');
+    assert.ok(kisik >= 1950 && kisik <= 2100, `${kare}: ${kisik}`);
+  }
 });
 
 test('baştaki ve sondaki sessizlik atılır, konuşma payıyla kalır; tek tıklama sesi konuşma değildir', () => {
@@ -432,7 +687,8 @@ test('kayıt yalnızca Rota sunucusuna, ham ses olarak gider; beklenmeyen yanıt
   assert.match(url, /\/api\/mergen-rota\/ai\/assistant\/transcriptions$/);
   assert.deepEqual([init.method, init.headers['content-type'], init.body], ['POST', 'audio/wav', ses]);
   assert.equal((await transcribeSpeechRequest(ses)).code, 'INVALID_RESPONSE');
-  assert.equal((await transcribeSpeechRequest(ses)).ok, false);
+  const vekil = await transcribeSpeechRequest(ses);
+  assert.deepEqual([vekil.ok, vekil.code, vekil.httpStatus], [false, 'REQUEST_FAILED', 413]);
 });
 
 test('tarayıcı sunucunun bildirdiği süreden biraz uzun bekler; tanınmayan bildirim özelliği kapalı sayar', () => {

@@ -18,10 +18,18 @@ const PROBLEMS = Object.freeze({
 });
 const OPEN_FAILURES = Object.freeze({ NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'missing' });
 
-/** Kayıt elde olduğu sürece söylenir: yeniden denemek yeniden konuşmak değildir. */
-function failureNote(result) {
-  const retryable = !isAiErrorCode(result.code) || aiErrorDefinition(result.code).retryable;
-  return retryable ? `${aiFailureMessage(result)} Kaydınız duruyor.` : aiFailureMessage(result);
+const TOO_LARGE = 'Kayıt, sunucunun kabul ettiği boyutu aşıyor. Daha kısa konuşun ya da sistem yöneticinize bildirin.';
+
+/** Aynı kaydı yeniden göndermek sonucu değiştirebilir mi? Katalog dışı yanıtta (oturum, vekil) isteği reddeden 4xx değişmez. */
+function canRetry({ code, httpStatus = 0 }) {
+  if (isAiErrorCode(code)) return aiErrorDefinition(code).retryable;
+  return httpStatus < 400 || httpStatus >= 500 || httpStatus === 408 || httpStatus === 429;
+}
+
+/** Kayıt yalnızca yeniden denemek işe yarayacaksa tutulur ve bu söylenir: yeniden denemek yeniden konuşmak değildir. */
+function sendProblem(result) {
+  const message = result.httpStatus === 413 ? TOO_LARGE : aiFailureMessage(result);
+  return canRetry(result) ? { message: `${message} Kaydınız duruyor.` } : { message, final: true };
 }
 
 /**
@@ -38,6 +46,8 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
   let wav = null;
   let request = null;
   let turn = 0;
+  // Kapanış geçişi sürerken düğmeler ekrandadır; kapatılmış oturum onlarla yeniden başlamaz.
+  let open = false;
   let frame = 0;
   let timer = 0;
   const session = { signal: createSignal(), maxMs };
@@ -56,9 +66,11 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
     request?.abort();
     request = null;
   };
-  const fail = (code, message) => {
+  const fail = (code, detail) => {
     release();
-    update({ phase: 'error', problem: message ? { ...PROBLEMS[code], message } : PROBLEMS[code] });
+    const problem = { ...PROBLEMS[code], ...detail };
+    if (problem.final) wav = null;
+    update({ phase: 'error', problem });
   };
 
   async function send(own) {
@@ -67,7 +79,7 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
     const result = await transcribe(wav, { signal: request.signal }).catch(() => ({ ok: false }));
     if (own !== turn) return;
     if (!result.ok) {
-      fail('failed', failureNote(result));
+      fail('failed', sendProblem(result));
       return;
     }
     wav = null;
@@ -89,6 +101,7 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
 
   session.start = async () => {
     const own = ++turn;
+    open = true;
     release();
     wav = null;
     session.signal = createSignal();
@@ -110,7 +123,11 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
     }
     input = opened;
     const begin = performance.now();
-    timer = setTimeout(session.finish, maxMs);
+    timer = setTimeout(() => {
+      // Son kare sınırdan önce çizilmiş olabilir; süre ve iz sınırda biter.
+      advanceSignal(session.signal, 0, maxMs);
+      void session.finish();
+    }, maxMs);
     const listen = () => {
       const elapsed = performance.now() - begin;
       advanceSignal(session.signal, opened.read(), elapsed);
@@ -123,13 +140,15 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
   };
 
   session.finish = async () => {
-    if (state.phase !== 'recording') return;
+    if (!open || state.phase !== 'recording') return;
     const own = ++turn;
     stopListening();
     update({ phase: 'processing' });
     let prepared;
     try {
-      prepared = await speechWav(await input.stop());
+      const recording = await input.stop();
+      if (own !== turn) return;
+      prepared = await speechWav(recording);
     } catch {
       if (own === turn) fail('lost');
       return;
@@ -146,12 +165,13 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
 
   /** Kayıt duruyorsa onu yeniden gönderir, yoksa baştan kaydeder. */
   session.retry = async () => {
-    if (state.phase === 'error') await (wav ? send(++turn) : session.start());
+    if (open && state.phase === 'error') await (wav ? send(++turn) : session.start());
   };
 
   /** Mikrofonu bırakır, süren isteği keser ve kaydı siler. */
   session.dispose = () => {
     turn += 1;
+    open = false;
     release();
     wav = null;
   };

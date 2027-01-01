@@ -1026,6 +1026,8 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   await dokum({ text: 'GEÇ KALAN' });
   await mikrofonKapali();
   assert.ok(await panel(page).isVisible());
+  await page.waitForTimeout(300);
+  assert.equal(await alan(page).inputValue(), `${SOZ} Yalnızca açık olanlar.`, 'Vazgeçilen kaydın geç dökümü taslağa girmemeli.');
   await alan(page).fill(`${SOZ} Düzenlendi.`);
   assert.equal(await turSayisi(page), 0, 'Hiçbir adım ileti göndermemeli.');
   await page.evaluate((adimlar) => { window.__akis = adimlar; }, [kabul, { metin: 'Sentetik yanıt.' }, { ...bitti, kanit: null, rota: false }]);

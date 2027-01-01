@@ -6,18 +6,19 @@ import { BUCKET_MS, GOOD_RANGE, SPEECH_LEVEL } from './voiceSignal.js';
 
 /**
  * Sesin gösterimi. Üç görünüm de aynı gerçek sinyali çizer; kayıt yokken hiçbiri ses varmış gibi kıpırdamaz.
- * Kare kare değişen ölçü doğrudan DOM'a yazılır, React yeniden çizmez.
+ * Kare kare değişen ölçü doğrudan DOM'a yazılır, React yeniden çizmez. Her evre en az bir kez çizilir; `paint` `false`
+ * dönerse çizim o evre için bitmiştir ve kareler durur.
  */
-function useFrames(active, paint) {
+function useFrames(phase, active, paint) {
   const latest = useRef(paint);
   latest.current = paint;
   useEffect(() => {
     if (!active) { latest.current(performance.now()); return undefined; }
     let frame = 0;
-    const loop = (now) => { latest.current(now); frame = requestAnimationFrame(loop); };
+    const loop = (now) => { if (latest.current(now) !== false) frame = requestAnimationFrame(loop); };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [active]);
+  }, [phase, active]);
 }
 
 const FIRST_SPAN_MS = 9_000;
@@ -63,18 +64,19 @@ function VoiceTrace({ phase, session }) {
   useEffect(() => { settled.current = settling ? settled.current || performance.now() : 0; }, [settling]);
   const paint = (time) => {
     const { width, height } = size.current;
-    if (!width) return;
+    if (!width) return true;
     const { history, elapsed } = session.signal;
     const span = Math.max(FIRST_SPAN_MS, elapsed / 0.94);
-    const part = settling ? (reduced || !settled.current ? 1 : Math.min(1, (time - settled.current) / SETTLE_MS)) : 0;
+    const part = settling ? (reduced || !settled.current ? 1 : Math.min(1, Math.max(0, (time - settled.current) / SETTLE_MS))) : 0;
     const { path, end } = tracePath(history, width, height, span, 1 - (1 - part) ** 3);
     ink.current.setAttribute('d', path);
     sweep.current.setAttribute('d', path);
     rest.current.setAttribute('x1', fixed(end));
     rest.current.setAttribute('x2', fixed(width));
     now.current.setAttribute('cx', fixed(Math.max(4, Math.min(width - 4, end))));
+    return part < 1;
   };
-  useFrames(live || settling, paint);
+  useFrames(phase, live || settling, paint);
   const draw = useRef(paint);
   draw.current = paint;
   useEffect(() => {
@@ -105,7 +107,7 @@ const STONE_STATE = { processing: 'working', completed: 'done' };
 /** Bilgin'in taşı dinler: yüzleri konuştukça açılır, susunca kapanır. Yazıya çevrilirken Bilgin'in bilinen çalışma hareketidir. */
 function VoiceStone({ phase, session }) {
   const stone = useRef(null);
-  useFrames(phase === 'recording', () => {
+  useFrames(phase, phase === 'recording', () => {
     const level = phase === 'recording' ? session.signal.level : 0;
     stone.current?.style.setProperty('--voice', level < 0.06 ? '0' : level.toFixed(3));
   });
@@ -129,7 +131,7 @@ function VoiceStone({ phase, session }) {
 /** Ses düzeyi: ortadan iki yana uzayan çizgi. İşaretli bölüm, sesin iyi duyulduğu aralıktır. */
 function VoiceLevel({ phase, session, heard }) {
   const scale = useRef(null);
-  useFrames(phase === 'recording', () => {
+  useFrames(phase, phase === 'recording', () => {
     scale.current?.style.setProperty('--voice', phase === 'recording' ? session.signal.level.toFixed(3) : '0');
   });
   return (

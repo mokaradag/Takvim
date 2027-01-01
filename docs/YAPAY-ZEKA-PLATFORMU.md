@@ -1831,11 +1831,11 @@ bölümündedir.
 **Akış**
 
 1. Tarayıcı `MediaRecorder` ile kaydeder, 16 kHz tek kanal 16 bit PCM WAV'a çevirir, baştaki ve sondaki sessizliği atar.
-   Konuşma yoksa istek göndermez.
+   Sessiz ya da çok kısa sesli kayıt için istek göndermez; süzgeç ses düzeyine bakar, yüksek arka plan gürültüsünü konuşmadan ayıramaz.
 2. WAV gövdesi `POST …/assistant/transcriptions` ucuna gider. Yeni uç gereklidir: tur ucu yalnız JSON kabul eder, 64 KiB ile sınırlıdır ve
    konuşmaya yazar.
-3. Sunucu sırayla denetler: aynı kaynak → güvenilir Sicil → rehber üyeliği → kullanıcının tek çeviri hakkı → ortam türü ve boyut → WAV
-   başlığı, kodlama ve süre.
+3. Sunucu sırayla denetler: aynı kaynak → güvenilir Sicil → rehber üyeliği → yapay zekâ açık mı → kullanıcının tek çeviri hakkı → ortam
+   türü ve boyut → WAV başlığı, kodlama ve süre.
 4. Ağ geçidi `speech.stt` profilini model kaydından çözer. Kapasite kirası, süre sınırı, iptal, kimlik bilgisi ve telemetri gömme
    çağrısıyla aynı yoldan geçer.
 5. Bağdaştırıcı `POST {taban}/audio/transcriptions` çağrısını yapar: `file`, `model`, `language=tr`. Yalnız ortak sözleşmenin alanları
@@ -1852,16 +1852,18 @@ görünmez. Yeni bağımlılık, tablo, geçiş, arka plan işi ya da dış hizm
 | Ortam türü | Yalnız `audio/wav`; 16 kHz, tek kanal, 16 bit PCM, ek bölümsüz |
 | Süre | En çok 120 sn (+2 sn durdurma payı), en az 0,1 sn |
 | Gövde | 3.904.044 bayt; bildirilen boyut aşıyorsa hiç okunmaz, bildirilmemişse sınırda kesilir |
-| Gövde okuma süresi | 60 sn |
-| Eşzamanlılık | Kullanıcı başına 1, süreç başına 24 kayıt; dolunca `AI_BUSY`. Sağlayıcı çağrısı ayrıca §6 sınırlarına tabidir |
+| Gövde okuma süresi | 60 sn; dolunca `AI_TIMEOUT` (`BODY_TIMEOUT`), aynı kayıt yeniden gönderilebilir |
+| Eşzamanlılık | Kullanıcı başına 1, süreç başına 24 kayıt (okuma ve gönderim kopyalarıyla en çok ~190 MB); dolunca `AI_BUSY`. Sağlayıcı çağrısı ayrıca §6 sınırlarına tabidir |
 | Model süresi | `speech.stt` profilinin `timeoutMs` değeri, yoksa `MERGEN_ROTA_AI_REQUEST_TIMEOUT_MS` |
 | Döküm | En çok 8.000 karakter; uzunu, modelin kendini yinelemesi sayılır ve reddedilir |
 
 **Güvenlik ve gizlilik**
 
 - Ses yalnız isteğin ömrü boyunca bellektedir: dosyaya, veritabanına, günlüğe yazılmaz. Geçici dosya yoktur; başarı, hata, iptal ve süre
-  aşımında başvuru bırakılır. Döküm de günlüğe ve ölçüme yazılmaz.
+  aşımında başvuru bırakılır. Döküm de günlüğe ve ölçüme yazılmaz. Bu güvence Rota içindir: ses, yapılandırılan konuşma hizmetine
+  gönderilir ve oradaki saklama o hizmetin politikasıdır.
 - Kimliği doğrulanmamış isteğin gövdesi okunmaz. Tarayıcı bağlantıyı keserse sağlayıcı çağrısı da iptal edilir.
+- Konuşmaya yetkisi olmayan kurumsal anahtarın 403 yanıtı, anahtarın kendisi reddedilmiş gibi sistem sağlığına yazılmaz.
 - Hata yanıtları kararlı kod ve Türkçe ileti taşır; adres, model adı ve sağlayıcı gövdesi taşımaz.
 - Döküm güvenilmez model çıktısıdır: denetim imleri atılır, düz metin olarak yazma alanına girer.
 - Ölçümler: `ai.api.assistant.transcription` (ucun tamamı), `ai.provider.transcription` (sağlayıcı çağrısı), `ai.queue.wait`.

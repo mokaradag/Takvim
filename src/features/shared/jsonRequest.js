@@ -82,6 +82,7 @@ export async function requestJson(path, init, { timeoutMs = REQUEST_TIMEOUT_MS, 
     return {
       ...body,
       ok: false,
+      httpStatus: response.status,
       code: body?.error?.code || body?.code || safeOutlookFailureCode(body?.outlook?.reason || body?.reason, 'REQUEST_FAILED'),
       message: body?.error?.message || body?.message
         || (safeOutlookFailureCode(body?.outlook?.reason || body?.reason, null)

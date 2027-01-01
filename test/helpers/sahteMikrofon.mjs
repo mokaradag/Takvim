@@ -11,6 +11,9 @@ export function sahteMikrofon(t, { hata = null, kanallar = [konusmaOrnekleri(200
   /** Kullanıcının mikrofonu kayıt sürerken çıkarması. */
   mikrofon.cikar = () => mikrofon.kaydediciler.at(-1).stop();
 
+  /** Kaydedicinin kendi hatası: önce `error`, sonra eldeki ses ve `stop` gelir. */
+  mikrofon.bozul = () => { mikrofon.kaydediciler.at(-1).bildir('error'); mikrofon.kaydediciler.at(-1).stop(); };
+
   const navigator = {
     mediaDevices: {
       async getUserMedia(istek) {

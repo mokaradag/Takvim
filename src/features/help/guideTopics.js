@@ -379,7 +379,7 @@ export const GUIDE_TOPICS = Object.freeze([
       { title: 'Konuşarak yazma', question: 'Sorumu konuşarak nasıl yazarım?', steps: [
         'Yazı alanındaki mikrofona basıp konuşun. Bir kayıt en çok 2 dakika sürer.',
         '**Bitir**’e basın. Metin yazı alanına eklenir, kendiliğinden gönderilmez.',
-        'Özel adları, kodları ve tarihleri gözden geçirin, sonra gönderin. Ses kaydı saklanmaz.'
+        'Özel adları, kodları ve tarihleri gözden geçirin, sonra gönderin. Ses, yazıya çevrilmek için kurumun yapay zekâ hizmetine iletilir; Rota kaydı saklamaz.'
       ] },
       { title: 'Kaynağı ve derinliği seçme', question: 'Yanıtın neye dayanacağını nasıl seçerim?', steps: [
         'Yazı alanındaki kaynak düğmesini açın. **Rota verisi** kayıtlarınızdan, **Genel sohbet** kayıt okumadan yanıtlar.',

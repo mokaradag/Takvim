@@ -395,7 +395,7 @@ export function createAiGateway({
    */
   async function callProvider({
     operation, deadline, invoke, source = null, context = null, healthFailure = () => null, failureCodeOf = () => null,
-    beforeDispatch = null, onProviderAttempt = null, allowRetry = true
+    beforeDispatch = null, onProviderAttempt = null, allowRetry = true, optionalCapability = false
   }) {
     let retryNetworkCode = null;
     for (let attempt = 1; ; attempt += 1) {
@@ -426,7 +426,11 @@ export function createAiGateway({
       } catch (error) {
         const failure = deadline.failure() || toAiFailure(error);
         if (startedAt === null) throw failure;
-        recordProviderCall({ operation, latencyMs: now() - startedAt, code: failure.code, healthFailure: healthFailure(failure), source });
+        // İsteğe bağlı yeteneğin 403'ü anahtarın o yeteneğe izni olmadığını söyler; anahtarın kendisi reddedilmiş sayılmaz.
+        const keyVerdict = !(optionalCapability && failure.code === AI_ERROR_CODES.AI_UNAUTHORIZED);
+        recordProviderCall({
+          operation, latencyMs: now() - startedAt, code: failure.code, healthFailure: healthFailure(failure), source: keyVerdict ? source : null
+        });
         const delayMs = RETRY_BASE_DELAY_MS + Math.floor(random() * RETRY_JITTER_MS);
         const retry = allowRetry && attempt < MAX_PROVIDER_ATTEMPTS && isConnectFailure(failure)
           && deadline.remainingMs() >= delayMs + MIN_ATTEMPT_BUDGET_MS;
@@ -602,8 +606,10 @@ export function createAiGateway({
    * her çağıranın sorgusunda kalır. Kullanıcının kapasite payını ve anahtarını
    * kullanmaz: sunucu kapasite anahtarı ve kurumsal anahtarla yürür. Paylaşılan
    * işin sonucu ve faturası onu başlatan kullanıcıya bağlı değildir.
+   *
+   * `optionalCapability`, anahtarın bu yeteneğe izni olmamasının (403) kurumsal anahtarın reddi olarak izlenmemesini söyler.
    */
-  async function semanticCall({ profile, capability, operation, signal, fixed, serverOwned = false, prepare, request, beforeDispatch = null }) {
+  async function semanticCall({ profile, capability, operation, signal, fixed, serverOwned = false, prepare, request, beforeDispatch = null, optionalCapability = false }) {
     const startedAt = now();
     const context = { profile, model: null, source: null, queueWaitMs: null, attempts: 0 };
     let lease = null;
@@ -633,6 +639,7 @@ export function createAiGateway({
       const response = await callProvider({
         operation,
         beforeDispatch,
+        optionalCapability,
         deadline,
         context,
         source: credential.source,
@@ -763,6 +770,7 @@ export function createAiGateway({
       operation: 'ai.provider.transcription',
       signal,
       fixed: false,
+      optionalCapability: true,
       prepare: () => ({ audio, language }),
       request: (provider, base, route, input) => provider.transcribe({ ...base, ...input })
     });

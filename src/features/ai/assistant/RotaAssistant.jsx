@@ -423,7 +423,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const composerNodeRef = useRef(null);
   const composerRef = useCallback((form) => {
     const focused = globalThis.document?.activeElement;
-    if (!form && (composerNodeRef.current?.contains(focused) || focused?.closest?.('.rota-composer-menu'))) pendingFocusRef.current = true;
+    if (!form && (composerNodeRef.current?.contains(focused) || focused?.closest?.('.rota-composer-menu, .voice-window'))) pendingFocusRef.current = true;
     composerNodeRef.current = form;
   }, []);
   const noticeRef = useCallback((node) => {

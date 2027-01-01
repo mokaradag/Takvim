@@ -1,9 +1,10 @@
 'use client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AnchoredPopover, navigateMenu } from '../../../components/AnchoredPopover.jsx';
 import { SwitchTrack } from '../../../components/Switch.jsx';
 import { Icons } from '../../../components/icons';
 import { ASSISTANT_MODES, assistantModeLabel, normalizeAssistantMessageText } from '../../../domain/ai/assistantContract.js';
+import { keyboardOwnedElsewhere } from '../../../hooks/useModalFocusTrap.js';
 import { composerKeyAction } from './assistantInteraction.js';
 import { characterCountLabel } from './assistantPresentation.js';
 import { insertTranscript, VoiceButton, VoiceLayer } from './voice/VoiceInput.jsx';
@@ -172,9 +173,10 @@ export function AssistantComposer({
   const keyboardId = useId();
   const counterId = useId();
   const boxRef = useRef(null);
-  // Kullanıcı imlecini hiç koymadıysa (ör. yeni açılan taslak) metin sona eklenir.
-  const caretPlacedRef = useRef(false);
-  const insertionRef = useRef({ at: undefined, done: false });
+  // Eklemenin yeri ve o yerin ait olduğu taslak; `done`, kapanışta imlecin eklenen metnin sonuna konacağını söyler.
+  const insertionRef = useRef({ at: 0, draft: '', done: false });
+  // Ekleme ipucu yalnızca metnin eklendiği taslak ekrandayken geçerlidir; konuşma değişirse görünmez.
+  const [insertedDraft, setInsertedDraft] = useState(null);
   // Açık pencere, açıldığı andaki ayarla sürer; hazırlık bilgisi yenilense de kayıt kesilmez.
   const [activeVoice, setActiveVoice] = useState(null);
   const [storedHint, setHint] = useState(null);
@@ -185,12 +187,18 @@ export function AssistantComposer({
   const normalizedLength = normalizedValue.length;
   const overLimit = normalizedLength > maxChars;
   // "Yanıt sürerken gönderilemez" yalnızca yanıt sürerken geçerlidir; eklenen metin sınırı aştıysa önemli olan sınırdır.
-  const hint = (storedHint === BUSY_HINT && !generating) || (storedHint === INSERTED_HINT && overLimit) ? null : storedHint;
+  const hint = (storedHint === BUSY_HINT && !generating)
+    || (storedHint === INSERTED_HINT && (overLimit || disabled || value !== insertedDraft)) ? null : storedHint;
   const blank = !normalizedValue;
   const submissionEnabled = !disabled && !submitDisabled && !generating;
   const canSubmit = submissionEnabled && !blank && !overLimit;
   const counter = characterCountLabel(normalizedLength, maxChars);
 
+  // Yeniden açılan alan taslağıyla doğar ve tarayıcı imleci başa koyar; yazmak da konuşmak da taslağın sonundan sürer.
+  useLayoutEffect(() => {
+    const node = inputRef?.current;
+    node?.setSelectionRange?.(node.value.length, node.value.length);
+  }, [inputRef]);
   // Alan içeriğe göre büyür; üst sınır CSS'tedir (sonrası kendi içinde kayar).
   useEffect(() => { fitDraft(inputRef?.current); }, [value, inputRef]);
   useEffect(() => {
@@ -217,25 +225,31 @@ export function AssistantComposer({
   };
 
   const openVoice = () => {
-    insertionRef.current = { at: caretPlacedRef.current ? inputRef?.current?.selectionEnd : undefined, done: false };
+    const { selectionStart, selectionEnd, selectionDirection } = inputRef.current;
+    insertionRef.current = { at: selectionDirection === 'backward' ? selectionStart : selectionEnd, draft: value, done: false };
     setHint(null);
     setActiveVoice(voice);
   };
   const addTranscript = (text) => {
-    const next = insertTranscript(value, text, insertionRef.current.at);
-    insertionRef.current = { at: next.caret, done: true };
+    const { at, draft } = insertionRef.current;
+    // Kayıt sürerken taslak değiştiyse (ör. reddedilen soru geri geldi) eski yer ona ait değildir: metin sona eklenir.
+    const next = insertTranscript(value, text, value === draft ? at : undefined);
+    insertionRef.current = { at: next.caret, draft: next.value, done: true };
     onChange(next.value);
+    setInsertedDraft(next.value);
     setHint(INSERTED_HINT);
   };
   // Metin eklendiyse odak yazma alanında, imleç eklenen metnin sonundadır; vazgeçilirse odak tuzağı mikrofona döner.
-  const closeVoice = () => {
-    setActiveVoice(null);
+  // Pencerenin kendi odak tuzağı kalktıktan sonra çalışır; üstte açılmış başka bir yüzeyin odağı alınmaz.
+  useEffect(() => {
     const { at, done } = insertionRef.current;
     const node = inputRef?.current;
-    if (!done || !node) return;
+    if (activeVoice || !done) return;
+    insertionRef.current.done = false;
+    if (!node || node.disabled || keyboardOwnedElsewhere()) return;
     node.setSelectionRange(at, at);
     node.focus();
-  };
+  }, [activeVoice, inputRef]);
   const voiceButton = (props) => <VoiceButton {...props} open={Boolean(activeVoice)} disabled={disabled} onClick={openVoice} />;
   // Mikrofon gönderin yerindeyken alan boşsa yuvada o, yazı varsa gönder düğmesi durur.
   const sharedSlot = voice?.entry === 'yuva' && blank && !generating;
@@ -288,10 +302,9 @@ export function AssistantComposer({
           enterKeyHint={canSubmit ? 'send' : undefined}
           onChange={(event) => {
             onChange(event.target.value);
-            if (hint) setHint(null);
+            setHint(null);
           }}
           onKeyDown={onKeyDown}
-          onSelect={() => { caretPlacedRef.current = true; }}
         />
         <div className="rota-assistant-toolbar">
           <ComposerOptions
@@ -331,7 +344,7 @@ export function AssistantComposer({
       </p>
       <span id={keyboardId} className="sr-only">{submissionEnabled ? 'Enter gönderir, Shift+Enter yeni satır ekler.' : 'Gönderim şu anda kapalı. Shift+Enter yeni satır ekler.'}</span>
       {dataEnabled && dataUnavailableMessage && <p className="rota-assistant-composer-note" role="status">{dataUnavailableMessage}</p>}
-      {activeVoice && <VoiceLayer voice={activeVoice} anchorRef={boxRef} appends={!blank} onText={addTranscript} onClosed={closeVoice} />}
+      {activeVoice && <VoiceLayer voice={activeVoice} anchorRef={boxRef} appends={!blank} onText={addTranscript} onClosed={() => setActiveVoice(null)} />}
     </form>
   );
 }
