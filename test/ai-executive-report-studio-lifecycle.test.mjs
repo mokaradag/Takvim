@@ -697,71 +697,62 @@ test('eski proje kayıtları: yalnızca sonucu değiştirebilecek görevler sakl
   assert.deepEqual([notlu.dependsOn(new Set([ESKI])), ilk > 0, okunan], [true, true, ilk]);
 });
 
-/** Görünürlük sorgusunu sayan havuz: `once`, her okumadan hemen önce o okumanın sırasıyla (0'dan) çağrılır. */
-const gorunurlukHavuzu = (once = () => {}) => {
-  const sayac = { okuma: 0 };
-  const getPool = async () => {
-    const pool = await getSqlPool();
-    return { request() {
-      const request = pool.request();
-      const query = request.query.bind(request);
-      request.query = (text) => {
-        if (!String(text).startsWith('/* rota-ai-tool:')) return query(text);
-        assert.ok(String(text).startsWith('/* rota-ai-tool:report-visibility */'), 'görünürlük başka sorguyla okunmaz');
-        once(sayac.okuma);
-        sayac.okuma += 1;
-        return query(text);
-      };
-      return request;
-    } };
-  };
-  return { sayac, getPool };
-};
-
-test('yeniden doğrulama: proje ve görev görünürlüğü tek sorguyla okunur ve ikinci okumayla doğrulanır; kapanan proje ve gizlenen görev taslağı geçersiz kılar', async () => {
+test('yeniden doğrulama: proje ve görev görünürlüğü tek sorguyla bir kez okunur; kapanan proje ve gizlenen görev taslağı geçersiz kılar', async () => {
   const { KUZEY, PUSULA, ATLAS } = REPORT_BENCH_PROJECTS;
   const { KZY_SAHA_TEST: TaskId } = REPORT_BENCH_TASKS;
-  const proje = (stack, id) => stack.db.projects.find(({ ProjectId }) => ProjectId === id);
-  const gorev = (stack) => stack.db.tasks.find((row) => row.TaskId === TaskId);
-  const kapali = (stack, ...kimlikler) => { for (const id of [PUSULA, ATLAS]) proje(stack, id).IsActive = !kimlikler.includes(id); };
-  const tasi = (stack, id) => { gorev(stack).ProjectId = id; };
   const { ADMIN, YONETICI, DISARIDAN } = REPORT_BENCH_USERS;
-  // Sistem yöneticisinin yetki özeti projeleri içermez: proje değişikliğini yalnızca bu sorgu gösterir. Adımlar sırasıyla okumalardan
-  // önce uygulanır; değişikliğin ortasına denk gelen okuma, hiç var olmamış bir karışımı görür ve sonucu kullanılmaz.
-  // Değişiklik oturumun yetkisini de değiştirdiyse iki okuma yeni yetkiyle yinelenir.
-  for (const [ad, sicil, secilen, adimlar, beklenen, okuma] of [
-    ['değişiklik yok', ADMIN, [KUZEY, PUSULA], [() => {}], true, 2],
-    ['görev silindi', ADMIN, [KUZEY, PUSULA], [(stack) => { stack.db.tasks.splice(stack.db.tasks.indexOf(gorev(stack)), 1); }], true, 2],
-    ['görev açık projeye taşındı', ADMIN, [KUZEY, PUSULA], [(stack) => tasi(stack, ATLAS)], true, 2],
-    ['görev kapalı projeye taşındı', ADMIN, [KUZEY, PUSULA], [(stack) => { tasi(stack, ATLAS); kapali(stack, ATLAS); }], false, 2],
-    ['görev yetkisiz projeye taşındı', YONETICI, [KUZEY, PUSULA], [(stack) => {
+  const kapat = (stack, id) => { stack.db.projects.find(({ ProjectId }) => ProjectId === id).IsActive = false; };
+  const gorev = (stack) => stack.db.tasks.find((row) => row.TaskId === TaskId);
+  // Sistem yöneticisinin yetki özeti projeleri içermez: kapanan projeyi yalnızca bu sorgu gösterir.
+  for (const [ad, sicil, degistir, beklenen] of [
+    ['değişiklik yok', ADMIN, () => {}, true],
+    ['görev silindi', ADMIN, (stack) => { stack.db.tasks.splice(stack.db.tasks.indexOf(gorev(stack)), 1); }, true],
+    ['görev açık projeye taşındı', ADMIN, (stack) => { gorev(stack).ProjectId = ATLAS; }, true],
+    ['görev kapalı projeye taşındı', ADMIN, (stack) => { gorev(stack).ProjectId = ATLAS; kapat(stack, ATLAS); }, false],
+    ['görev yetkisiz projeye taşındı', YONETICI, (stack) => {
       Object.assign(gorev(stack), { ProjectId: ATLAS, CreatedBySicil: DISARIDAN });
       for (const atama of stack.db.taskAssignees) if (atama.TaskId === TaskId) atama.Sicil = DISARIDAN;
-    }], false, 4],
-    ['seçilen proje kapandı', ADMIN, [KUZEY, PUSULA], [(stack) => kapali(stack, PUSULA)], false, 2],
-    ['seçilen proje okuma sırasında kapandı', ADMIN, [KUZEY, PUSULA], [() => {}, (stack) => kapali(stack, PUSULA)], false, 3],
-    ['görev, okuma sırasında açılan projeye taşındı', ADMIN, [KUZEY], [(stack) => { tasi(stack, ATLAS); kapali(stack, ATLAS); }, (stack) => kapali(stack)], true, 3],
-    ['eski proje okuma sırasında yeniden açıldı', ADMIN, [KUZEY], [(stack) => kapali(stack, PUSULA), (stack) => kapali(stack)], true, 3],
-    ['seçilen proje kapanırken görevin projesi açıldı', ADMIN, [KUZEY, PUSULA], [(stack) => tasi(stack, ATLAS), (stack) => kapali(stack, PUSULA)], false, 3]
+    }, false],
+    ['seçilen proje kapandı', ADMIN, (stack) => kapat(stack, PUSULA), false]
   ]) await withStudioStack({ sicil, seed: pusulaKaydi('2026-11-06', TaskId, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps, stack }) => {
-    const { serverContext: { disclosure } } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, kapsam: { tur: 'projeler', kimlikler: secilen } }, componentMeasures: true, sicil, now: deps.now() });
+    const { serverContext: { disclosure } } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, kapsam: { tur: 'projeler', kimlikler: [KUZEY, PUSULA] } }, componentMeasures: true, sicil, now: deps.now() });
     assert.deepEqual(disclosure.formerProjects.projectIds, [PUSULA]);
-    const { sayac, getPool } = gorunurlukHavuzu((sira) => adimlar[sira]?.(stack));
+    degistir(stack);
+    const sorgular = [];
+    const getPool = async () => {
+      const pool = await getSqlPool();
+      return { request() {
+        const request = pool.request();
+        const query = request.query.bind(request);
+        // Görev başlığı her okumada değişse de sonuç ilk okumada kesindir: görünürlüğü etkilemeyen değişiklik beklenmez.
+        request.query = (text) => {
+          if (String(text).startsWith('/* rota-ai-tool:')) { sorgular.push(String(text).split(' ', 2)[1]); stack.db.tasks[0].Title += '.'; }
+          return query(text);
+        };
+        return request;
+      } };
+    };
     assert.equal(await isReportEvidenceVisible({ disclosure, sicil, now: deps.now(), getPool }), beklenen, ad);
-    assert.equal(sayac.okuma, okuma, ad);
+    assert.deepEqual([...new Set(sorgular)], ['rota-ai-tool:report-visibility'], ad);
+    // Değişiklik oturumun yetkisini de değiştirdiyse denetim yeni yetkiyle yinelenir; yinelense de sonuç verir.
+    assert.ok(sorgular.length <= 2, ad);
   });
 });
 
-test('yeniden doğrulama: kayıtlar hiç durulmazsa taslak silinmez, denetim daha sonra yinelenmek üzere ertelenir', async () => {
-  await withStudioStack({}, async ({ deps, stack }) => {
+test('yeniden doğrulama: görünürlük okuması kilitlenmeden çıkamazsa taslak silinmez, yeniden denenebilir yanıt döner', async () => {
+  await withStudioStack({}, async ({ deps }) => {
     const { view } = await generate(deps);
-    const gorev = reportedTask(stack, view);
-    const asil = gorev.Title;
-    const { sayac, getPool } = gorunurlukHavuzu((sira) => { gorev.Title = `${asil} ${sira}`; });
-    const hareketli = { ...deps, evidenceVisible: (options) => isReportEvidenceVisible({ ...options, getPool }) };
-    await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps: hareketli }), 'AI_BUSY');
-    assert.equal(sayac.okuma, 5);
-    gorev.Title = asil;
+    const getPool = async () => {
+      const pool = await getSqlPool();
+      return { request() {
+        const request = pool.request();
+        const query = request.query.bind(request);
+        request.query = (text) => (String(text).startsWith('/* rota-ai-tool:report-visibility */') ? Promise.reject(Object.assign(new Error('deadlock'), { number: 1205 })) : query(text));
+        return request;
+      } };
+    };
+    const kilitli = { ...deps, evidenceVisible: (options) => isReportEvidenceVisible({ ...options, getPool }) };
+    await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps: kilitli }), 'AI_BUSY');
     assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kimlik, view.kimlik);
   });
 });

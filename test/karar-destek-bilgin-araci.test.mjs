@@ -618,17 +618,19 @@ test('okuma bütçesi: iki projede de bulunan görev adı her projede ayrı aran
   const projeler = [project, SEED.projects.find((row) => row !== project)];
   const gorev = 'Ortak Kabul Provası';
   // Kendi işlerinin öngörüsüyle birlikte proje başına: görev araması, öngörü ve istenirse görev ayrıntısı; proje adla verildiyse proje araması da.
-  for (const [ad, adla, ayrinti, gereken] of [['bağlı proje', false, false, 5], ['adla proje', true, false, 7], ['bağlı proje, görev ayrıntısı', false, true, 7], ['adla proje, görev ayrıntısı', true, true, 9]])
+  // Aynı projedeki görevin adı başka harf büyüklüğüyle yazılsa da aynı aramadır: arama, öngörü ve ayrıntı bir kez yapılır.
+  for (const [ad, adla, ayrinti, gereken, adlar = [gorev, gorev], secilen = projeler] of [['bağlı proje', false, false, 5], ['adla proje', true, false, 7], ['bağlı proje, görev ayrıntısı', false, true, 7], ['adla proje, görev ayrıntısı', true, true, 9],
+    ['aynı projede aynı ad, başka yazım', false, true, 4, [gorev, 'ORTAK KABUL PROVASI'], [project, project]]])
     for (const maxTotalCalls of [gereken - 1, gereken]) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
       const seed = decisionSupportSeed(TODAY);
       for (const { ProjectId } of projeler) seed.tasks.find((row) => row.ProjectId === ProjectId).Title = gorev;
-      const bolum = ({ ProjectId, ProjectName }) => ({ operation: 'value', metrics: ['forecast.now', 'task.title'], entities: [{ type: 'project', ...(adla ? { text: ProjectName } : { id: ProjectId }) }, { type: 'task', text: gorev }],
-        population: { tool: 'rota_work_forecast' }, bindings: [{ metric: 'forecast.now', entity: 0 }], ...(ayrinti ? { fields: [{ metric: 'task.title', tool: 'rota_task_detail', path: 'data.task.title' }] } : {}) });
-      const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(projeler[0]), additionalRequests: [bolum(projeler[1])] };
+      const bolum = ({ ProjectId, ProjectName }, sira) => ({ operation: 'value', metrics: [sira ? 'forecast.measured' : 'forecast.now', 'task.title'], entities: [{ type: 'project', ...(adla ? { text: ProjectName } : { id: ProjectId }) }, { type: 'task', text: adlar[sira] }],
+        population: { tool: 'rota_work_forecast' }, bindings: [{ metric: sira ? 'forecast.measured' : 'forecast.now', entity: 0 }], ...(ayrinti ? { fields: [{ metric: 'task.title', tool: 'rota_task_detail', path: 'data.task.title' }] } : {}) });
+      const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(secilen[0], 0), additionalRequests: [bolum(secilen[1], 1)] };
       inner.mock.timers.enable({ apis: ['Date'], now: NOW });
       createAiStack(inner, { sicil: lead, seed });
       const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {
-        messages: buildGroundedContext({ userContent: `${projeler.map((row) => row.ProjectName).join(' ve ')} projelerinde ${gorev} nereye gidiyor?`, now: NOW }).messages,
+        messages: buildGroundedContext({ userContent: `${projeler.map((row) => row.ProjectName).join(' ve ')} projelerinde ${[...new Set(adlar)].join(' ve ')} nereye gidiyor?`, now: NOW }).messages,
         previousAnalysis: adla ? null : normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: projeler.map(({ ProjectId }) => ({ type: 'project', id: ProjectId })) }),
         catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: lead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
       });

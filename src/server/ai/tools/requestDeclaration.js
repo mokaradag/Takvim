@@ -316,6 +316,9 @@ export function metricIdHints(problems, raw) {
   });
 }
 
+/** Varlık adının kimliği: aynı aramayla çözülen iki yazım aynı addır; katalogdan çözülen türlerde ad katalogdakiyle birebir eşleşir. */
+export const entityName = ({ type, text, query }) => (['wbs', 'baseline'].includes(type) ? text : searchText(query));
+
 /**
  * Kabul edilen isteğin kapsam yükümlülükleri, TÜRÜYLE: kullanıcının adlandırdığı ya da kimliğini
  * yazdığı her kayıt (planla tamamlanan istekteki seçici kimlikleri dâhil) ve görev başlığı metni.
@@ -326,7 +329,7 @@ export function namedScope(scope, request, textTrusted) {
   const add = (item) => { if (!next.has(item.key)) next.set(item.key, item); };
   for (const entity of request?.entities || []) {
     const name = typeof entity.query === 'string' && textTrusted(entity.query)
-      ? ['wbs', 'baseline'].includes(entity.type) ? entity.text : searchText(entity.query) : '';
+      ? entityName(entity) : '';
     if (entity.id) add({ key: `${entity.type}#${entity.id}`, type: entity.type, id: entity.id });
     else if (name) add({ key: `${entity.type}:${name}`, type: entity.type, name });
   }
@@ -349,7 +352,7 @@ export function droppedNames(scope, request) {
     : item.id
     ? entities.some((entity) => entity.type === item.type && entity.id === item.id)
     : entities.some((entity) => entity.type === item.type && typeof entity.query === 'string'
-      && item.name === (['wbs', 'baseline'].includes(entity.type) ? entity.text : searchText(entity.query))));
+      && item.name === entityName(entity)));
   return (scope || []).filter((item) => !kept(item)).map((item) => item.key);
 }
 

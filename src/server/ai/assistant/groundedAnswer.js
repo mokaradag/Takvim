@@ -21,7 +21,7 @@ import { invalidArguments, isTurnFatal, TOOL_ERROR_CODES, ToolError } from '../t
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
 import { containmentText, createToolScope, rowIdentityPath } from '../tools/toolScope.js';
 import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseRequestDeclaration, requestEvidence, requestEvidenceReady, requestRepairHint, requestSelections, requestSummary, requestWindow,
-  dependentEntity, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
+  dependentEntity, entityName, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
 import { searchText } from '../tools/rota/taskFacts.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, planningTools, unpackTypedPlan } from '../tools/executionSet.js';
@@ -1663,10 +1663,10 @@ function analysisFitsBudget(turn, requests) {
   // kimliği ancak aynı aramayla çözülüyorsa aynıdır: projedeki kaydın adı, çözüldüğü projeyle birlikte ayırt edilir.
   const taken = new Set(plans.flatMap(({ bound }) => bound.map((entity) => String(entity.bound))));
   const standIns = new Map();
-  const standIn = ({ type, query, text }, project) => {
-    const name = `${type}:${project?.bound ?? ''}:${query || text}`;
+  const standIn = (entity, project) => {
+    const name = `${entity.type}:${project?.bound ?? ''}:${entityName(entity)}`;
     for (let order = 1; !standIns.has(name); order += 1) {
-      const id = type === 'person' ? String(order) : `00000000-0000-4000-8000-${String(order).padStart(12, '0')}`;
+      const id = entity.type === 'person' ? String(order) : `00000000-0000-4000-8000-${String(order).padStart(12, '0')}`;
       if (!taken.has(id)) standIns.set(name, id);
       taken.add(id);
     }

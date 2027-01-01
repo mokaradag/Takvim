@@ -1592,15 +1592,16 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   DROP TABLE #AiScopeProjects;`;
 
 /**
- * Toplanmış rapor kanıtının görünürlüğü. Görevler ve dayanılan projeler birer kez okunur; sonuç yalnızca bu okumadan hesaplanır.
- * Toplu iş tek an değildir: sonucun geçerli olduğu an, `Stamp` değeri aynı gelen iki ardışık okumayla kanıtlanır (bkz.
- * `readReportVisibility`). `Stamp`, okunan satırların sayısı ve `RowVersion` toplamıdır; satır her yazıldığında sürümü büyür.
+ * Toplanmış rapor kanıtının görünürlüğü. Dayanılan bütün proje ve görevler TEK deyimde, `HOLDLOCK` ile okunur: okunan satırlar deyim
+ * bitene kadar değişemez, sonuç bu yüzden tek bir anı anlatır. Kalıcı tabloya başka deyim dokunmaz; okuma bölünürse arada kapanan
+ * proje ya da taşınan görev yanlış karar verdirir. Yalnızca raporun satırları kilitlenir (`FORCESEEK`); kullanıcının kaydıyla
+ * kilitlenme olursa kullanıcı değil bu okuma geri çekilir ve yinelenir.
  * `@projectIds` kapsamda olmalı, `@partialProjectIds` yalnızca açık olmalıdır. Silinmiş görev görünürlük kaybı sayılmaz;
  * `@unitTaskIds` görevlerinde sorumluların kimliği de görünür olmalıdır. İkinci küme, eski projelerden kaydı okunabilenlerdir.
  */
 export const AI_TOOL_REPORT_VISIBILITY_SQL = `/* rota-ai-tool:report-visibility */
   SET NOCOUNT ON;
-  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiReportProjectStates, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportRows, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;
   CREATE TABLE #AiReportProjects(ProjectId uniqueidentifier NOT NULL, Kind varchar(8) NOT NULL, PRIMARY KEY (ProjectId, Kind));
   INSERT #AiReportProjects(ProjectId, Kind)
   SELECT DISTINCT TRY_CONVERT(uniqueidentifier, requested.value), requested.Kind
@@ -1628,33 +1629,41 @@ export const AI_TOOL_REPORT_VISIBILITY_SQL = `/* rota-ai-tool:report-visibility 
   SELECT DISTINCT TRY_CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@scopeTasks, ',')
   WHERE @isAdmin = 0 AND TRY_CONVERT(uniqueidentifier, value) IS NOT NULL;
 
-  SELECT t.TaskId, t.ProjectId, t.CreatedBySicil, r.NeedsIdentity, CONVERT(bigint, t.RowVersion) AS Version
-  INTO #AiReportTasks
-  FROM #AiReportTaskIds r JOIN dbo.MR_Tasks t ON t.TaskId = r.TaskId;
-  SELECT p.ProjectId, p.IsActive, CONVERT(bigint, p.RowVersion) AS Version
-  INTO #AiReportProjectStates
-  FROM (SELECT ProjectId FROM #AiReportProjects UNION SELECT ProjectId FROM #AiReportTasks) relied
-  JOIN dbo.MR_Projects p ON p.ProjectId = relied.ProjectId;
-  SELECT p.ProjectId, CASE WHEN @isAdmin = 1 OR g.CanReadAll = 1 THEN 1 ELSE 0 END AS CanReadAll
+  CREATE TABLE #AiReportRows(Kind varchar(8) NOT NULL, ProjectId uniqueidentifier NOT NULL, IsActive bit NOT NULL, TaskId uniqueidentifier NULL, CreatedBySicil int NULL, NeedsIdentity bit NOT NULL);
+  DECLARE @attempts int = 5;
+  SET DEADLOCK_PRIORITY LOW;
+  WHILE @attempts > 0
+  BEGIN
+    BEGIN TRY
+      INSERT #AiReportRows(Kind, ProjectId, IsActive, TaskId, CreatedBySicil, NeedsIdentity)
+      SELECT r.Kind, r.ProjectId, COALESCE(p.IsActive, 0), NULL, NULL, 0
+      FROM #AiReportProjects r LEFT JOIN dbo.MR_Projects p WITH (HOLDLOCK, FORCESEEK) ON p.ProjectId = r.ProjectId
+      UNION ALL
+      SELECT 'TASK', t.ProjectId, p.IsActive, t.TaskId, t.CreatedBySicil, r.NeedsIdentity
+      FROM #AiReportTaskIds r
+      JOIN dbo.MR_Tasks t WITH (HOLDLOCK, FORCESEEK) ON t.TaskId = r.TaskId
+      JOIN dbo.MR_Projects p WITH (HOLDLOCK, FORCESEEK) ON p.ProjectId = t.ProjectId;
+      SET @attempts = 0;
+    END TRY
+    BEGIN CATCH
+      SET @attempts -= 1;
+      IF ERROR_NUMBER() <> 1205 OR @attempts = 0 THROW;
+    END CATCH;
+  END;
+  SELECT DISTINCT p.ProjectId, CASE WHEN @isAdmin = 1 OR g.CanReadAll = 1 THEN 1 ELSE 0 END AS CanReadAll
   INTO #AiScopeProjects
-  FROM #AiReportProjectStates p LEFT JOIN #AiReportGrants g ON g.ProjectId = p.ProjectId
+  FROM #AiReportRows p LEFT JOIN #AiReportGrants g ON g.ProjectId = p.ProjectId
   WHERE p.IsActive = 1 AND (@isAdmin = 1 OR g.ProjectId IS NOT NULL);
 
   SELECT CASE WHEN EXISTS (
-      SELECT 1 FROM #AiReportProjects r
-      LEFT JOIN #AiReportProjectStates p ON p.ProjectId = r.ProjectId
-      LEFT JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId
-      WHERE (r.Kind = 'SCOPED' AND v.ProjectId IS NULL) OR (r.Kind = 'OPEN' AND COALESCE(p.IsActive, 0) = 0)
-    ) OR EXISTS (
-      SELECT 1 FROM #AiReportTasks t LEFT JOIN #AiScopeProjects v ON v.ProjectId = t.ProjectId
-      WHERE v.ProjectId IS NULL OR (v.CanReadAll = 0 AND (
-        NOT EXISTS (SELECT 1 FROM #AiScopeTaskIds own WHERE own.TaskId = t.TaskId)
-        OR (t.NeedsIdentity = 1 AND (t.CreatedBySicil IS NULL OR t.CreatedBySicil <> @sicil))))
-    ) THEN 0 ELSE 1 END AS Visible,
-    CONCAT((SELECT CONCAT(COUNT(*), ':', SUM(CONVERT(decimal(38, 0), Version))) FROM #AiReportTasks), '|',
-      (SELECT CONCAT(COUNT(*), ':', SUM(CONVERT(decimal(38, 0), Version))) FROM #AiReportProjectStates)) AS Stamp;
-  SELECT r.ProjectId FROM #AiReportProjects r JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId AND v.CanReadAll = 1 WHERE r.Kind = 'FORMER';
-  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiReportProjectStates, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;`;
+      SELECT 1 FROM #AiReportRows r LEFT JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId
+      WHERE (r.Kind = 'OPEN' AND r.IsActive = 0) OR (r.Kind IN ('SCOPED', 'TASK') AND v.ProjectId IS NULL)
+        OR (r.Kind = 'TASK' AND v.CanReadAll = 0 AND (
+          NOT EXISTS (SELECT 1 FROM #AiScopeTaskIds own WHERE own.TaskId = r.TaskId)
+          OR (r.NeedsIdentity = 1 AND (r.CreatedBySicil IS NULL OR r.CreatedBySicil <> @sicil))))
+    ) THEN 0 ELSE 1 END AS Visible;
+  SELECT r.ProjectId FROM #AiReportRows r JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId AND v.CanReadAll = 1 WHERE r.Kind = 'FORMER';
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportRows, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;`;
 
 /**
  * Aşama 4I-A — Çok projeli rapor seçicilerini (1–25 proje: GUID, kod veya ad) tek sorguda çözer.
