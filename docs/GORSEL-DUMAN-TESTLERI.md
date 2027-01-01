@@ -339,6 +339,18 @@ Açık/koyu tema, normal/büyütülmüş yazı ve 1440/1280/760 piksel genişlik
   görün.
 - Sekmeyi arka plana alın: yoklama durmalı, geri dönünce hemen tazelenmelidir.
 
+## Bilgin'de sesle yazma
+
+Gerçek mikrofon, HTTPS adresi ve kurum içi konuşma modeliyle yapın.
+
+- Mikrofona basın, izin verin, konuşun ve **Bitir**'e basın. Metin yazma alanına gelmeli, **gönderilmemeli**; düzeltip gönderin.
+- Yarım bir taslağın ortasına imleci koyup konuşun: metin oraya girmeli, taslak değişmemeli.
+- Kayıtta **Vazgeç** ve Esc; çeviri sürerken **Vazgeç**. Tarayıcı sekmesindeki kayıt işareti her durumda sönmeli.
+- İzni reddedin, mikrofonu çıkarın, hiç konuşmadan bitirin: her biri nedenini yazmalı, taslak durmalı.
+- 2 dakika konuşun: son 20 saniyede kalan süre yazmalı, kayıt kendiliğinden bitmeli ve metnin sonu da gelmeli.
+- Görev kodu, tarih, kişi adı, kısaltma ve İngilizce terim söyleyin; yanlış yazılanları not edin.
+- Ayarlar › Yapay zekâ'da üç satırın her seçeneğini iki temada ve telefonda deneyin.
+
 ## Kanban sorumlu süzgeci ve hedef sıralaması
 
 - Sorumlu seçicisi Direktörlük/Müdürlük/Birim ile **aynı satırda** olmalı.

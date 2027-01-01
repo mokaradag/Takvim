@@ -13,7 +13,7 @@ import { ServerPersistenceError } from '../errors.js';
 import { getTrustedCurrentSicil } from '../identity/currentUserProvider.js';
 import { boundedExecutor } from '../observability/boundedExecution.js';
 import { readAiConfig, requireAiAvailable } from './aiConfig.js';
-import { aiValidationBudgetMs, createAiDeadline, raceWithAbort } from './aiDeadline.js';
+import { AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS, aiValidationBudgetMs, createAiDeadline, raceWithAbort, withinDeadline } from './aiDeadline.js';
 import { AiError } from './aiErrors.js';
 import { describeAiProbe } from './aiProbeProfile.js';
 import { createAiSqlGate } from './aiSqlGate.js';
@@ -184,6 +184,19 @@ async function throughGate(gate, sicil, signal, work) {
  */
 export async function assertAiDirectoryMember(sicil, { signal = null } = {}) {
   await throughGate(directoryGate, sicil, signal, (executor) => requireDirectoryMember(executor, sicil));
+}
+
+function directoryTimeout() {
+  return new ServerPersistenceError(
+    'DATABASE_UNAVAILABLE',
+    'Kurumsal personel kaynağı süre sınırında yanıt vermedi. Biraz sonra yeniden deneyin.',
+    { details: { reason: 'DIRECTORY_PREFLIGHT_TIMEOUT' } }
+  );
+}
+
+/** Rehber üyeliği, kapının kendi süre sınırıyla; istek gövdesi ya da konuşma okunmadan ÖNCE. */
+export function verifyAiDirectoryMember(sicil, signal) {
+  return withinDeadline(AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS, signal, (scoped) => assertAiDirectoryMember(sicil, { signal: scoped }), directoryTimeout);
 }
 
 export function resetAiDirectoryGateForTests() {

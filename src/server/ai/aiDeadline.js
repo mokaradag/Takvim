@@ -146,6 +146,21 @@ export function raceWithAbort(work, signal) {
     .finally(() => signal.removeEventListener('abort', onAbort));
 }
 
+/** Süre sınırlı bekleme; istemcinin iptali iptal, sürenin dolması `onTimeout()` olarak bildirilir. */
+export async function withinDeadline(timeoutMs, signal, work, onTimeout) {
+  const deadline = createAiDeadline({ timeoutMs, parentSignal: signal });
+  try {
+    return await raceWithAbort(() => work(deadline.signal), deadline.signal);
+  } catch (error) {
+    const failure = deadline.failure();
+    if (failure?.code === AI_ERROR_CODES.AI_CANCELLED) throw failure;
+    if (failure) throw onTimeout();
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
+}
+
 /** İptal edilebilir bekleme; her iki yolda da zamanlayıcı ve dinleyici temizlenir. */
 export function abortableDelay(ms, signal) {
   if (signal.aborted) return Promise.reject(signal.reason);

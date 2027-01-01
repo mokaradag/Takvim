@@ -25,7 +25,7 @@ Mevcut kök yükleme sırası:
 15. `src/app/styles/stage.css` — tam ekran sahne: açılış perdesi, karşılama, veri kaynağı seçimi ve günün özeti.
 16. `src/app/styles/experience.css` — veri kipi anahtarı, yapay zekâ erişimi ve yardım yüzeyleri.
 
-`src/app/styles/assistant.css` Rota AI bileşeniyle (kullanıcıya “Bilgin” olarak gösterilir) birlikte yüklenir: tam sayfa ve dok, karşılama, konuşma geçmişi, yazma alanı, güvenli Markdown yanıt sunumu, grafikler ve kaynak kartları. Kenar çubuğundaki düğmenin biçimi `shell.css`, işaretin biçimi `components.css` içindedir; Bilgin modülü yüklenmeden de çizilirler.
+`src/app/styles/assistant.css` Rota AI bileşeniyle (kullanıcıya “Bilgin” olarak gösterilir) birlikte yüklenir: tam sayfa ve dok, karşılama, konuşma geçmişi, yazma alanı, güvenli Markdown yanıt sunumu, grafikler ve kaynak kartları. Kenar çubuğundaki düğmenin biçimi `shell.css`, işaretin biçimi `components.css` içindedir; Bilgin modülü yüklenmeden de çizilirler. Sesle yazmanın penceresi, çizimleri ve mikrofon düğmesi `src/app/styles/voice-input.css` içindedir ve aynı modülle yüklenir.
 
 Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosyası şunları kapsar. Aşama çizgisi, belge ve panel yerleşimi, büyüyen belge geçişi, zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
 
@@ -60,6 +60,7 @@ Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosya
 | Tek seçim (`.seg`), aç/kapa anahtarı (`.switch-track`, `.toggle-field`) ve seçili süzgeç düğmeleri | `src/app/styles/components.css` |
 | Kenar çubuğunun fare/klavye ile genişlemesi, sabitleme | `src/app/styles/shell.css` |
 | Bilgin'in sayfası ve doku, karşılaması, geçmişi, konuşması, yazma alanı, yanıt Markdown'ı ve grafikleri (`.rota-assistant*`, `.rota-week*`, `.assistant-md*`, `.assistant-chart*`) | `src/app/styles/assistant.css` |
+| Sesle yazma (`.voice-*`): mikrofon düğmesi, üç pencere ve üç ses çizimi | `src/app/styles/voice-input.css` |
 | Bilgin işareti (`.assistant-mark*`) | `src/app/styles/components.css` |
 | Kenar çubuğundaki **Ara** ve **Bilgin** ikilisi (`.sidebar-ask*`, `.assistant-launcher*`) | `src/app/styles/shell.css` |
 | Yönetici Rapor Stüdyosu (`.ers-*`): yapılandırma, üretim, belge tuvali, düzenleyici, inceleme/onay, indirme | `src/app/styles/executive-report.css` |
@@ -164,6 +165,7 @@ Bilgin (`assistant.css`, `features/ai/assistant/`) uygulamanın bir sayfasıdır
 - **Kişi fotoğrafı** (`yanitKisileri.jsx`): ortak `Avatar` ve kişi rehberi kullanılır; kişi yalnız kesinse çözülür. Ad yanında yazdığı için fotoğraf yardımcı teknolojiden gizlidir.
 - **Konuşma:** okuma sütunu 760 pikseldir. Soru zeminiyle, yanıt belge gibi dizilir; yanıt kartı yoktur. Künye (dayanak, veri zamanı, kaynaklar, kopyalama) yanıtın altında tek satırdır.
 - **Yazma alanı:** tek kutu. Bilgi kaynağı, serbest metin onayı ve derin düşünme tek etiketin menüsündedir; menüde yalnız kullanılabilen seçenekler bulunur. Gönder ve Durdur aynı 34 px yuvayı paylaşır.
+- **Sesle yazma** (`assistant/voice/`): kipli bir katmandır (`--z-modal`, odak tuzağı). Varsayılan pencere yeni bir kutu açmaz, yazma alanının yerini ve genişliğini alır; konumu her karede doğrudan stile yazılır, React yeniden çizmez. Çizimler mikrofonun gerçek düzeyinden gelir ve doğrudan DOM'a yazılır: kayıt yokken hiçbir şey kıpırdamaz. Çeviri sürerken konuşma izi ince bir çizgiye iner ve üzerinden ışık geçer; taş, Bilgin'in yedi noktasına döner. Turuncu yalnız kaydın sürdüğünü gösteren noktadadır ve yanında yazısı vardır. Hareketi azaltma tercihinde geçişler ve çalışma hareketi durur; ses çizimi, mikrofonun duyduğunu gösterdiği için sürer.
 - **Tablo sayfası** (`AnswerSheet.jsx`, `yanitTablosu.js`): ölçüt ve görünüm seçimi üstte, tablo her zaman altta, kaynak en sondadır. Hücre anlamıyla çizilir: durum ve öncelik simgesi, kişi, gecikme süresi, oran çubuğu. Sütunlar sunucunun yazdığı başlıklarla **tam eşitlikle** tanınır (`domain/ai/answerLabels.js`); soru ya da yanıt metninde sözcük aranmaz. Tanınmayan sütun düz metindir.
 - **Kart başlığı** (`CardTitle.jsx`): simge, üst satırdaki tür adıyla aynı hizada 15 pikseldir; başlığın önüne geçmez.
 - **Grafikler** (`AnswerChart.jsx`, `grafik/`, `grafikGeometrisi.js`): değer işaretin yanında, seri adı çizginin ucunda yazar; aynı sayı ikinci kez yazılmaz. Turuncu kesik çizgi yalnız bugünü gösterir. Kırmızı tonu yalnız gecikme taşır. Eksik değer sıfır gibi çizilmez.

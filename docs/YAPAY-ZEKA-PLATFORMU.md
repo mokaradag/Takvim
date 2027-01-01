@@ -94,8 +94,8 @@ Tarayıcı ──► /api/mergen-rota/ai/*  (Node çalışma zamanı, önbelleks
 | `src/server/ai/aiCredentialService.js` | Kişisel anahtar kaydı/kaldırma ve çalışma zamanı kimlik bilgisi çözümü |
 | `src/server/ai/admissionController.js` | Sınırlı eşzamanlılık, sıra ve geri basınç |
 | `src/server/ai/aiDeadline.js` | Tek sinyalde süre sınırı + iptal, iptal edilebilir bekleme |
-| `src/server/ai/providers/openAiCompatibleProvider.js` | OpenAI uyumlu HTTP bağdaştırıcısı (sohbet, model listesi, `/embeddings`, Cohere/Jina uyumlu `/rerank`) ve durum → hata eşlemesi |
-| `src/server/ai/aiGateway.js` | Sohbet tamamlama, kişisel anahtar doğrulaması, gömme ve yeniden sıralama (`embedTexts`, `rerankTexts`) |
+| `src/server/ai/providers/openAiCompatibleProvider.js` | OpenAI uyumlu HTTP bağdaştırıcısı (sohbet, model listesi, `/embeddings`, Cohere/Jina uyumlu `/rerank`, `/audio/transcriptions`) ve durum → hata eşlemesi |
+| `src/server/ai/aiGateway.js` | Sohbet tamamlama, kişisel anahtar doğrulaması, gömme, yeniden sıralama ve yazıya çevirme (`embedTexts`, `rerankTexts`, `transcribeAudio`) |
 | `src/server/ai/modelRegistryLoader.js`, `defaultModelRegistry.js` | Model kaydının yüklenmesi ve varsayılan eşleme (veri) |
 | `src/server/ai/aiTelemetry.js`, `aiHealth.js` | Telemetri, sağlık bileşeni ve entegrasyon kartı |
 | `src/server/ai/aiDiagnosticProbe.js`, `aiProbeProfile.js` | Sabit istemli Aşama 1 bağlantı sınaması; sınama profilinin kullanılabilirliği ve sunucu süre bütçesi |
@@ -105,6 +105,7 @@ Tarayıcı ──► /api/mergen-rota/ai/*  (Node çalışma zamanı, önbelleks
 | `src/domain/ai/eventStreamParser.js`, `assistantContract.js` | Sunucu ve tarayıcının ortak olay akışı çözücüsü; Rota AI protokol sabitleri, sınırlar, ileti normalleştirme ve başlık (saf) |
 | `src/server/ai/assistant/*` | Rota AI hizmeti, konuşma deposu (0017), sunucuya ait yönerge ve bağlam, tek üretim kaydı, akış yanıtı |
 | `src/features/ai/assistant/*` | Rota AI paneli, istemci ve akış çözücüsü, durum makinesi, güvenli Markdown, sunum ve etkileşim kuralları |
+| `src/domain/ai/speechInput.js`, `src/server/ai/assistant/speechTranscription.js`, `src/features/ai/assistant/voice/*` | Sesle yazma: ortak ses sözleşmesi ve sınırları, sunucu akışı, tarayıcıda kayıt ve pencere (§18.18) |
 | `src/server/ai/tools/*` | Aşama 3: araç kayıt defteri, katı bağımsız değişken doğrulaması, sınırlı yürütücü, araç SQL kapısı, kanıt defteri ve 20 salt okunur alan aracı (tek SQL sahibi `rota/rotaToolStore.js`) |
 | `src/domain/ai/evidenceContract.js`, `src/server/ai/assistant/grounded*.js` | Aşama 3: ortak kanıt/atıf sözleşmesi; sunucuya ait yönerge ve doğrulanan, sınırlı araç döngüsü |
 | `src/domain/ai/semanticContract.js`, `semanticEvaluation.js` | Aşama 4A: anlamsal sözleşme (model çıktısı doğrulaması, katalog, parmak izi, sıralama) ve değerlendirme (kıyas kümesi, ölçüler, sınırlı koşucu) |
@@ -342,7 +343,7 @@ Aşama 1'de yalnızca `chat.fast` kullanılır (bağlantı sınaması). Aşama 4
 Aşama 3'te Rota verisi araçları açıkken Standart kip `chat.tools`, Derin
 düşünme `chat.tools.reasoning` ile çalışır; kipin araç profili yoksa o kip
 Rota verisi seçiliyken `unavailable` verir; kullanıcı Genel sohbet seçerse
-genel sohbet profilini kullanır. Diğer profiller sonraki aşamaların sözleşmesidir.
+genel sohbet profilini kullanır. `speech.stt` sesle yazmada kullanılır (§18.18). Diğer profiller sonraki aşamaların sözleşmesidir.
 
 Rapor oluşturma ve düzeltme üç profille çalışır; yönetici Stüdyoda Hızlı, Dengeli (varsayılan) ya da Güçlü seçer.
 Güçlü, `report.writer` ile `DeepSeek-V4.1-Flash-1214` modelini çağırır. **Hızlı ve Dengeli için kayda satır eklemek
@@ -640,7 +641,7 @@ yapılandırılmış günlüğü ve kanonik temizleyiciyi kullanır.
   `ai.api.credential.delete`, `ai.api.credential.validate`, `ai.api.probe`
   (uçlar); `ai.request` (sıra dâhil uçtan uca), `ai.queue.wait`,
   `ai.provider.chat`, `ai.provider.models`, `ai.provider.embeddings`,
-  `ai.provider.rerank`, `ai.credential.validate`, `ai.semantic.retrieve`
+  `ai.provider.rerank`, `ai.provider.transcription`, `ai.credential.validate`, `ai.semantic.retrieve`
   (anlamsal aday keşfi; içeriksiz). Adlar
   `api.` ile başlamaz: yavaş model yanıtları olağan uç gecikmesi uyarılarını
   (API P95) kirletmez.
@@ -1186,6 +1187,7 @@ arayüzün gönderdiği konuşma bilgisinden alınmaz.
 | `/api/mergen-rota/ai/assistant/conversations/before/{imleç}` | `GET` | Sonraki sayfa (anahtar kümesi imleci; sorgu dizesi kullanılmaz) |
 | `/api/mergen-rota/ai/assistant/conversations/{id}` | `GET` | Konuşma ve iletileri (en fazla 100 ileti) |
 | `/api/mergen-rota/ai/assistant/conversations/{id}` | `DELETE` | Konuşmayı iletileriyle siler (aynı kaynak) |
+| `/api/mergen-rota/ai/assistant/transcriptions` | `POST` | Kaydı yazıya çevirir ve metni döner; konuşmaya yazmaz (aynı kaynak, bkz. [§18.18](#1818-sesle-yazma-konuşmadan-metne)) |
 | `/api/mergen-rota/ai/assistant/turns` | `POST` | Yeni tur, aynı turun yeniden gönderimi ya da yanıtsız son turun yeniden denenmesi; yanıt akıştır (aynı kaynak) |
 
 Yeni konuşma ayrı bir uçla açılmaz: `conversationId: null` ile gönderilen ilk
@@ -1815,10 +1817,68 @@ temeli gevşetmeden eklemelidir.
 - anlamsal gösterim, vektör arama, yeniden sıralama, RAG — Aşama 4;
 - yapay zekâ eliyle görev oluşturma, düzenleme, atama, durum/tarih değiştirme,
   onay ya da kayıt — Aşama 5;
-- ses (STT/TTS), görsel girdi ve görsel üretimi — Aşama 6;
+- metinden konuşma (TTS), görsel girdi ve görsel üretimi — Aşama 6 (konuşmadan metne sonradan eklendi, §18.18);
 - kritik yol (CPM) yorumlama; genel internet araması;
 - konuşmayı yeniden adlandırma, yönetici erişimi, konuşma dışa aktarma;
 - birden çok uygulama örneği arasında paylaşılan kapasite ve üretim kaydı.
+
+### 18.18 Sesle yazma (konuşmadan metne)
+
+Kullanıcı konuşur, metin yazma alanına gelir, kullanıcı düzeltir ve kendisi gönderir. **Döküm hiçbir zaman kendiliğinden
+gönderilmez** ve hiçbir konuşmaya yazılmaz. Arayüz davranışı [Arayüz Davranışları · Sesle yazma](ARAYUZ-DAVRANISLARI.md#sesle-yazma)
+bölümündedir.
+
+**Akış**
+
+1. Tarayıcı `MediaRecorder` ile kaydeder, 16 kHz tek kanal 16 bit PCM WAV'a çevirir, baştaki ve sondaki sessizliği atar.
+   Konuşma yoksa istek göndermez.
+2. WAV gövdesi `POST …/assistant/transcriptions` ucuna gider. Yeni uç gereklidir: tur ucu yalnız JSON kabul eder, 64 KiB ile sınırlıdır ve
+   konuşmaya yazar.
+3. Sunucu sırayla denetler: aynı kaynak → güvenilir Sicil → rehber üyeliği → kullanıcının tek çeviri hakkı → ortam türü ve boyut → WAV
+   başlığı, kodlama ve süre.
+4. Ağ geçidi `speech.stt` profilini model kaydından çözer. Kapasite kirası, süre sınırı, iptal, kimlik bilgisi ve telemetri gömme
+   çağrısıyla aynı yoldan geçer.
+5. Bağdaştırıcı `POST {taban}/audio/transcriptions` çağrısını yapar: `file`, `model`, `language=tr`. Yalnız ortak sözleşmenin alanları
+   kullanılır; `prompt`, `temperature` ya da `vad_filter` gönderilmez.
+6. Yanıt yalnız `{ "text": "…" }` taşır.
+
+Ayrı bir özellik anahtarı yoktur: profil etkin bir modele bağlıysa hazırlık yanıtındaki `speech.available` açılır, değilse mikrofon
+görünmez. Yeni bağımlılık, tablo, geçiş, arka plan işi ya da dış hizmet yoktur.
+
+**Sınırlar** (`src/domain/ai/speechInput.js`; tarayıcı da okur, bağlayıcı olan sunucudur)
+
+| Sınır | Değer |
+| --- | --- |
+| Ortam türü | Yalnız `audio/wav`; 16 kHz, tek kanal, 16 bit PCM, ek bölümsüz |
+| Süre | En çok 120 sn (+2 sn durdurma payı), en az 0,1 sn |
+| Gövde | 3.904.044 bayt; bildirilen boyut aşıyorsa hiç okunmaz, bildirilmemişse sınırda kesilir |
+| Gövde okuma süresi | 60 sn |
+| Eşzamanlılık | Kullanıcı başına 1, süreç başına 24 kayıt; dolunca `AI_BUSY`. Sağlayıcı çağrısı ayrıca §6 sınırlarına tabidir |
+| Model süresi | `speech.stt` profilinin `timeoutMs` değeri, yoksa `MERGEN_ROTA_AI_REQUEST_TIMEOUT_MS` |
+| Döküm | En çok 8.000 karakter; uzunu, modelin kendini yinelemesi sayılır ve reddedilir |
+
+**Güvenlik ve gizlilik**
+
+- Ses yalnız isteğin ömrü boyunca bellektedir: dosyaya, veritabanına, günlüğe yazılmaz. Geçici dosya yoktur; başarı, hata, iptal ve süre
+  aşımında başvuru bırakılır. Döküm de günlüğe ve ölçüme yazılmaz.
+- Kimliği doğrulanmamış isteğin gövdesi okunmaz. Tarayıcı bağlantıyı keserse sağlayıcı çağrısı da iptal edilir.
+- Hata yanıtları kararlı kod ve Türkçe ileti taşır; adres, model adı ve sağlayıcı gövdesi taşımaz.
+- Döküm güvenilmez model çıktısıdır: denetim imleri atılır, düz metin olarak yazma alanına girer.
+- Ölçümler: `ai.api.assistant.transcription` (ucun tamamı), `ai.provider.transcription` (sağlayıcı çağrısı), `ai.queue.wait`.
+
+**Kurulumda gerekenler**
+
+1. Taban adresin `POST /audio/transcriptions` yolunu sunduğunu, kayıttaki `whisper-large-v3` adıyla doğrulayın. Konuşma modeli başka bir
+   adresteyse kurum içi ağ geçidinde bu yola bağlanmalıdır; Rota ikinci bir adres tanımaz.
+2. Rota'yı HTTPS ile yayımlayın ve vekildeki gövde sınırını verin ([Nginx](NGINX-ROTA-ON-EKI.md)).
+3. 30 saniyeden uzun bir kaydı deneyin: bazı Whisper sunucuları uzun sesi bölmez ve yalnız ilk 30 saniyeyi yazar.
+4. Özel adlar, görev kodları ve gürültülü ortamla kabul denemesi yapın.
+
+Ölçümler, denenenler ve DENENMEDİ sayılanlar
+[Birleşik Deneyim Yol Haritası · Aşama 8](BIRLESIK-DENEYIM-YOL-HARITASI.md) bölümündedir.
+
+**Metinden konuşma (TTS) kapsam dışıdır.** Kayıttaki `speech.tts.*` profilleri hiçbir kod tarafından kullanılmaz; uç, ayar, düğme ya da
+ses çalma yoktur. Ayrı bir tasarım ve uygulama aşaması gerektirir.
 
 ### İnceleme düzeltmeleri — 29.09.2026
 

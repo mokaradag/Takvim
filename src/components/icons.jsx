@@ -150,6 +150,7 @@ export const Icons = {
   ArrowUp: (p) => <Icon {...p} d='<path d="M12 19V5M5 12l7-7 7 7"/>' />,
   ArrowDown: (p) => <Icon {...p} d='<path d="M12 5v14M19 12l-7 7-7-7"/>' />,
   Stop: (p) => <Icon {...p} d='<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>' />,
+  Mic: (p) => <Icon {...p} d='<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/>' />,
   History: (p) => <Icon {...p} d='<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7.5V12l3 2"/>' />,
   Maximize: (p) => <Icon {...p} d='<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>' />,
   Minimize: (p) => <Icon {...p} d='<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>' />,

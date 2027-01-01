@@ -27,6 +27,11 @@ const MONTH = [...[8, 19, 30].map((y) => ['rule', 0, y, 72, 1]), ...[1, 2, 3, 4,
 // Bilgin çizimlerinin ortak öğesi: zeminli soru ve altındaki yanıt satırları.
 const turn = (x, y, width, count, step = 5) => [['soft', x, y, width, 7], ...rows(x, y + 11, width - 6, count, step)];
 
+// Sesle yazma çizimlerinin ortak öğeleri: konuşmanın izi ve yazma kutusu.
+const trace = (x, y, heights, step = 3) => heights.map((height, index) => ['mark', x + index * step, y - height / 2, step - 1, height]);
+const SPEECH = [3, 7, 11, 6, 9, 13, 8, 2, 2, 6, 12, 9, 5];
+const composerBox = [['sheet', 4, 10, 64, 26], ['line', 9, 16, 30, 2]];
+
 // Tablo çizimlerinin ortak satırları.
 const tableRows = (y, count) => Array.from({ length: count }, (_, row) => [
   ['none', 5, y + row * 7, 4, 4], ['line', 12, y + 1 + row * 7, 24, 2], ['line', 41, y + 1 + row * 7, 10, 2], ['line', 56, y + 1 + row * 7, 11, 2]
@@ -96,6 +101,15 @@ const PREVIEWS = {
   adimIzi: [['mark', 6, 7, 7, 7], ['line', 18, 9, 34, 3], ...[0, 1, 2].flatMap((row) => [['mark', 18, 20 + row * 7, 3, 3], ['line', 25, 20 + row * 7, [28, 22, 25][row], 2]])],
   tekSatir: [['mark', 6, 19, 7, 7], ['line', 18, 21, 34, 3]],
   dolanTas: [['mark', 8, 12, 9, 9], ['mark', 19, 12, 9, 9], ['soft', 8, 23, 9, 9], ['none', 19, 23, 9, 9], ['line', 36, 17, 28, 3], ['line', 36, 24, 15, 2]],
+  sesAlanda: [...rows(6, 5, 50, 2, 6), ['sheet', 4, 20, 64, 22], ...trace(9, 28, SPEECH.map((height) => height * 0.8)), ['rule', 48, 28, 16, 1], ['line', 9, 36, 10, 2], ['mark', 54, 35, 10, 4]],
+  sesPencerede: [...rows(4, 5, 64, 6), ['sheet', 13, 6, 46, 34], ...trace(17, 18, SPEECH), ['line', 18, 33, 9, 2], ['mark', 44, 32, 11, 4]],
+  sesSahnede: [['soft', 0, 0, 72, 46], ['line', 31, 6, 10, 4], ...trace(11, 23, [...SPEECH, 10, 6, 11, 4], 3), ['mark', 32, 35, 8, 8]],
+  konusmaIzi: [...trace(5, 23, [4, 10, 18, 12, 22, 16, 8, 2, 2, 9, 20, 26, 15, 7], 3.5), ['rule', 54, 23, 13, 1]],
+  dinleyenTas: [[32, 5], [45, 11], [48, 25], [39, 35], [25, 35], [16, 25], [19, 11]].map(([x, y]) => ['mark', x, y, 8, 7]),
+  sesDuzeyi: [['rule', 5, 22.5, 62, 1], ['soft', 9, 19, 14, 8], ['soft', 49, 19, 14, 8], ['mark', 17, 19, 38, 8]],
+  mikrofonYaninda: [...composerBox, ['line', 9, 28, 14, 3], ['soft', 47, 26, 7, 7], ['mark', 57, 26, 7, 7]],
+  mikrofonYerinde: [...composerBox, ['line', 9, 28, 14, 3], ['mark', 57, 26, 7, 7]],
+  mikrofonAdiyla: [...composerBox, ['line', 9, 28, 10, 3], ['soft', 33, 26, 21, 7], ['line', 40, 28.5, 11, 2], ['mark', 57, 26, 7, 7]],
   kararUfuk: [['mark', 5, 4, 34, 3], ['sheet', 5, 10, 62, 22], ['soft', 36, 14, 31, 14], ['rule', 36, 10, 1, 22], ...[[9, 26], [15, 24], [21, 21], [27, 19], [33, 17]].map(([x, y]) => ['mark', x, y, 4, 2]), ...[[41, 18], [49, 19], [57, 20]].map(([x, y]) => ['line', x, y, 4, 2]), ...rows(5, 36, 28, 2, 5), ...rows(39, 36, 28, 2, 5)],
   kararDefter: [['sheet', 4, 4, 22, 9], ...[0, 1, 2, 3].flatMap((row) => [['mark', 7, 7 + row * 10, 3, 3], ['line', 13, 7.5 + row * 10, [10, 12, 9, 11][row], 2]]), ['sheet', 30, 4, 38, 38], ['mark', 34, 8, 22, 3], ['soft', 34, 15, 30, 16], ['line', 34, 35, 13, 3]],
   kararPano: [['mark', 5, 4, 12, 3], ['line', 22, 4, 12, 3], ['line', 39, 4, 12, 3], ['rule', 5, 9, 62, 1], ['sheet', 5, 13, 39, 14], ['sheet', 47, 13, 20, 14], ['sheet', 5, 30, 20, 12], ['sheet', 28, 30, 39, 12], ['mark', 9, 17, 14, 2], ['mark', 51, 17, 9, 2], ['mark', 9, 34, 9, 2], ['mark', 32, 34, 14, 2]],

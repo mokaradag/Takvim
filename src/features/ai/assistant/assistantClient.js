@@ -12,6 +12,7 @@ import {
 import { createEventStreamParser } from '../../../domain/ai/eventStreamParser.js';
 import { normalizeEvidenceList } from '../../../domain/ai/evidenceContract.js';
 import { normalizeEvidenceCards } from '../../../domain/ai/evidenceCards.js';
+import { SPEECH_INPUT } from '../../../domain/ai/speechInput.js';
 import { publicRotaPath } from '../../../lib/publicPath.js';
 import { requestJson } from '../../shared/jsonRequest.js';
 
@@ -40,6 +41,8 @@ export const ASSISTANT_STREAM_INACTIVITY_MS = 45000;
 export const ASSISTANT_STREAM_PROGRESS_MS = ASSISTANT_MAX_NO_PROGRESS_MS;
 /** Tek olayın istemci üst sınırı (kayıtlı yanıtın yeniden oynatılması tek olaydır). */
 const MAX_STREAM_EVENT_CHARS = 1024 * 1024;
+/** Sunucu işi kendi süre sınırıyla bitirir; tarayıcı ondan sonra vazgeçer. */
+const CLIENT_MARGIN_MS = 5000;
 export const ASSISTANT_INVALID_RESPONSE = 'INVALID_RESPONSE';
 
 const KNOWN_EVENTS = new Set(Object.values(ASSISTANT_STREAM_EVENTS));
@@ -86,6 +89,10 @@ function isReadiness(value) {
     && Number.isSafeInteger(value.limits.maxConversationMessages) && value.limits.maxConversationMessages > 0;
 }
 
+/** Yazıya çevirme isteğe bağlıdır: tanınmayan bildirim onu kapalı sayar, Bilgin'i kapatmaz. */
+export const speechTimeoutMs = (readiness) => (readiness?.speech?.available === true && Number.isSafeInteger(readiness.speech.timeoutMs)
+  && readiness.speech.timeoutMs > 0 ? readiness.speech.timeoutMs + CLIENT_MARGIN_MS : null);
+
 const sameId = (left, right) => typeof left === 'string' && typeof right === 'string' && left.toLowerCase() === right.toLowerCase();
 
 async function expectPayload(pending, isValid) {
@@ -129,6 +136,14 @@ export function deleteAssistantConversationRequest(conversationId, options = {})
     requestJson(`${BASE}/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE' }, options),
     // Başarı yalnızca İSTENEN konuşmanın silindiğini söyleyen yanıttır.
     (response) => response.deleted === true && sameId(response.conversationId, conversationId)
+  );
+}
+
+/** Kaydı yazıya çevirir. Metin yalnızca döner: hiçbir konuşmaya yazılmaz ve gönderilmez. */
+export function transcribeSpeechRequest(wav, options = {}) {
+  return expectPayload(
+    requestJson(`${BASE}/transcriptions`, { method: 'POST', headers: { 'content-type': SPEECH_INPUT.mediaType }, body: wav }, options),
+    (response) => typeof response.text === 'string'
   );
 }
 

@@ -585,7 +585,7 @@ export function createAiGateway({
   }
 
   /**
-   * Gömme ve yeniden sıralama çağrısı. `completeChat` ile aynı sıra ve
+   * Gömme, yeniden sıralama ve yazıya çevirme çağrısı. `completeChat` ile aynı sıra ve
    * güvenceler geçerlidir: güvenilir Sicil → rehber üyeliği → yapılandırma →
    * girdi → profil ve yetenek → kapasite kirası (modelin `maxConcurrency`
    * sınırı dâhil) → süre sınırı → kimlik bilgisi → sağlayıcı; kira ve süre
@@ -749,6 +749,24 @@ export function createAiGateway({
       request: (provider, base, route, input) => provider.rerank({ ...base, ...input })
     });
     return { scores: response.scores, ...call };
+  }
+
+  /**
+   * Kaydı `speech.stt` yeteneği taşıyan profille yazıya çevirir. Ses çağıran tarafından doğrulanmıştır (`speechInput`);
+   * burada tutulmaz, günlüğe ya da ölçüme yazılmaz. `text` güvenilmez model çıktısıdır: yalnızca kullanıcının
+   * düzenleyebileceği taslak metindir.
+   */
+  async function transcribeAudio({ profile, audio, language, signal = null }) {
+    const { response, ...call } = await semanticCall({
+      profile,
+      capability: AI_CAPABILITIES.SPEECH_TO_TEXT,
+      operation: 'ai.provider.transcription',
+      signal,
+      fixed: false,
+      prepare: () => ({ audio, language }),
+      request: (provider, base, route, input) => provider.transcribe({ ...base, ...input })
+    });
+    return { text: response.text, ...call };
   }
 
   /**
@@ -1336,5 +1354,5 @@ export function createAiGateway({
     }
   }
 
-  return { completeChat, streamChat, runToolSession, validatePersonalCredential, embedTexts, embedServerCatalogue, rerankTexts };
+  return { completeChat, streamChat, runToolSession, validatePersonalCredential, embedTexts, embedServerCatalogue, rerankTexts, transcribeAudio };
 }

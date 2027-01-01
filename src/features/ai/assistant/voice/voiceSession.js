@@ -1,0 +1,159 @@
+import { aiErrorDefinition, isAiErrorCode } from '../../../../domain/ai/aiErrorCatalog.js';
+import { SPEECH_INPUT } from '../../../../domain/ai/speechInput.js';
+import { aiFailureMessage } from '../../aiPresentation.js';
+import { canRecord, openRecorder, speechWav } from './voiceRecorder.js';
+import { advanceSignal, createSignal, hearing } from './voiceSignal.js';
+
+/** "Metin eklendi" durumunun ekranda kaldığı süre. */
+const COMPLETED_MS = 650;
+
+const PROBLEMS = Object.freeze({
+  unsupported: { title: 'Mikrofon bu bağlantıda açılamaz', message: 'Rota’yı güvenli adresinden (https) ve güncel bir tarayıcıyla açın.', final: true },
+  denied: { title: 'Mikrofon izni verilmedi', message: 'Tarayıcının adres çubuğundan mikrofona izin verip yeniden deneyin.' },
+  missing: { title: 'Mikrofon bulunamadı', message: 'Bir mikrofon bağlayıp yeniden deneyin.' },
+  blocked: { title: 'Mikrofon açılamadı', message: 'Mikrofonu başka bir uygulama kullanıyor olabilir. Onu kapatıp yeniden deneyin.' },
+  silent: { title: 'Konuşma duyulmadı', message: 'Mikrofonunuzu denetleyip yeniden deneyin.' },
+  lost: { title: 'Kayıt alınamadı', message: 'Mikrofonunuzu denetleyip yeniden konuşun.' },
+  failed: { title: 'Ses yazıya çevrilemedi' }
+});
+const OPEN_FAILURES = Object.freeze({ NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'missing' });
+
+/** Kayıt elde olduğu sürece söylenir: yeniden denemek yeniden konuşmak değildir. */
+function failureNote(result) {
+  const retryable = !isAiErrorCode(result.code) || aiErrorDefinition(result.code).retryable;
+  return retryable ? `${aiFailureMessage(result)} Kaydınız duruyor.` : aiFailureMessage(result);
+}
+
+/**
+ * Sesle yazmanın yaşam döngüsü: izin → kayıt → yazıya çevirme → metin. Kayıt yalnızca bellektedir; başarıda, yeni
+ * kayıtta ve kapanışta bırakılır, yalnızca çeviri başarısız olursa yeniden denemek için tutulur.
+ *
+ * Ses düzeyi her karede `signal` nesnesine yazılır; aboneler yalnızca evre ya da yazılan durum değişince uyarılır.
+ * `turn`, kapatılmış ya da yenilenmiş bir denemenin geç gelen sonucunun uygulanmasını önler.
+ */
+export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH_INPUT.maxRecordingMs }) {
+  const listeners = new Set();
+  let state = { phase: 'requesting', problem: null, heard: 'listening' };
+  let input = null;
+  let wav = null;
+  let request = null;
+  let turn = 0;
+  let frame = 0;
+  let timer = 0;
+  const session = { signal: createSignal(), maxMs };
+  const update = (next) => {
+    state = { ...state, ...next };
+    listeners.forEach((listener) => listener());
+  };
+  const stopListening = () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+  const release = () => {
+    stopListening();
+    input?.close();
+    input = null;
+    request?.abort();
+    request = null;
+  };
+  const fail = (code, message) => {
+    release();
+    update({ phase: 'error', problem: message ? { ...PROBLEMS[code], message } : PROBLEMS[code] });
+  };
+
+  async function send(own) {
+    update({ phase: 'processing', problem: null });
+    request = new AbortController();
+    const result = await transcribe(wav, { signal: request.signal }).catch(() => ({ ok: false }));
+    if (own !== turn) return;
+    if (!result.ok) {
+      fail('failed', failureNote(result));
+      return;
+    }
+    wav = null;
+    if (!result.text) {
+      fail('silent');
+      return;
+    }
+    request = null;
+    onText(result.text);
+    update({ phase: 'completed' });
+    timer = setTimeout(onClose, COMPLETED_MS);
+  }
+
+  session.subscribe = (listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  session.getState = () => state;
+
+  session.start = async () => {
+    const own = ++turn;
+    release();
+    wav = null;
+    session.signal = createSignal();
+    update({ phase: 'requesting', problem: null, heard: 'listening' });
+    if (!canRecord()) {
+      fail('unsupported');
+      return;
+    }
+    let opened;
+    try {
+      opened = await openRecorder({ onEnded: () => { if (own === turn) void session.finish(); } });
+    } catch (error) {
+      if (own === turn) fail(OPEN_FAILURES[error?.name] || 'blocked');
+      return;
+    }
+    if (own !== turn) {
+      opened.close();
+      return;
+    }
+    input = opened;
+    const begin = performance.now();
+    timer = setTimeout(session.finish, maxMs);
+    const listen = () => {
+      const elapsed = performance.now() - begin;
+      advanceSignal(session.signal, opened.read(), elapsed);
+      const heard = hearing(session.signal);
+      if (heard !== state.heard) update({ heard });
+      frame = requestAnimationFrame(listen);
+    };
+    update({ phase: 'recording' });
+    listen();
+  };
+
+  session.finish = async () => {
+    if (state.phase !== 'recording') return;
+    const own = ++turn;
+    stopListening();
+    update({ phase: 'processing' });
+    let prepared;
+    try {
+      prepared = await speechWav(await input.stop());
+    } catch {
+      if (own === turn) fail('lost');
+      return;
+    }
+    if (own !== turn) return;
+    input = null;
+    if (!prepared) {
+      fail('silent');
+      return;
+    }
+    wav = prepared;
+    await send(own);
+  };
+
+  /** Kayıt duruyorsa onu yeniden gönderir, yoksa baştan kaydeder. */
+  session.retry = async () => {
+    if (state.phase === 'error') await (wav ? send(++turn) : session.start());
+  };
+
+  /** Mikrofonu bırakır, süren isteği keser ve kaydı siler. */
+  session.dispose = () => {
+    turn += 1;
+    release();
+    wav = null;
+  };
+  return session;
+}

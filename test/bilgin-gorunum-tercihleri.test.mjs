@@ -11,13 +11,13 @@ const { AssistantAppearanceSettings } = await import('../src/features/ai/Assista
 const { AssistantConversationList } = await import('../src/features/ai/assistant/AssistantConversationList.jsx');
 const { AssistantTurn } = await import('../src/features/ai/assistant/AssistantThread.jsx');
 
-const VARSAYILAN = { layout: 'masa', messages: 'zemin', navigation: 'serit', waiting: 'iz' };
+const VARSAYILAN = { layout: 'masa', messages: 'zemin', navigation: 'serit', waiting: 'iz', voiceWindow: 'alan', voiceFeedback: 'iz', voiceEntry: 'yan' };
 
-test('onaylanan dört görünüm varsayılandır; tanınmayan saklı değer yalnızca kendi tercihini varsayılana döndürür', () => {
+test('onaylanan görünümler varsayılandır; tanınmayan saklı değer yalnızca kendi tercihini varsayılana döndürür', () => {
   assert.deepEqual(resolveAssistantAppearance(TWEAK_DEFAULTS), VARSAYILAN);
   assert.deepEqual(resolveAssistantAppearance(null), VARSAYILAN);
-  assert.deepEqual(resolveAssistantAppearance({ assistantLayout: 'odak', assistantMessages: 'eski', assistantNavigation: 7, assistantWaiting: 'tas' }),
-    { layout: 'odak', messages: 'zemin', navigation: 'serit', waiting: 'tas' });
+  assert.deepEqual(resolveAssistantAppearance({ assistantLayout: 'odak', assistantMessages: 'eski', assistantNavigation: 7, assistantWaiting: 'tas', assistantVoiceWindow: 'sahne', assistantVoiceFeedback: 'dalga' }),
+    { ...VARSAYILAN, layout: 'odak', waiting: 'tas', voiceWindow: 'sahne' });
   for (const { key, options } of Object.values(ASSISTANT_APPEARANCE)) {
     assert.equal(options.length, 3);
     assert.equal(TWEAK_DEFAULTS[key], options[0].id, key);
@@ -29,12 +29,19 @@ test('Ayarlar her tercihi önizlemesiyle sunar, varsayılanı seçili gösterir 
   const view = mountDom(AssistantAppearanceSettings, { t: TWEAK_DEFAULTS, setTweak: (...girdi) => yazilan.push(girdi) });
   t.after(() => view.unmount());
   const gruplar = [...view.host.querySelectorAll('[role="group"]')];
-  assert.deepEqual(gruplar.map((grup) => [...grup.querySelectorAll('[aria-pressed="true"]')].map((node) => node.textContent.trim())), [['Konuşma masası'], ['Zeminli soru'], ['İleti şeridi'], ['Adım izi']]);
+  assert.deepEqual(gruplar.map((grup) => [...grup.querySelectorAll('[aria-pressed="true"]')].map((node) => node.textContent.trim())), [
+    ['Konuşma masası'], ['Zeminli soru'], ['İleti şeridi'], ['Adım izi'], ['Yazma alanında'], ['Konuşma izi'], ['Gönderin yanında']
+  ]);
   for (const grup of gruplar) assert.equal(grup.querySelectorAll('button svg').length, 3, 'her seçeneğin önizlemesi vardır');
-  for (const ad of ['Kaynak yanında', 'Odak', 'Sağda soru', 'Kenarda soru', 'Soru dizini', 'Sabit soru satırı', 'Tek satır', 'Dolan taş']) click(button(ad, view.host));
+  for (const ad of [
+    'Kaynak yanında', 'Odak', 'Sağda soru', 'Kenarda soru', 'Soru dizini', 'Sabit soru satırı', 'Tek satır', 'Dolan taş',
+    'Ortada pencere', 'Sahne', 'Dinleyen taş', 'Ses düzeyi', 'Gönderin yerinde', 'Adıyla'
+  ]) click(button(ad, view.host));
   assert.deepEqual(yazilan, [
     ['assistantLayout', 'kaynak'], ['assistantLayout', 'odak'], ['assistantMessages', 'sag'], ['assistantMessages', 'kenar'],
-    ['assistantNavigation', 'dizin'], ['assistantNavigation', 'sabit'], ['assistantWaiting', 'satir'], ['assistantWaiting', 'tas']
+    ['assistantNavigation', 'dizin'], ['assistantNavigation', 'sabit'], ['assistantWaiting', 'satir'], ['assistantWaiting', 'tas'],
+    ['assistantVoiceWindow', 'pencere'], ['assistantVoiceWindow', 'sahne'], ['assistantVoiceFeedback', 'tas'], ['assistantVoiceFeedback', 'duzey'],
+    ['assistantVoiceEntry', 'yuva'], ['assistantVoiceEntry', 'etiket']
   ]);
 });
 

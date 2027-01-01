@@ -18,6 +18,7 @@ import { AssistantConversationList } from './AssistantConversationList.jsx';
 import { AssistantThread, FAILURE_ACTION_LABELS } from './AssistantThread.jsx';
 import { AssistantQuestions, AssistantWelcome, useAssistantWelcome } from './AssistantWelcome.jsx';
 import { resolveAssistantAppearance } from './assistantAppearance.js';
+import { speechTimeoutMs, transcribeSpeechRequest } from './assistantClient.js';
 import { createAssistantController, retryableTurnKey } from './assistantController.js';
 import { assistantEnabledInDocument } from './assistantInteraction.js';
 import { useDockClearance } from './useDockClearance.js';
@@ -501,6 +502,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const running = state.running[active.key] || null;
   const generating = Boolean(running);
   const rotaData = rotaDataAvailability(readiness, state.mode);
+  const speechTimeout = speechTimeoutMs(readiness);
+  const voice = speechTimeout && {
+    window: appearance.voiceWindow, feedback: appearance.voiceFeedback, entry: appearance.voiceEntry,
+    transcribe: (wav, { signal }) => transcribeSpeechRequest(wav, { signal, timeoutMs: speechTimeout })
+  };
   const canCompose = drafting || (ready && Boolean(readiness?.available) && !active.failure);
   const copyDraft = actual && draft && !canCompose && !generating
     && (state.status === 'error' || active.failure || (ready && !readiness?.available));
@@ -810,6 +816,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             maxChars={readiness?.limits?.maxMessageChars || controller.limits.maxMessageChars}
             formRef={composerRef}
             inputRef={inputRef}
+            voice={voice}
           />
         )}
         {landing && <AssistantQuestions {...welcomeProps} />}

@@ -86,7 +86,7 @@ ILETILER[GECMIS[2].id] = dizi(UZUN_KONUSMA, (i) => {
 
 const KIPLER = [{ id: 'standard', label: 'Standart', available: true }, { id: 'deep', label: 'Derin düşünme', available: true }];
 const HAZIRLIK = { available: true, reason: null, credentialSource: 'default', modes: KIPLER, limits: { maxMessageChars: 8000, maxConversationMessages: 100 },
-  rotaData: { enabled: true, available: true, reason: null, modes: KIPLER } };
+  rotaData: { enabled: true, available: true, reason: null, modes: KIPLER }, speech: { available: true, timeoutMs: 180000 } };
 
 /**
  * Sayfanın Bilgin isteklerini karşılar. Sonraki turun akışını `window.__akis`
@@ -98,13 +98,18 @@ async function sentetikBilgin(page) {
     const kapilar = new Map();
     const kapi = (ad) => { if (!kapilar.has(ad)) { let ac; const soz = new Promise((bitti) => { ac = bitti; }); kapilar.set(ad, { soz, ac }); } return kapilar.get(ad); };
     const json = (veri) => new Response(JSON.stringify({ ok: true, ...veri }), { headers: { 'content-type': 'application/json' } });
-    Object.assign(window, { __akis: [], __turlar: [], __istekler: [], __ac: (ad) => kapi(ad).ac() });
+    Object.assign(window, { __akis: [], __turlar: [], __istekler: [], __kayitlar: [], __dokum: null, __ac: (ad) => kapi(ad).ac() });
     let sira = 0;
     window.fetch = async (adres, ayar = {}) => {
       const yol = new URL(String(adres?.url ?? adres), location.href).pathname;
       const yontem = ayar.method || 'GET';
       window.__istekler.push(`${yontem} ${yol}`);
       if (yol.endsWith('/ai/assistant')) return json({ assistant: hazirlik });
+      if (yol.endsWith('/ai/assistant/transcriptions')) {
+        window.__kayitlar.push(ayar.body);
+        await kapi(`dokum-${window.__kayitlar.length}`).soz;
+        return window.__dokum.hata ? new Response(JSON.stringify(window.__dokum.hata), { status: 503, headers: { 'content-type': 'application/json' } }) : json(window.__dokum);
+      }
       const konusma = yol.match(/\/ai\/assistant\/conversations(?:\/([\w-]+))?$/u);
       if (konusma && yontem === 'GET') {
         if (!konusma[1]) return json({ conversations: gecmis, nextCursor: null, scanCursor: null });
@@ -872,4 +877,163 @@ export async function bilginPlanGecisi(page) {
   await page.keyboard.press('Escape');
   await page.locator('.cmd-panel').waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement === document.querySelector('.assistant-md-cite'));
+}
+
+const SOZ = 'Pompa istasyonu projesinde 12 Kasım’a kadar bitmesi gereken görevleri ve sorumlularını özetler misin?';
+
+/** Belirlenimci mikrofon: hece ritminde bir ton ya da sessizlik. Kaydedici, çözücü ve sıkıştırma tarayıcının kendisidir. */
+async function sentetikMikrofon(page) {
+  await page.evaluate(() => {
+    window.__mikrofon = { sessiz: false, hata: null, izler: [] };
+    navigator.mediaDevices.getUserMedia = async () => {
+      if (window.__mikrofon.hata) throw new DOMException('sentetik', window.__mikrofon.hata);
+      const baglam = new AudioContext();
+      const cikis = baglam.createMediaStreamDestination();
+      const ton = new OscillatorNode(baglam, { type: 'sawtooth', frequency: 160 });
+      const hece = new OscillatorNode(baglam, { frequency: 3 });
+      const derinlik = new GainNode(baglam, { gain: window.__mikrofon.sessiz ? 0 : .12 });
+      const ses = new GainNode(baglam, { gain: window.__mikrofon.sessiz ? 0 : .14 });
+      hece.connect(derinlik).connect(ses.gain);
+      ton.connect(ses).connect(cikis);
+      ton.start();
+      hece.start();
+      const [iz] = cikis.stream.getTracks();
+      const durdur = iz.stop.bind(iz);
+      iz.stop = () => { durdur(); void baglam.close(); };
+      window.__mikrofon.izler.push(iz);
+      return cikis.stream;
+    };
+  });
+}
+
+/** Pencere, düğmeleri ve yazıları ekranda ve kendi içinde sığar; şerit düzeni yazma kutusunun tam üstündedir. */
+async function sesPenceresiSaglam(page, ad) {
+  const sorunlar = await page.evaluate(() => {
+    const liste = [];
+    const pencere = document.querySelector('.voice-window').getBoundingClientRect();
+    const gorunen = [...document.querySelectorAll('.voice-window :is(h2, p, button)')].filter((el) => el.getClientRects().length && getComputedStyle(el).position !== 'absolute' && getComputedStyle(el).visibility !== 'hidden');
+    const kutular = gorunen.map((el) => [el.className || el.tagName, el.getBoundingClientRect()]);
+    for (const [kim, r] of [['pencere', pencere], ...kutular]) {
+      if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) liste.push(`${kim} ekran dışında`);
+      if (r.left < pencere.left - 1 || r.right > pencere.right + 1 || r.top < pencere.top - 1 || r.bottom > pencere.bottom + 1) liste.push(`${kim} pencereden taşıyor`);
+    }
+    for (const el of gorunen) if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline-flex') liste.push(`${el.className} kırpılıyor`);
+    kutular.forEach(([a, x], i) => kutular.slice(i + 1).forEach(([b, y]) => {
+      if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) liste.push(`${a} ile ${b} üst üste`);
+    }));
+    if (document.querySelector('.voice-layer.is-alan')) {
+      const kutu = document.querySelector('.rota-assistant-composer-box').getBoundingClientRect();
+      // Alçak ekranda uzun taslak kutuyu ekranın altına iter; şerit o zaman ekranın kenarında durur.
+      for (const kenar of kutu.bottom <= innerHeight ? ['left', 'right', 'bottom'] : ['left', 'right']) if (Math.abs(kutu[kenar] - pencere[kenar]) > 1.5) liste.push(`şerit yazma kutusundan kaymış: ${kenar} ${kutu[kenar] - pencere[kenar]}`);
+    }
+    return liste;
+  });
+  assert.deepEqual(sorunlar, [], ad);
+}
+
+/** Sesle yazma: kayıt, çeviri, ekleme, sorunlar ve vazgeçme; hiçbir yol iletiyi kendiliğinden göndermez. */
+export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
+  await sentetikBilgin(page);
+  await sentetikMikrofon(page);
+  const { olc, bitir } = olcumDefteri(page);
+  const evre = (ad) => page.locator(`.voice-window[data-phase="${ad}"]`).waitFor();
+  const kapansin = () => page.locator('.voice-layer').waitFor({ state: 'detached' });
+  const pencere = async (ad) => {
+    await olc(ad, { kapsam: '.voice-window', enAz: 2 });
+    await sesPenceresiSaglam(page, ad);
+  };
+  const mikrofon = page.locator('.voice-button');
+  const bitirDugmesi = page.locator('.voice-finish');
+  const dokum = (sonuc) => page.evaluate((deger) => { window.__dokum = deger; window.__ac(`dokum-${window.__kayitlar.length}`); }, sonuc);
+  const mikrofonKapali = async () => assert.ok(await page.evaluate(() => window.__mikrofon.izler.every((iz) => iz.readyState === 'ended')), 'Mikrofon bırakılmalı.');
+  await bilginiAc(page);
+  await olc('Mikrofonlu yazma alanı', { kapsam: '.rota-assistant-composer', enAz: 1 });
+  await yerlesimSaglam(page, 'Mikrofonlu yazma alanı');
+  await mikrofon.hover();
+  await olc('Mikrofon üzerinde', { kapsam: '.rota-assistant-composer', enAz: 1 });
+
+  await mikrofon.focus();
+  await page.keyboard.press('Enter');
+  await evre('recording');
+  await page.locator('.voice-status[data-heard="listening"]').waitFor();
+  await page.waitForTimeout(1200);
+  await page.waitForFunction(() => document.activeElement.matches('.voice-finish'));
+  await pencere('Kayıt');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Tab');
+  assert.ok(await page.evaluate(() => Boolean(document.activeElement.closest('.voice-window'))), 'Odak pencerede kalmalı.');
+  await bitirDugmesi.press('Enter');
+  await evre('processing');
+  await page.waitForFunction(() => window.__kayitlar.length === 1);
+  await mikrofonKapali();
+  await pencere('Çeviri');
+  const ses = await page.evaluate(() => { const v = new DataView(window.__kayitlar[0]); return [v.getUint32(24, true), v.getUint16(22, true), v.getUint16(34, true), v.byteLength]; });
+  assert.deepEqual(ses.slice(0, 3), [16000, 1, 16]);
+  assert.ok(ses[3] > 16000 && ses[3] < 400000, `Kaydın boyu konuşma kadardır (${ses[3]} bayt).`);
+  await dokum({ text: SOZ });
+  await evre('completed');
+  await pencere('Tamamlandı');
+  await kapansin();
+  assert.equal(await alan(page).inputValue(), SOZ);
+  assert.ok(await alan(page).evaluate((el) => document.activeElement === el && el.selectionStart === el.value.length));
+  await olc('Eklenen metin', { kapsam: '.rota-assistant-composer', enAz: 3 });
+  await yerlesimSaglam(page, 'Eklenen metin');
+
+  // Uzun bir hizmet hatası her düzende okunur; kayıt durur ve yeniden denemek yeniden konuşturmaz.
+  await mikrofon.click();
+  await evre('recording');
+  await page.waitForTimeout(700);
+  await bitirDugmesi.click();
+  await page.waitForFunction(() => window.__kayitlar.length === 2);
+  await dokum({ hata: { ok: false, code: 'AI_PROVIDER_UNAVAILABLE', message: 'Yapay zekâ hizmeti şu anda yanıt vermiyor. Biraz sonra yeniden deneyin ya da sistem yöneticinize bilgi verin.', retryable: true } });
+  await evre('error');
+  await pencere('Hizmet hatası');
+  await bitirDugmesi.click();
+  await page.waitForFunction(() => window.__kayitlar.length === 3);
+  assert.ok(await page.evaluate(() => window.__kayitlar[1] === window.__kayitlar[2]), 'Aynı kayıt yeniden gönderilmeli.');
+  await dokum({ text: 'Yalnızca açık olanlar.' });
+  await kapansin();
+  assert.equal(await alan(page).inputValue(), `${SOZ} Yalnızca açık olanlar.`);
+
+  await page.evaluate(() => { window.__mikrofon.sessiz = true; });
+  await mikrofon.click();
+  await page.locator('.voice-status[data-heard="silent"]').waitFor();
+  await pencere('Sessiz mikrofon');
+  await bitirDugmesi.click();
+  await evre('error');
+  await pencere('Konuşma duyulmadı');
+  assert.equal(await page.evaluate(() => window.__kayitlar.length), 3, 'Sessizlik modele gönderilmez.');
+  await page.keyboard.press('Escape');
+  await kapansin();
+  for (const hata of ['NotAllowedError', 'NotFoundError', 'NotReadableError']) {
+    await page.evaluate((ad) => { window.__mikrofon.hata = ad; }, hata);
+    await mikrofon.click();
+    await evre('error');
+    await pencere(hata);
+    await page.locator('.voice-cancel').click();
+    await kapansin();
+    await page.waitForFunction(() => document.activeElement.matches('.voice-button'));
+  }
+
+  // Çeviri beklenirken vazgeçmek taslağı ve Bilgin'i yerinde bırakır; geç gelen metin eklenmez.
+  await page.evaluate(() => { Object.assign(window.__mikrofon, { hata: null, sessiz: false }); });
+  await mikrofon.click();
+  await evre('recording');
+  await page.waitForTimeout(700);
+  await bitirDugmesi.click();
+  await page.waitForFunction(() => window.__kayitlar.length === 4);
+  await page.keyboard.press('Escape');
+  await kapansin();
+  await dokum({ text: 'GEÇ KALAN' });
+  await mikrofonKapali();
+  assert.ok(await panel(page).isVisible());
+  await alan(page).fill(`${SOZ} Düzenlendi.`);
+  assert.equal(await turSayisi(page), 0, 'Hiçbir adım ileti göndermemeli.');
+  await page.evaluate((adimlar) => { window.__akis = adimlar; }, [kabul, { metin: 'Sentetik yanıt.' }, { ...bitti, kanit: null, rota: false }]);
+  await page.locator('.rota-assistant-send:enabled').click();
+  await page.waitForFunction(() => window.__turlar.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.__turlar.map((tur) => tur.message)), [`${SOZ} Düzenlendi.`]);
+  await bitsin(page);
+  // Mikrofon gönderin yerindeyken yazı varsa gönder, alan boşken mikrofon görünür.
+  assert.equal(await page.locator('.rota-assistant-send').isVisible(), tweaks.assistantVoiceEntry !== 'yuva');
+  bitir();
 }

@@ -18,6 +18,15 @@ export const ASSISTANT_APPEARANCE = Object.freeze({
   ]),
   waiting: choice('assistantWaiting', 'Yanıt hazırlanırken', 'Bilgin’in yaptığı gerçek işlemlerin gösterimi.', [
     ['iz', 'Adım izi'], ['satir', 'Tek satır'], ['tas', 'Dolan taş']
+  ]),
+  voiceWindow: choice('assistantVoiceWindow', 'Sesle yazma penceresi', 'Mikrofona basınca konuşmanızın kaydedildiği yer. Metin her zaman yazma alanına gelir, siz göndermeden gönderilmez.', [
+    ['alan', 'Yazma alanında'], ['pencere', 'Ortada pencere'], ['sahne', 'Sahne']
+  ]),
+  voiceFeedback: choice('assistantVoiceFeedback', 'Sesin gösterimi', 'Konuşurken mikrofonun sizi duyduğunu gösteren çizim.', [
+    ['iz', 'Konuşma izi'], ['tas', 'Dinleyen taş'], ['duzey', 'Ses düzeyi']
+  ]),
+  voiceEntry: choice('assistantVoiceEntry', 'Mikrofonun yeri', 'Yazma alanındaki mikrofon düğmesi. Gönderin yerinde, alan boşken mikrofon, yazı varken gönder düğmesi görünür.', [
+    ['yan', 'Gönderin yanında'], ['yuva', 'Gönderin yerinde'], ['etiket', 'Adıyla']
   ])
 });
 

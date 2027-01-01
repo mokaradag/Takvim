@@ -6,6 +6,7 @@ import { Icons } from '../../../components/icons';
 import { ASSISTANT_MODES, assistantModeLabel, normalizeAssistantMessageText } from '../../../domain/ai/assistantContract.js';
 import { composerKeyAction } from './assistantInteraction.js';
 import { characterCountLabel } from './assistantPresentation.js';
+import { insertTranscript, VoiceButton, VoiceLayer } from './voice/VoiceInput.jsx';
 
 /**
  * Yazma alanı: ileti kutusu ve aynı yüzeydeki tek etiket. Etiket yanıtın neye
@@ -15,8 +16,12 @@ import { characterCountLabel } from './assistantPresentation.js';
  * yazılabilir ama gönderilemez (konuşmada tek üretim); gönder düğmesinin
  * yerini aynı boyuttaki Durdur alır. Boş ya da yalnızca boşluktan oluşan
  * ileti gönderilmez.
+ *
+ * `voice` verilirse mikrofon düğmesi çizilir. Konuşmanın metni imlecin yerine eklenir ve hiçbir zaman kendiliğinden
+ * gönderilmez; odak düzenleme için yazma alanına döner.
  */
 
+const INSERTED_HINT = 'Metin eklendi. Göndermeden önce düzenleyebilirsiniz.';
 const BUSY_HINT = 'Yanıt sürerken yeni ileti gönderilemez. Önce yanıtı durdurun ya da tamamlanmasını bekleyin.';
 
 const SOURCES = Object.freeze([
@@ -159,21 +164,28 @@ export function AssistantComposer({
   maxChars,
   placeholder = 'Bilgin’e sorun',
   formRef,
-  inputRef
+  inputRef,
+  voice = null
 }) {
   const inputId = useId();
   const hintId = useId();
   const keyboardId = useId();
   const counterId = useId();
+  const boxRef = useRef(null);
+  // Kullanıcı imlecini hiç koymadıysa (ör. yeni açılan taslak) metin sona eklenir.
+  const caretPlacedRef = useRef(false);
+  const insertionRef = useRef({ at: undefined, done: false });
+  // Açık pencere, açıldığı andaki ayarla sürer; hazırlık bilgisi yenilense de kayıt kesilmez.
+  const [activeVoice, setActiveVoice] = useState(null);
   const [storedHint, setHint] = useState(null);
-  // "Yanıt sürerken gönderilemez" açıklaması yalnızca yanıt sürerken geçerlidir.
-  const hint = storedHint === BUSY_HINT && !generating ? null : storedHint;
   useEffect(() => {
     if (!generating) setHint((current) => (current === BUSY_HINT ? null : current));
   }, [generating]);
   const normalizedValue = normalizeAssistantMessageText(value);
   const normalizedLength = normalizedValue.length;
   const overLimit = normalizedLength > maxChars;
+  // "Yanıt sürerken gönderilemez" yalnızca yanıt sürerken geçerlidir; eklenen metin sınırı aştıysa önemli olan sınırdır.
+  const hint = (storedHint === BUSY_HINT && !generating) || (storedHint === INSERTED_HINT && overLimit) ? null : storedHint;
   const blank = !normalizedValue;
   const submissionEnabled = !disabled && !submitDisabled && !generating;
   const canSubmit = submissionEnabled && !blank && !overLimit;
@@ -203,6 +215,30 @@ export function AssistantComposer({
     const result = onSubmit(value);
     setHint(result?.ok === false && result.message ? result.message : null);
   };
+
+  const openVoice = () => {
+    insertionRef.current = { at: caretPlacedRef.current ? inputRef?.current?.selectionEnd : undefined, done: false };
+    setHint(null);
+    setActiveVoice(voice);
+  };
+  const addTranscript = (text) => {
+    const next = insertTranscript(value, text, insertionRef.current.at);
+    insertionRef.current = { at: next.caret, done: true };
+    onChange(next.value);
+    setHint(INSERTED_HINT);
+  };
+  // Metin eklendiyse odak yazma alanında, imleç eklenen metnin sonundadır; vazgeçilirse odak tuzağı mikrofona döner.
+  const closeVoice = () => {
+    setActiveVoice(null);
+    const { at, done } = insertionRef.current;
+    const node = inputRef?.current;
+    if (!done || !node) return;
+    node.setSelectionRange(at, at);
+    node.focus();
+  };
+  const voiceButton = (props) => <VoiceButton {...props} open={Boolean(activeVoice)} disabled={disabled} onClick={openVoice} />;
+  // Mikrofon gönderin yerindeyken alan boşsa yuvada o, yazı varsa gönder düğmesi durur.
+  const sharedSlot = voice?.entry === 'yuva' && blank && !generating;
 
   // Kutunun boş alanına tıklamak yazma alanına odaklar; denetimler kendi işini yapar.
   const focusFromBox = (event) => {
@@ -237,7 +273,7 @@ export function AssistantComposer({
         submit();
       }}
     >
-      <div className={`rota-assistant-composer-box${disabled ? ' is-disabled' : ''}`} onPointerDown={focusFromBox}>
+      <div ref={boxRef} className={`rota-assistant-composer-box${disabled ? ' is-disabled' : ''}`} onPointerDown={focusFromBox}>
         <label className="sr-only" htmlFor={inputId}>Bilgin’e iletiniz</label>
         <textarea
           id={inputId}
@@ -255,6 +291,7 @@ export function AssistantComposer({
             if (hint) setHint(null);
           }}
           onKeyDown={onKeyDown}
+          onSelect={() => { caretPlacedRef.current = true; }}
         />
         <div className="rota-assistant-toolbar">
           <ComposerOptions
@@ -269,11 +306,13 @@ export function AssistantComposer({
             onModeChange={onModeChange}
             disabled={disabled || generating}
           />
+          {voice?.entry === 'etiket' && voiceButton({ labelled: true })}
           <span id={counterId} className="rota-assistant-composer-counter">
             {counter && !overLimit ? counter : null}
           </span>
+          {voice && voice.entry !== 'etiket' && voiceButton({ prominent: sharedSlot })}
           {/* Gönder ile Durdur aynı boyutta ve aynı sabit yuvada yer değiştirir. */}
-          <span className="rota-assistant-composer-action">
+          <span className={`rota-assistant-composer-action${voice?.entry === 'yuva' ? ' voice-slot' : ''}`} hidden={sharedSlot}>
             {generating ? (
               <button type="button" className="rota-assistant-stop" title="Yanıtı durdur" onClick={onStop}>
                 <Icons.Stop size={15} aria-hidden="true" />
@@ -287,11 +326,12 @@ export function AssistantComposer({
           </span>
         </div>
       </div>
-      <p id={hintId} className={`rota-assistant-composer-hint${hint || overLimit ? ' is-warn' : ''}`} aria-live="polite">
+      <p id={hintId} className={`rota-assistant-composer-hint${(hint && hint !== INSERTED_HINT) || overLimit ? ' is-warn' : ''}`} aria-live="polite">
         {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : null)}
       </p>
       <span id={keyboardId} className="sr-only">{submissionEnabled ? 'Enter gönderir, Shift+Enter yeni satır ekler.' : 'Gönderim şu anda kapalı. Shift+Enter yeni satır ekler.'}</span>
       {dataEnabled && dataUnavailableMessage && <p className="rota-assistant-composer-note" role="status">{dataUnavailableMessage}</p>}
+      {activeVoice && <VoiceLayer voice={activeVoice} anchorRef={boxRef} appends={!blank} onText={addTranscript} onClosed={closeVoice} />}
     </form>
   );
 }

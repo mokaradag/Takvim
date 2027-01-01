@@ -24,7 +24,8 @@ saklanır; örnek verilerle deneme için ayrı bir Demo Kipi bulunur.
 - **Sistem Yönetimi:** yalnızca `SYSTEM_ADMIN` için sağlık, performans,
   kuyruklar, olaylar, entegrasyonlar ve aktif kullanıcı görünümü.
 - **Bilgin / Rota AI:** kurum içi modelle sohbet ve etkinleştirildiğinde
-  kullanıcının yetkili Rota verisinden kanıta dayalı, salt okunur yanıtlar.
+  kullanıcının yetkili Rota verisinden kanıta dayalı, salt okunur yanıtlar;
+  soruyu konuşarak yazma (metin yalnızca kullanıcı gönderince gider).
 - **Yönetici Rapor Stüdyosu (Bilgin):** kenar çubuğunda
   Yönetici Raporu (yönetici ve sistem yöneticisi); yetkili kapsamdan kurumsal rapor yapılandırma, anlatı üretimi, zengin metin düzenleme,
   bölüm incelemesi, açık onay ve Word belgesi indirme
