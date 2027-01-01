@@ -1783,32 +1783,49 @@ export async function buildExecutiveReportEvidence({
     // Hedefi değişen görev her günde o gün geçerli olan hedefiyle sayılır. Ne zaman bittiği bilinmeyen görev varsa ya da
     // hesap veri anındaki açık ve geciken sayısını, dönem toplamını vermiyorsa (ör. silinmiş görev) o grafiğin ölçüleri eklenmez.
     const chartMetrics = []; // Her grafiğin ölçüleri ayrı listededir.
+    const transitions = new Map((taskFactsResult.taskAuditTransitions || []).map((entry) => [entry.taskId, entry]));
+    // Görev başka projedeyken yazılmış kayda dayanan sonuç o projenin görünürlüğüne de dayanır; yalnızca okunan kayıt sayılır.
+    const readRecord = (sources, taskId, at) => {
+      for (const record of transitions.get(taskId)?.formerProjects ?? []) if (record.at.slice(0, 19) === at?.slice(0, 19)) sources.add(record.projectId);
+    };
     const formerProjectIds = new Set();
+    const chartSources = new Map();
+    // Kapanış kaydı, görevi gerçekleşen bitişiyle sayılmaktan alıkoyduysa dönem toplamı o kayda dayanır.
+    for (const [window, audited] of [[normalizedRequest.donem, auditCompletedInPeriodIds], [comparisonCompletedCount === null ? null : normalizedRequest.karsilastirma_donemi, auditCompletedInComparisonIds]]) {
+      for (const task of window ? visibleTasks : []) {
+        if (!task._postCutoffModified && task.status === 'done' && task.actualFinish >= window.baslangic && task.actualFinish <= window.bitis && !audited.has(task.id)) {
+          readRecord(formerProjectIds, task.id, transitions.get(task.id)?.lastCompletedAuditAt);
+        }
+      }
+    }
     if (componentMeasures && snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete') {
       const yesterday = addDays(snapshotDay, -1);
       // Şimdi açık olan görev yeniden açıldıysa, son kapanışıyla açılışı arasındaki günlerde kapalıydı.
-      const transitions = new Map((taskFactsResult.taskAuditTransitions || []).map((entry) => [entry.taskId, entry]));
       const auditDay = (at) => (at ? businessDate(new Date(at)) : null);
       const closedBetween = new Map([...transitions.values()]
         .filter(({ lastCompletedAuditAt, lastReopenAt }) => lastCompletedAuditAt && lastReopenAt && Date.parse(lastCompletedAuditAt) < Date.parse(lastReopenAt))
         .map((entry) => [entry.taskId, [entry.lastCompletedAuditAt, entry.lastReopenAt].map(auditDay)]));
       const finishedDays = new Map(visibleTasks.filter((task) => task.status === 'done')
         .map((task) => [task.id, completedDay(task) ?? auditDay(transitions.get(task.id)?.lastCompletedAuditAt)]));
-      const openOn = (task, day) => {
+      const openOn = (task, day, sources) => {
         if (task.status === 'done') return finishedDays.get(task.id) > day;
         const [closed, reopened] = closedBetween.get(task.id) ?? [];
-        return !closed || day < closed || day >= reopened;
+        if (!closed || day < closed || day >= reopened) return true;
+        for (const at of [transitions.get(task.id).lastCompletedAuditAt, transitions.get(task.id).lastReopenAt]) readRecord(sources, task.id, at);
+        return false;
       };
       const targetChanges = new Map([...transitions.values()]
-        .map((entry) => [entry.taskId, entry.targetFinishHistory.map(({ at, before }) => ({ changedDay: auditDay(at), before }))]));
-      const targetOn = (task, day) => {
+        .map((entry) => [entry.taskId, entry.targetFinishHistory.map(({ at, before }) => ({ at, changedDay: auditDay(at), before }))]));
+      const targetOn = (task, day, sources) => {
         const next = targetChanges.get(task.id)?.find(({ changedDay }) => changedDay > day);
+        if (next) readRecord(sources, task.id, next.at);
         return next ? next.before : task.targetFinish;
       };
+      const [stockSources, dueSources] = [new Set(), new Set()];
       const stock = (day) => {
-        const open = visibleTasks.filter((task) => !(task.createdDay > day) && openOn(task, day));
+        const open = visibleTasks.filter((task) => !(task.createdDay > day) && openOn(task, day, stockSources));
         const late = open.filter((task) => {
-          const target = targetOn(task, day);
+          const target = targetOn(task, day, stockSources);
           return target && target <= (day < yesterday ? day : yesterday);
         }).length;
         return [open.length, late];
@@ -1829,37 +1846,29 @@ export async function buildExecutiveReportEvidence({
       for (let day = baslangic; day <= days.at(-1); day = addDays(day, 1)) periodDays.push(day);
       // Termini bir kez gelen görev sonradan ertelense de gelmiş kalır; birikimli eğri geriye düşmez.
       const dueDays = visibleTasks.map((task) => periodDays.find((day) => {
-        const target = targetOn(task, day);
+        const target = targetOn(task, day, dueSources);
         return !(task.createdDay > day) && target >= baslangic && target <= day;
       }));
       const [open, late] = stock(snapshotDay);
       // Bitiş günü bilinmeyen görev son değişikliğinden sonra bitmiş olamaz; ilk günden önce değiştiyse her günde kapalıdır.
-      const historyKnown = visibleTasks.every((task) => task.status !== 'done' || finishedDays.get(task.id) || auditDay(task.updatedAt) <= days[0]);
+      const closedBefore = (task) => auditDay(task.updatedAt) <= days[0];
+      const historyKnown = visibleTasks.every((task) => task.status !== 'done' || finishedDays.get(task.id) || closedBefore(task));
       if (historyKnown && late === overdueTasks.length && open === openTasks.length) {
         const stocks = new Map(days.map((day) => [day, stock(day)]));
+        // Bitiş günü yazılmamış görevin kapanışı, dönemden önce olsa da ilk günlerin sayısını belirler.
+        for (const task of visibleTasks) if (task.status === 'done' && !completedDay(task) && !closedBefore(task)) readRecord(stockSources, task.id, transitions.get(task.id)?.lastCompletedAuditAt);
+        chartSources.set(REPORT_TREND_MEASURES.acik, stockSources);
         chartMetrics.push([
           ...series(REPORT_TREND_MEASURES.acik, commonScopeFields, null, (day) => stocks.get(day)[0]),
           ...series(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stocks.get(day)[1])
         ]);
       }
       if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {
+        chartSources.set(REPORT_TREND_MEASURES.termin, dueSources);
         chartMetrics.push([
           ...series(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => until(dueDays, day)),
           ...series(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day))
         ]);
-      }
-      // Eğriler, görev eski projesindeyken yazılmış kayıtları da okuduysa o projenin görünürlüğüne de dayanır. Dönem içinde
-      // yeniden açılan ya da bitiş günü yazılmamış görevin kapanışı, dönemden önce olsa da ilk günlerin sayısını belirler.
-      const undated = new Set(visibleTasks.filter((task) => task.status === 'done' && !completedDay(task)).map((task) => task.id));
-      const closingDay = (taskId) => {
-        const [closed, reopened] = closedBetween.get(taskId) ?? [];
-        return reopened > baslangic ? closed : undated.has(taskId) ? finishedDays.get(taskId) : null;
-      };
-      if (chartMetrics.length) {
-        for (const { taskId, formerProjects } of transitions.values()) {
-          const closing = closingDay(taskId);
-          for (const { at, projectId } of formerProjects) if (auditDay(at) > baslangic || auditDay(at) === closing) formerProjectIds.add(projectId);
-        }
       }
     }
 
@@ -2282,6 +2291,11 @@ export async function buildExecutiveReportEvidence({
       }
     }
 
+    // Pakete sığmayan eğrinin okuduğu kayıtlar rapora girmez.
+    for (const [olcu, sources] of chartSources) {
+      if (evidencePackage.kanitlar.some((item) => item.olcu === olcu)) for (const projectId of sources) formerProjectIds.add(projectId);
+    }
+
     const renderedProjectCodes = new Set(scopeCodes);
     for (const item of evidencePackage.kanitlar) {
       if (item.tur === 'olcu') for (const code of item.kapsam ?? []) renderedProjectCodes.add(code);
@@ -2305,7 +2319,11 @@ export async function buildExecutiveReportEvidence({
         .filter(([code, name]) => name && renderedProjectCodes.has(code)))),
       disclosure: Object.freeze({
         people: peopleFingerprint(auth, scope),
-        projects: Object.freeze([...new Set([...allPackageProjects.keys(), ...formerProjectIds])].map((projectId) => Object.freeze({ projectId, rank: projectRank(scope, projectId) }))),
+        // Eski projeden yalnızca denetim kaydı okunur; bunun için okuma erişimi yeter.
+        projects: Object.freeze([
+          ...[...allPackageProjects.keys()].map((projectId) => Object.freeze({ projectId, rank: projectRank(scope, projectId) })),
+          ...[...formerProjectIds].filter((projectId) => !allPackageProjects.has(projectId)).map((projectId) => Object.freeze({ projectId, rank: Math.min(projectRank(scope, projectId), PROJECT_ACCESS_RANK.READ) }))
+        ]),
         selectedProjectIds: Object.freeze([...resolvedScope.projectIds]),
         taskIds: Object.freeze([...expectedTaskProjects.keys()]),
         ...(projectUnitTaskIds.length ? { projectUnitTaskIds: Object.freeze(projectUnitTaskIds) } : {})

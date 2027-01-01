@@ -595,6 +595,13 @@ test('okuduğu haftalarda hiç iş gelip bitmediyse eski kayıtlardan öngörü 
   }
 });
 
+test('kayıtların ilk haftasında gelip biten işler varken yalnız öngörünün okuduğu haftalar için iş yok denir', () => {
+  const tasks = Array.from({ length: 20 }, (_, index) => gorev(`k${index}`, { created: -91, finish: -91 }));
+  const { weeks, readiness } = flowOutlook({ tasks, today: TODAY });
+  assert.deepEqual(readiness.reasons.map(({ id, value }) => [id, value]), [['inactive', weeks - 1]]);
+  assert.ok(weeks < 26 && reasonText(readiness.reasons[0]).startsWith(`Son ${weeks - 1} haftada`));
+});
+
 test('görevlerin sırası sonucu değiştirmez', () => {
   const tasks = karisikGorevler(8);
   const [first, second] = [tasks, karistir(tasks, 5)].map((list) => flowOutlook({ tasks: list, today: TODAY }));

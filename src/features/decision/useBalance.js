@@ -12,6 +12,8 @@ import { balanceProblem, remainingMoves, solveInSlices, suggestedOption, verifie
 const EMPTY = Object.freeze([]);
 /** Bu büyüklüğe kadar (iş × kişi) çözüm birkaç milisaniyedir ve sayfa açılırken hazırdır. */
 const INSTANT_SIZE = 8000;
+/** Yanıtı gelmeyen yazma sunucuda en çok bu kadar sürebilir; daha erken okunan veri onu henüz göstermeyebilir. */
+const WRITE_SETTLE_MS = 60_000;
 
 const idsOf = ({ people, jobs }) => [people, jobs].map((rows) => new Set(rows.map((row) => row.id)));
 
@@ -72,7 +74,7 @@ export function useBalance({ tasks, people, today, insidePeople }) {
   const plans = useRef(EMPTY);
   const begun = useRef(null);
   const { lastRefreshedAt } = useDataLifecycle();
-  const uncertain = useRef(false);
+  const uncertain = useRef(null);
   const ownerOf = useCallback((id) => {
     const { assigneeIds = EMPTY, assigneeCount } = stored.get(id) ?? {};
     // Kimliği bu oturuma kapalı ortak sorumlu varsa iş tek kişiye geçmiş sayılmaz.
@@ -101,20 +103,21 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     const record = progress || plans.current.find((known) => known?.applied && known.moves === own?.moves);
     plans.current = [own?.moves !== record?.moves && own, record];
   }, [plan, started, remaining]);
-  // Sonucu bilinmeyen devir, ondan sonraki ilk yenilemede görülmediyse yapılmamıştır; iş sonra devredilse de planı geri gelmez.
+  // Sonucu bilinmeyen devir, yazmanın sürebileceği süre dolduktan sonraki yenilemede görülmediyse yapılmamıştır; iş sonra devredilse de planı geri gelmez.
   useEffect(() => {
-    if (uncertain.current) begun.current = null;
-    uncertain.current = false;
+    if (uncertain.current == null || Date.parse(lastRefreshedAt) - uncertain.current < WRITE_SETTLE_MS) return;
+    begun.current = null;
+    uncertain.current = null;
   }, [lastRefreshedAt]);
   /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz. Kaydedilmediği kesin olan
    * devrin planı başlanmış sayılmaz; sonucu bilinmeyen devri ise yenilenen veri doğrular. */
   const assign = async (task, to, from) => {
     const own = plan.kept ? null : plans.current.find((known) => known && known.moves === plan.moves) ?? plan;
     begun.current = own;
-    uncertain.current = false;
+    uncertain.current = null;
     const saved = await quick.assign(task, to, from);
     if (saved === false && begun.current === own) begun.current = null;
-    uncertain.current = saved === null;
+    uncertain.current = saved === null ? Date.now() : null;
     return saved;
   };
   const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);

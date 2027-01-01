@@ -451,7 +451,7 @@ test('öngörüyü paylaşan bölümün varlık özelliği için yaptığı ek o
   // Ad araması proje kodunu taşır; kod yalnız öngörüsü önceki bölümde okunmuşsa yeniden okunmaz. Etiketler her durumda okunur.
   for (const [ad, varlik, ilk, ikinci, maxTotalCalls, expected] of [
     ['bağlı proje', bagli, [], ['project.code'], 2, ['clarification', 0]], ['bağlı proje', bagli, [], ['project.code'], 3, ['stop', 3]],
-    ['adla kod', adla, [], ['project.code'], 3, ['clarification', 0]], ['adla kod', adla, [], ['project.code'], 4, ['stop', 3]],
+    ['adla kod', adla, [], ['project.code'], 2, ['clarification', 0]], ['adla kod', adla, [], ['project.code'], 3, ['stop', 3]],
     ['adla kod ilk bölümde', adla, ['project.code'], [], 3, ['clarification', 0]], ['adla kod ilk bölümde', adla, ['project.code'], [], 4, ['stop', 4]],
     ['adla etiket', adla, [], ['project.tags'], 3, ['clarification', 0]], ['adla etiket', adla, [], ['project.tags'], 4, ['stop', 4]]
   ]) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
@@ -550,4 +550,27 @@ test('geçmiş dönem yalnız bütün çözümleme öngörüyse reddedilir', () 
   for (const analysis of [{ scope: 'self', focus: ['forecast'], dateTo: '2026-10-31' }, { scope: 'self', focus: ['forecast'], relativeWindow: 'last_month', also: [{ scope: 'team', focus: ['forecast'] }] }]) {
     assert.throws(() => expandAnalysis(analysis, { today: TODAY }), (error) => JSON.stringify(error.details ?? error).includes('dateTo:futureWindow'));
   }
+});
+
+test('adı çözülecek kişi, sicili 1 olan kişiyle bütçede aynı okuma sayılmaz', async (t) => {
+  const { runGroundedTurn } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const { buildGroundedContext } = await import('../src/server/ai/assistant/groundedPrompt.js');
+  const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
+  const { toolCatalogForModel } = await import('../src/server/ai/tools/toolRegistry.js');
+  const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
+  const kisi = SEED.people.find((row) => teamOf(lead).has(String(row.Sicil)));
+  for (const [maxTotalCalls, okuma] of [[3, 0], [4, 4]]) await t.test(`${maxTotalCalls} okuma`, async (inner) => {
+    const seed = decisionSupportSeed(TODAY);
+    seed.people.push({ ...kisi, Sicil: 1, DisplayName: 'Birinci Çalışan' });
+    seed.executiveScope.push({ ...seed.executiveScope.find((row) => String(row.EmployeeSicil) === String(kisi.Sicil) && row.ManagerSicil === lead), EmployeeSicil: 1 });
+    const bolum = (entity) => ({ operation: 'value', metrics: ['forecast.now'], entities: [{ type: 'person', ...entity }], population: { tool: 'rota_work_forecast' } });
+    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum({ id: '1' }), additionalRequests: [bolum({ text: kisi.DisplayName })] };
+    inner.mock.timers.enable({ apis: ['Date'], now: NOW });
+    createAiStack(inner, { sicil: lead, seed });
+    const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {
+      messages: buildGroundedContext({ userContent: `Sicil 1 ve ${kisi.DisplayName} işleri nereye gidiyor?`, now: NOW }).messages, previousAnalysis: null,
+      catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: lead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
+    });
+    assert.equal(result.stats.attempted, okuma, `${result.finishReason} ${result.text}`);
+  });
 });

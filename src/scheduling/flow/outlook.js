@@ -1,7 +1,7 @@
 import { workAging } from './aging.js';
 import { controlChart } from './control.js';
 import { countDistribution, deadlineHistory, lateRisk, validateDeadlines } from './deadlines.js';
-import { FIT_WEEKS, MODEL_VERSION, backtestFlow, fitFlow, fitStart, forecastFlow } from './forecast.js';
+import { MODEL_VERSION, backtestFlow, fitFlow, fitStart, forecastFlow } from './forecast.js';
 import { HISTORY_WEEKS, flowHistory, openItems, plannedArrivals, weeklyFlow, workdayCounter } from './history.js';
 import { arrivalsUnknown } from './pressure.js';
 
@@ -25,11 +25,11 @@ const PACE_WEEKS = { min: 4, max: 12 };
 export const RISK_DAYS = 14;
 
 /** Sonucun güveni: yeterli, sınırlı ya da yetersiz; gerekçeler kullanıcıya olduğu gibi yazılır. */
-function readiness({ weeks, finished, arrivals, active, quality, partial, backtest }) {
+function readiness({ weeks, finished, arrivals, active, read, quality, partial, backtest }) {
   const missing = [
     weeks > 0 && !arrivals && { id: 'arrivals' },
     weeks < MIN_WEEKS && { id: 'weeks', value: Math.max(0, weeks), needed: MIN_WEEKS },
-    weeks >= MIN_WEEKS && !active && { id: 'inactive', value: FIT_WEEKS, needed: MIN_WEEKS },
+    weeks >= MIN_WEEKS && !active && { id: 'inactive', value: read, needed: MIN_WEEKS },
     finished < MIN_FINISHED && { id: 'finished', value: finished, needed: MIN_FINISHED }
   ].filter(Boolean);
   if (missing.length && partial > 0) missing.push({ id: 'partial', value: partial });
@@ -76,7 +76,7 @@ export function flowBase(items, horizon) {
   const arrivals = !arrivalsUnknown(fitted, flow.arrivals);
   const active = fitted.some((week) => week.incoming + week.planned + week.done > 0);
   return {
-    items, open, flow, weeks, finished, arrivals, active,
+    items, open, flow, weeks, finished, arrivals, active, read: fitted.length,
     fit: arrivals && active && weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,
     options: { open: open.length, planned: plannedArrivals(items, horizon), seed: MODEL_VERSION }
   };
@@ -136,7 +136,7 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
 
   return {
     ...base, version: MODEL_VERSION, horizon, quality, workday, backtest, history,
-    readiness: readiness({ weeks: base.weeks, finished: base.finished, arrivals: base.arrivals, active: base.active, quality: sample, partial, backtest }),
+    readiness: readiness({ weeks: base.weeks, finished: base.finished, arrivals: base.arrivals, active: base.active, read: base.read, quality: sample, partial, backtest }),
     forecast: fit ? forecastFlow(fit, options) : null,
     control: incoming || done ? { incoming, done } : null,
     recent, pace: weeklyPace(recent, flow.arrivals),

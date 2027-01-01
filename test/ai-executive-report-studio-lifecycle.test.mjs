@@ -436,7 +436,6 @@ test('yeniden doğrulama: taslağın süresi karşılaştırma sürerken dolarsa
 });
 
 test('üretim: model yazım sırasında kapatılırsa yetki kaybı değil model hatası bildirilir', async () => {
-  const { validateModelRegistry } = await import('../src/domain/ai/aiModelRegistry.js');
   const { registry } = validateModelRegistry({ version: 1, models: [{ id: 'yazar-model', capabilities: ['chat'] }], profiles: { 'report.writer': { model: 'yazar-model' } } });
   let closed = false;
   const gateway = studioGateway((options) => { closed = true; return { text: writerResponseFor(options.messages) }; });
@@ -530,6 +529,7 @@ test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçers
     ['eski projede yeniden açılmış', [['2026-11-03', PUSULA, durum.toReversed()], ['2026-11-06', PUSULA, durum]], true, false],
     ['dönemden önce eski projede kapanıp dönemde yeniden açılmış', [['2026-10-20', PUSULA, durum.toReversed()], ['2026-11-06', KUZEY, durum]], true, false],
     ['dönemden önce kapanıp yeniden açılmış', [['2026-10-15', PUSULA, durum.toReversed()], ['2026-10-20', KUZEY, durum]], true, true],
+    ['eski projedeki kapanış ve açılıştan sonra kendi projesinde yeniden kapanıp açılmış', [['2026-11-02', PUSULA, durum.toReversed()], ['2026-11-03', PUSULA, durum], ['2026-11-04', KUZEY, durum.toReversed()], ['2026-11-06', KUZEY, durum]], true, true],
     ['dönemden önce değişmiş', [['2026-10-20', PUSULA, termin]], true, true],
     ['kendi projesinde değişmiş', [['2026-11-06', KUZEY, termin]], true, true],
     ['grafiksiz rapor', [['2026-11-06', PUSULA, termin]], false, true]
@@ -549,6 +549,59 @@ test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçers
       else await assert.rejects(read, (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki', ad);
     });
   }
+});
+
+/** Kuzey raporu; saha testi görevinin denetim kaydı eski projesi Pusula'da yazılmıştır. */
+const pusulaKaydi = (gun, TaskId, once, sonra) => {
+  const seed = executiveReportBenchmarkSeed();
+  seed.auditLog.push({ ...seed.auditLog[0], AuditId: 901, CorrelationId: '79000000-0000-4000-8000-000000000901', OccurredAt: `${gun}T09:00:00.000Z`,
+    ActorSicil: REPORT_BENCH_USERS.YONETICI, EntityId: TaskId, ProjectId: REPORT_BENCH_PROJECTS.PUSULA, BeforeJson: JSON.stringify(once), AfterJson: JSON.stringify(sonra) });
+  return seed;
+};
+const KUZEY_RAPORU = withConfig({ istek: { kapsam: { tur: 'proje', kimlikler: [REPORT_BENCH_PROJECTS.KUZEY] } } });
+
+test('yeniden doğrulama: eğrinin okuduğu eski projede okuma erişimi kalırsa taslak korunur', async () => {
+  const { YONETICI, DENIZ } = REPORT_BENCH_USERS;
+  const { PUSULA } = REPORT_BENCH_PROJECTS;
+  await withStudioStack({ seed: pusulaKaydi('2026-11-06', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps, stack }) => {
+    const { view } = await generate(deps, { ...KUZEY_RAPORU, sunum: { ...CONFIG.sunum, bilesenler: { bolumler: [] } } });
+    stack.db.projects.find(({ ProjectId }) => ProjectId === PUSULA).LeadSicil = DENIZ;
+    const hak = { ProjectId: PUSULA, Sicil: YONETICI, AccessLevel: 'READ', GrantSource: 'MANUAL_GRANT', IsActive: 1 };
+    stack.db.projectAccess.push(hak);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kimlik, view.kimlik);
+    hak.IsActive = 0;
+    await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), 'STUDIO_DRAFT_INVALIDATED');
+  });
+});
+
+test('yeniden doğrulama: eski projedeki kapanış kaydı görevi sayımdan çıkardıysa o proje kapanınca taslak geçersiz olur', async () => {
+  const { YONETICI, DENIZ } = REPORT_BENCH_USERS;
+  for (const [actualFinish, kalir] of [['2026-11-05', false], ['2026-09-01', true]]) {
+    const seed = pusulaKaydi('2026-09-01', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { Status: 'in-progress' }, { Status: 'done' });
+    Object.assign(seed.tasks.find(({ TaskId }) => TaskId === REPORT_BENCH_TASKS.KZY_SAHA_TEST), { Status: 'done', ActualFinish: actualFinish });
+    await withStudioStack({ seed }, async ({ deps, stack }) => {
+      const { view } = await generate(deps, KUZEY_RAPORU);
+      assert.ok(findStudioDraft(view.kimlik, YONETICI, deps.now().getTime()));
+      stack.db.projects.find(({ ProjectId }) => ProjectId === REPORT_BENCH_PROJECTS.PUSULA).LeadSicil = DENIZ;
+      const read = svc.readStudioDraft({ draftId: view.kimlik, deps });
+      if (kalir) assert.equal((await read).kimlik, view.kimlik);
+      else await rejects(read, 'STUDIO_DRAFT_INVALIDATED');
+    });
+  }
+});
+
+test('kanıt paketine sığmayan eğrinin okuduğu eski proje, görünürlük denetimine girmez', async () => {
+  const { PUSULA } = REPORT_BENCH_PROJECTS;
+  await withStudioStack({ seed: pusulaKaydi('2026-11-06', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps }) => {
+    const build = (limits) => buildExecutiveReportEvidence({ request: KUZEY_RAPORU.istek, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now(), componentMeasures: true, ...(limits ? { limits } : {}) });
+    const egri = ({ evidencePackage }) => evidencePackage.kanitlar.some(({ olcu }) => ['acik_gun_sonu', 'termini_gelen_birikimli'].includes(olcu));
+    const okur = ({ serverContext }) => serverContext.disclosure.projects.some(({ projectId }) => projectId === PUSULA);
+    const tam = await build();
+    assert.deepEqual([egri(tam), okur(tam)], [true, true]);
+    const egrisiz = JSON.stringify({ ...tam.evidencePackage, kanitlar: tam.evidencePackage.kanitlar.filter(({ olcu }) => !String(olcu).endsWith('_gun_sonu') && !String(olcu).endsWith('_birikimli')) }).length;
+    const dar = await build({ maxEvidenceItems: 120, maxPackageChars: egrisiz + 200 });
+    assert.deepEqual([egri(dar), okur(dar)], [false, false]);
+  });
 });
 
 test('yeniden doğrulama: seçilen proje adı başka projeye de verilince taslak kalır ve karşılaştırılamadığı bildirilir', async () => {

@@ -118,12 +118,12 @@ test('düzey yalnız açılış kapsamını seçer; üç düzen de aynı yanıt�
         assert.deepEqual(pressed(host, 'Kapsam'), [{ mine: 'İşlerim', team: 'Ekibim', all: 'Tümü' }[focusOfLevel(level)]]);
         const value = textOf(host);
         assert.ok(!value.includes('NaN') && !value.includes('undefined') && !value.includes('Infinity') && !value.includes('null') && !value.includes('[object'));
-        const start = value.indexOf(expected);
-        assert.ok(start >= 0, value.slice(0, 300));
-        answers.add(value.slice(start, start + expected.length));
+        const horizon = value.indexOf(', 8 hafta sonra ');
+        assert.ok(horizon >= 0, value.slice(0, 300));
+        answers.add(value.slice(value.lastIndexOf('bugün ', horizon), value.indexOf(' arası', horizon) + ' arası'.length));
       });
     }
-    assert.equal(answers.size, 1, `${level}: düzenler farklı sayı söylemez`);
+    assert.deepEqual([...answers], [expected], `${level}: düzenler farklı sayı söylemez`);
     const catalog = decisionCatalog(level);
     const main = { ufuk: 1, defter: 0, pano: 0 };
     for (const page of LAYOUTS) {
@@ -967,6 +967,9 @@ test('kaydedilemeyen devrin planı, işi başkası devredince sürdürülmez', a
   assert.ok(!denge.options.some(({ kept }) => kept));
 });
 
+/** Veri yenilemesinin şimdiden `saniye` sonraki anı. */
+const sonra = (saniye) => new Date(Date.now() + saniye * 1000).toISOString();
+
 test('sonucu bilinmeyen devir veri yenilenince doğrulanırsa planın kalanı sürer, doğrulanmazsa sürmez', async (t) => {
   for (const yapildi of [true, false]) await t.test(yapildi ? 'yapılmış' : 'yapılmamış', async (inner) => {
     let denge;
@@ -984,10 +987,32 @@ test('sonucu bilinmeyen devir veri yenilenince doğrulanırsa planın kalanı s�
     act(() => denge.choose(0));
     await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
     assert.ok(denge.quick.notice.failed, 'bilinmeyen sonuç başarı gibi gösterilmez');
-    page.update({}, { tasks: TASKS.map((task) => (yapildi && task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: '2026-12-29T07:01:00.000Z' } });
+    page.update({}, { tasks: TASKS.map((task) => (yapildi && task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(5) } });
     await settle();
     assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, yapildi ? moves.length - 1 : undefined);
   });
+});
+
+test('sonucu bilinmeyen devir ilk yenilemede henüz görünmese de sonraki yenilemede doğrulanınca planın kalanı sürer', async (t) => {
+  let denge;
+  let bitir;
+  const Sonda = () => {
+    const { tasks, people } = useAppState();
+    denge = useBalance({ tasks, people, today: TODAY });
+    return null;
+  };
+  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: sonra(-60) } } });
+  await settle();
+  const { moves } = denge.plan;
+  const [{ job, from, to }] = moves;
+  act(() => { denge.assign(job.item.task, to, from); });
+  act(() => denge.choose(0));
+  await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
+  page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(5) } });
+  await settle();
+  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(35) } });
+  await settle();
+  assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, moves.length - 1);
 });
 
 test('yenilemede görülmeyen devrin planı, aynı işi sonra başkası devredince geri gelmez', async (t) => {
@@ -998,15 +1023,15 @@ test('yenilemede görülmeyen devrin planı, aynı işi sonra başkası devredin
     denge = useBalance({ tasks, people, today: TODAY });
     return null;
   };
-  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: '2026-12-29T07:00:00.000Z' } } });
+  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: sonra(-60) } } });
   await settle();
   const [{ job, from, to }] = denge.plan.moves;
   act(() => { denge.assign(job.item.task, to, from); });
   act(() => denge.choose(0));
   await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
-  page.update({}, { dataLifecycle: { lastRefreshedAt: '2026-12-29T07:01:00.000Z' } });
+  page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(90) } });
   await settle();
-  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: '2026-12-29T07:02:00.000Z' } });
+  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(150) } });
   await settle();
   assert.ok(!denge.options.some(({ kept }) => kept));
 });
