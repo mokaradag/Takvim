@@ -727,10 +727,10 @@ export function reportServerShownValues(evidencePackage, cardMeasures = ['tamaml
   // yeniden çizilmez. Model tablosu bu kurala girmez.
   if (comparisonTable) {
     const { toplam, gruplar = [] } = pkg.karsilastirmalar ?? {};
-    // Toplu satır, adı ona benzeyen gerçek bir projenin satırını gizlemez: ad tek başına satırı belirlemez.
+    // Toplu satır (`toplu`) hiçbir projenin kendi satırı değildir; adı gerçek bir projeninkine benzeyebilir.
     const listed = gruplar.find(({ boyut }) => boyut === 'proje')?.satirlar ?? [];
     if (completions.total && completions.total.deger === toplam?.tamamlanan) shown.add(completions.total.id);
-    for (const item of completions.projects ?? []) if (listed.some(({ ad, tamamlanan }) => ad === item.kapsam[0] && tamamlanan === item.deger)) shown.add(item.id);
+    for (const item of completions.projects ?? []) if (listed.some(({ ad, tamamlanan, toplu }) => !toplu && ad === item.kapsam[0] && tamamlanan === item.deger)) shown.add(item.id);
   } else if (completions.projects?.length >= 2) {
     if (completions.total) shown.add(completions.total.id);
     for (const item of completions.projects) shown.add(item.id);

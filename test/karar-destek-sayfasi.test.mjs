@@ -968,6 +968,8 @@ test('kaydedilemeyen devrin planı, işi başkası devredince sürdürülmez', a
 });
 
 /** Veri yenilemesinin şimdiden `saniye` sonraki anı. */
+// Sayfa kurulmadan hesaplanan an sahte saatten değil, sabit günden okunur.
+const DEVIRDEN_ONCE = new Date(2026, 11, 29, 9, 59).toISOString();
 const sonra = (saniye) => new Date(Date.now() + saniye * 1000).toISOString();
 
 test('sonucu bilinmeyen devir veri yenilenince doğrulanırsa planın kalanı sürer, doğrulanmazsa sürmez', async (t) => {
@@ -994,25 +996,28 @@ test('sonucu bilinmeyen devir veri yenilenince doğrulanırsa planın kalanı s�
 });
 
 test('sonucu bilinmeyen devir ilk yenilemede henüz görünmese de sonraki yenilemede doğrulanınca planın kalanı sürer', async (t) => {
-  let denge;
-  let bitir;
-  const Sonda = () => {
-    const { tasks, people } = useAppState();
-    denge = useBalance({ tasks, people, today: TODAY });
-    return null;
-  };
-  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: sonra(-60) } } });
-  await settle();
-  const { moves } = denge.plan;
-  const [{ job, from, to }] = moves;
-  act(() => { denge.assign(job.item.task, to, from); });
-  act(() => denge.choose(0));
-  await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
-  page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(5) } });
-  await settle();
-  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(35) } });
-  await settle();
-  assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, moves.length - 1);
+  // İkinci durumda yenileme süre dolmadan başlamış, dolduktan sonra bitmiştir.
+  for (const [ilk, ikinci] of [[5, 35], [61, 120]]) await t.test(`${ilk}. saniye`, async (inner) => {
+    let denge;
+    let bitir;
+    const Sonda = () => {
+      const { tasks, people } = useAppState();
+      denge = useBalance({ tasks, people, today: TODAY });
+      return null;
+    };
+    const page = mountPage(inner, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: DEVIRDEN_ONCE } } });
+    await settle();
+    const { moves } = denge.plan;
+    const [{ job, from, to }] = moves;
+    act(() => { denge.assign(job.item.task, to, from); });
+    act(() => denge.choose(0));
+    await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
+    page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(ilk) } });
+    await settle();
+    page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(ikinci) } });
+    await settle();
+    assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, moves.length - 1);
+  });
 });
 
 test('yenilemede görülmeyen devrin planı, aynı işi sonra başkası devredince geri gelmez', async (t) => {
@@ -1023,13 +1028,15 @@ test('yenilemede görülmeyen devrin planı, aynı işi sonra başkası devredin
     denge = useBalance({ tasks, people, today: TODAY });
     return null;
   };
-  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: sonra(-60) } } });
+  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: DEVIRDEN_ONCE } } });
   await settle();
   const [{ job, from, to }] = denge.plan.moves;
   act(() => { denge.assign(job.item.task, to, from); });
   act(() => denge.choose(0));
   await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
   page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(90) } });
+  await settle();
+  page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(120) } });
   await settle();
   page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(150) } });
   await settle();

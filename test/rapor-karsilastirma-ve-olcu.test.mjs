@@ -181,6 +181,8 @@ test('karşılaştırma tablosu: yalnızca tablonun yazdığı proje değeri gö
     const [ilk, ...kalan] = proje.satirlar;
     const toplu = { ...pkg.karsilastirmalar, gruplar: [{ ...proje, satirlar: [...kalan, { ...ilk, ad: 'Diğer 1 proje' }] }] };
     assert.deepEqual(gosterilen(toplu), butun.filter((ad) => ad !== ilk.ad), 'toplu satırdaki proje ayrı gösterilmez');
+    const benzer = { ...pkg.karsilastirmalar, gruplar: [{ ...proje, satirlar: [...kalan, { ...ilk, toplu: true }] }] };
+    assert.deepEqual(gosterilen(benzer), butun.filter((ad) => ad !== ilk.ad), 'toplu satırın adı ve sayısı projeninkiyle aynı olsa da proje gösterilmiş sayılmaz');
     const adas = { ...pkg.karsilastirmalar, gruplar: [{ ...proje, satirlar: [...proje.satirlar, { ...ilk, tamamlanan: ilk.tamamlanan + 1 }] }] };
     assert.deepEqual(gosterilen(adas), butun, 'toplu satırla aynı adı taşıyan projenin kendi satırı gösterilmiştir');
     assert.deepEqual(gosterilen(undefined, false), butun, 'seçeneksiz eski yapılandırmada proje tablosu çizilir');
@@ -196,6 +198,7 @@ test('karşılaştırma sayımı: görev her sorumlu biriminde sayılır, toplam
   const genis = say(Array.from({ length: 11 }, (_, i) => gorev(String(i), [`Birim ${String(i).padStart(2, '0')}`]))).gruplar[0].satirlar;
   assert.equal(genis.length, 8);
   assert.deepEqual([genis.at(-1).ad, genis.at(-1).acik], ['Diğer 4 birim', 4]);
+  assert.deepEqual(genis.map(({ toplu }) => Boolean(toplu)), [...Array(7).fill(false), true]);
   assert.equal(say([gorev('1', ['A'])]), null, 'tek satır karşılaştırma değildir');
   const bilinmeyenli = say([gorev('x', []), ...Array.from({ length: 8 }, (_, i) => gorev(String(i), [`Birim ${i}`]))]).gruplar[0].satirlar;
   assert.deepEqual([bilinmeyenli.length, ...bilinmeyenli.slice(-2).map(({ ad, acik }) => [ad, acik])], [8, ['Diğer 2 birim', 2], ['Birimi bilinmeyen', 1]], 'bilinmeyen satırı sınırın içindedir');

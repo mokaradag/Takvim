@@ -1685,8 +1685,9 @@ function analysisFitsBudget(turn, requests) {
     const reads = readsOf(request);
     if (reads.length) {
       // Ad aramasının taşıdığı özellik (ör. proje kodu), bölümün öteki okumaları önceki bölümlerde yapıldıysa yeniden okunmaz.
-      const unread = ({ metric }) => !searches.some(({ name }) => carriesMetric(name, metric));
-      const rest = searches.length ? readsOf({ ...request, metrics: request.metrics.filter((metric) => unread({ metric })), fields: request.fields.filter(unread) }) : [];
+      // Arama yalnızca aranan varlığı anlatır ve başka araca bağlanmış alanı karşılamaz: bunlarda okumanın yeri ayrılır.
+      const unread = (metric) => request.fields.some((field) => field.metric === metric) || !searches.some(({ name }) => carriesMetric(name, metric));
+      const rest = searches.length && bound.length === 1 ? readsOf({ ...request, metrics: request.metrics.filter(unread) }) : [];
       const fresh = rest.length && rest.every((read) => shared.has(read)) ? [] : reads.filter((read) => !shared.has(read));
       for (const read of fresh) shared.add(read);
       calls += fresh.length;

@@ -448,20 +448,26 @@ test('öngörüyü paylaşan bölümün varlık özelliği için yaptığı ek o
   const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
   const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
   const [bagli, adla] = [{ type: 'project', id: project.ProjectId }, { type: 'project', text: project.ProjectName }];
+  const oteki = { type: 'project', id: SEED.projects.find((row) => row !== project).ProjectId };
+  const araca = { fields: [{ metric: 'project.code', tool: 'rota_project_detail', path: 'data.project.code' }] };
+  const otekinin = { entities: [adla, oteki], bindings: [{ metric: 'forecast.measured', entity: 0 }, { metric: 'project.code', entity: 1 }] };
   // Ad araması proje kodunu taşır; kod yalnız öngörüsü önceki bölümde okunmuşsa yeniden okunmaz. Etiketler her durumda okunur.
-  for (const [ad, varlik, ilk, ikinci, maxTotalCalls, expected] of [
+  // Alan ayrıntı aracına bağlandıysa ya da kod bağlı ikinci projenin koduysa arama onu karşılamaz.
+  for (const [ad, varlik, ilk, ikinci, maxTotalCalls, expected, ek] of [
     ['bağlı proje', bagli, [], ['project.code'], 2, ['clarification', 0]], ['bağlı proje', bagli, [], ['project.code'], 3, ['stop', 3]],
     ['adla kod', adla, [], ['project.code'], 2, ['clarification', 0]], ['adla kod', adla, [], ['project.code'], 3, ['stop', 3]],
     ['adla kod ilk bölümde', adla, ['project.code'], [], 3, ['clarification', 0]], ['adla kod ilk bölümde', adla, ['project.code'], [], 4, ['stop', 4]],
-    ['adla etiket', adla, [], ['project.tags'], 3, ['clarification', 0]], ['adla etiket', adla, [], ['project.tags'], 4, ['stop', 4]]
+    ['adla etiket', adla, [], ['project.tags'], 3, ['clarification', 0]], ['adla etiket', adla, [], ['project.tags'], 4, ['stop', 4]],
+    ['araca bağlı kod', adla, [], ['project.code'], 3, ['clarification', 0], araca], ['araca bağlı kod', adla, [], ['project.code'], 4, ['stop', 4], araca],
+    ['öteki projenin kodu', adla, [], ['project.code'], 3, ['clarification', 0], otekinin], ['öteki projenin kodu', adla, [], ['project.code'], 4, ['stop', 4], otekinin]
   ]) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
     const bolum = (metrics) => ({ operation: 'value', metrics, entities: [varlik], population: { tool: 'rota_work_forecast' } });
-    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now', ...ilk]), additionalRequests: [bolum(['forecast.measured', ...ikinci])] };
+    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now', ...ilk]), additionalRequests: [{ ...bolum(['forecast.measured', ...ikinci]), ...ek }] };
     inner.mock.timers.enable({ apis: ['Date'], now: NOW });
     createAiStack(inner, { sicil: projectLead, seed: decisionSupportSeed(TODAY) });
     const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {
       messages: buildGroundedContext({ userContent: varlik.id ? 'İşlerim ve bu proje nereye gidiyor?' : `İşlerim ve ${project.ProjectName} projesi nereye gidiyor?`, now: NOW }).messages,
-      previousAnalysis: varlik.id ? normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: [{ type: 'project', id: project.ProjectId }] }) : null,
+      previousAnalysis: varlik.id || ek?.entities ? normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: [varlik.id ? varlik : oteki] }) : null,
       catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: projectLead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
     });
     assert.deepEqual([result.finishReason, result.stats.attempted], expected, result.text);

@@ -75,6 +75,7 @@ export function useBalance({ tasks, people, today, insidePeople }) {
   const begun = useRef(null);
   const { lastRefreshedAt } = useDataLifecycle();
   const uncertain = useRef(null);
+  const refreshed = useRef(lastRefreshedAt);
   const ownerOf = useCallback((id) => {
     const { assigneeIds = EMPTY, assigneeCount } = stored.get(id) ?? {};
     // Kimliği bu oturuma kapalı ortak sorumlu varsa iş tek kişiye geçmiş sayılmaz.
@@ -103,9 +104,12 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     const record = progress || plans.current.find((known) => known?.applied && known.moves === own?.moves);
     plans.current = [own?.moves !== record?.moves && own, record];
   }, [plan, started, remaining]);
-  // Sonucu bilinmeyen devir, yazmanın sürebileceği süre dolduktan sonraki yenilemede görülmediyse yapılmamıştır; iş sonra devredilse de planı geri gelmez.
+  // Sonucu bilinmeyen devir, yazmanın sürebileceği süre dolduktan sonra başlayan yenilemede görülmediyse yapılmamıştır; iş sonra
+  // devredilse de planı geri gelmez. Yenileme, bir önceki bittikten sonra başlar; süre bu yüzden bir öncekinin bitişiyle ölçülür.
   useEffect(() => {
-    if (uncertain.current == null || Date.parse(lastRefreshedAt) - uncertain.current < WRITE_SETTLE_MS) return;
+    const previous = refreshed.current;
+    refreshed.current = lastRefreshedAt;
+    if (uncertain.current == null || !(Date.parse(previous) - uncertain.current >= WRITE_SETTLE_MS)) return;
     begun.current = null;
     uncertain.current = null;
   }, [lastRefreshedAt]);

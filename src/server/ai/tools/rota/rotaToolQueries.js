@@ -725,10 +725,11 @@ ${TEAM_ROSTER}
       STRING_AGG(CASE WHEN IsTargetFinishChange = 1
         THEN CONVERT(nvarchar(max), CONCAT(CONVERT(varchar(19), OccurredAt, 126), N'Z=', CONVERT(varchar(10), TRY_CONVERT(date, BeforeTargetFinish, 23), 23))) END, N';')
         WITHIN GROUP (ORDER BY OccurredAt, AuditId) AS TargetFinishHistory,
-      -- Görev başka projedeyken yazılmış kayıtlar: anı (UTC) ve o günkü projesi.
-      STRING_AGG(CASE WHEN FormerProjectId IS NOT NULL
-        THEN CONVERT(nvarchar(max), CONCAT(CONVERT(varchar(19), OccurredAt, 126), N'Z=', CONVERT(varchar(36), FormerProjectId))) END, N';')
-        WITHIN GROUP (ORDER BY OccurredAt, AuditId) AS FormerProjectHistory
+      -- Başka projedeyken de kaydı olan görevin bütün geçişleri: anı (UTC), sırası, eski projesi (kendi projesinde boş),
+      -- türü (tamamlanma, açılma, hedef değişikliği) ve önceki hedefi.
+      CASE WHEN COUNT(FormerProjectId) > 0 THEN STRING_AGG(CONVERT(nvarchar(max), CONCAT(CONVERT(varchar(27), OccurredAt, 126), N'Z=', AuditId, N'=', CONVERT(varchar(36), FormerProjectId),
+        N'=', IsCompletion, IsReopen, IsTargetFinishChange, N'=', CONVERT(varchar(10), TRY_CONVERT(date, BeforeTargetFinish, 23), 23))), N';')
+        WITHIN GROUP (ORDER BY OccurredAt, AuditId) END AS MovedTaskHistory
     FROM TaskTransitions
     GROUP BY TaskId
     ORDER BY TaskId;

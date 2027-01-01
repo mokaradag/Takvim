@@ -123,7 +123,7 @@ export function reportComparisons({
       boyut,
       satirlar: [
         ...head.map(({ row, ...entry }) => entry),
-        ...(rest.length ? [{ ad: `Diğer ${rest.length} ${REST_LABELS[boyut]}`, ...rowCounts(mergeRows(rest.map(({ row }) => row))) }] : []),
+        ...(rest.length ? [{ ad: `Diğer ${rest.length} ${REST_LABELS[boyut]}`, toplu: true, ...rowCounts(mergeRows(rest.map(({ row }) => row))) }] : []),
         ...(unknown ? [{ ad: UNKNOWN_UNIT, ...rowCounts(unknown) }] : [])
       ]
     };

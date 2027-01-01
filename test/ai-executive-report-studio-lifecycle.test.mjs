@@ -530,6 +530,8 @@ test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçers
     ['dönemden önce eski projede kapanıp dönemde yeniden açılmış', [['2026-10-20', PUSULA, durum.toReversed()], ['2026-11-06', KUZEY, durum]], true, false],
     ['dönemden önce kapanıp yeniden açılmış', [['2026-10-15', PUSULA, durum.toReversed()], ['2026-10-20', KUZEY, durum]], true, true],
     ['eski projedeki kapanış ve açılıştan sonra kendi projesinde yeniden kapanıp açılmış', [['2026-11-02', PUSULA, durum.toReversed()], ['2026-11-03', PUSULA, durum], ['2026-11-04', KUZEY, durum.toReversed()], ['2026-11-06', KUZEY, durum]], true, true],
+    ['ayın başında kendi projesinde, sonra eski projede kapanıp aynı gün açılmış', [['2026-11-02', KUZEY, durum.toReversed()], ['2026-11-03', KUZEY, durum], ['2026-11-06', PUSULA, durum.toReversed()], ['2026-11-06T12:00:00.000Z', KUZEY, durum]], true, false],
+    ['eski projedeki ilgisiz kaydı, kullanılan değişiklikle aynı saniyede yazılmış', [['2026-11-06T09:00:00.100Z', PUSULA, durum], ['2026-11-06T09:00:00.700Z', KUZEY, termin]], true, true],
     ['dönemden önce değişmiş', [['2026-10-20', PUSULA, termin]], true, true],
     ['kendi projesinde değişmiş', [['2026-11-06', KUZEY, termin]], true, true],
     ['oluşturulduğu gün eski projede değişmiş', [['2026-11-06', PUSULA, termin]], true, true, '2026-11-06T07:00:00.000Z'],
@@ -538,7 +540,7 @@ test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçers
     const seed = executiveReportBenchmarkSeed();
     if (CreatedAt) seed.tasks.find((row) => row.TaskId === TaskId).CreatedAt = CreatedAt;
     for (const [gun, ProjectId, [once, sonra]] of kayitlar) {
-      seed.auditLog.push({ ...seed.auditLog[0], AuditId: 900 + seed.auditLog.length, CorrelationId: `79000000-0000-4000-8000-${String(seed.auditLog.length).padStart(12, '0')}`, OccurredAt: `${gun}T09:00:00.000Z`,
+      seed.auditLog.push({ ...seed.auditLog[0], AuditId: 900 + seed.auditLog.length, CorrelationId: `79000000-0000-4000-8000-${String(seed.auditLog.length).padStart(12, '0')}`, OccurredAt: gun.length > 10 ? gun : `${gun}T09:00:00.000Z`,
         ActorSicil: YONETICI, EntityId: TaskId, ProjectId, BeforeJson: JSON.stringify(once), AfterJson: JSON.stringify(sonra) });
     }
     await withStudioStack({ seed }, async ({ deps, stack }) => {
@@ -578,8 +580,10 @@ test('yeniden doğrulama: eğrinin okuduğu eski projede okuma erişimi kalırsa
 
 test('yeniden doğrulama: eski projedeki kapanış kaydı görevi sayımdan çıkardıysa o proje kapanınca taslak geçersiz olur', async () => {
   const { YONETICI, DENIZ } = REPORT_BENCH_USERS;
-  for (const [actualFinish, kalir] of [['2026-11-05', false], ['2026-09-01', true]]) {
+  for (const [actualFinish, kalir, kendiKapanisi] of [['2026-11-05', false], ['2026-09-01', true], ['2026-11-05', true, true]]) {
     const seed = pusulaKaydi('2026-09-01', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { Status: 'in-progress' }, { Status: 'done' });
+    // Görevin kendi projesindeki eski kapanışı da gerçekleşen bitişin sayılmasını önler.
+    if (kendiKapanisi) seed.auditLog.push({ ...seed.auditLog.at(-1), AuditId: 900, OccurredAt: '2026-08-20T09:00:00.000Z', ProjectId: REPORT_BENCH_PROJECTS.KUZEY, CorrelationId: '79000000-0000-4000-8000-000000000900' });
     Object.assign(seed.tasks.find(({ TaskId }) => TaskId === REPORT_BENCH_TASKS.KZY_SAHA_TEST), { Status: 'done', ActualFinish: actualFinish });
     await withStudioStack({ seed }, async ({ deps, stack }) => {
       const { view } = await generate(deps, KUZEY_RAPORU);
@@ -590,6 +594,37 @@ test('yeniden doğrulama: eski projedeki kapanış kaydı görevi sayımdan çı
       else await rejects(read, 'STUDIO_DRAFT_INVALIDATED');
     });
   }
+});
+
+test('yeniden doğrulama: eski projedeki açılış kaydı nottaki çelişkiyi önlüyorsa o proje görünürlük denetimine girer', async () => {
+  const { KZY_SAHA_TEST: TaskId } = REPORT_BENCH_TASKS;
+  for (const [acilis, bagli] of [['2026-11-08', true], ['2026-10-26', false]]) {
+    const seed = pusulaKaydi(acilis, TaskId, { Status: 'done' }, { Status: 'planned' });
+    const gorevKaydi = seed.tasks.find((row) => row.TaskId === TaskId);
+    for (const kayit of seed.auditLog) if (kayit.EntityId === TaskId) kayit.AfterJson = kayit.AfterJson.replace(JSON.stringify(gorevKaydi.Description), '"İş tamamlandı."');
+    gorevKaydi.Description = 'İş tamamlandı.';
+    await withStudioStack({ seed }, async ({ deps }) => {
+      const { evidencePackage, serverContext } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, notlar: 'dahil' }, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
+      const gorev = evidencePackage.kanitlar.find((item) => item.tur === 'gorev' && item.gorev === TaskId).id;
+      assert.equal(evidencePackage.celiskiler.some(({ tur, kanitlar }) => tur === 'durum_not_uyusmazligi' && kanitlar.includes(gorev)), !bagli);
+      assert.equal(serverContext.disclosure.projects.some(({ projectId }) => projectId === REPORT_BENCH_PROJECTS.PUSULA), bagli);
+    });
+  }
+});
+
+test('yeniden doğrulama: herkes aynı birimdeyse birim tablosu kurulmaz ve kimlikleri gizleyen projeye taşınan görev taslağı geçersiz kılmaz', async () => {
+  const { CAN, DISARIDAN } = REPORT_BENCH_USERS;
+  const seed = executiveReportBenchmarkSeed();
+  const TaskId = REPORT_BENCH_TASKS.KZY_SAHA_TEST;
+  seed.tasks.find((row) => row.TaskId === TaskId).CreatedBySicil = CAN;
+  const [{ Directorate, Department, Unit }] = seed.people;
+  for (const kisi of seed.people) Object.assign(kisi, { Directorate, Department, Unit });
+  seed.taskAssignees = [...seed.taskAssignees.filter((row) => row.TaskId !== TaskId), ...[CAN, DISARIDAN].map((Sicil) => ({ TaskId, Sicil }))];
+  await withStudioStack({ seed }, async ({ deps, stack }) => {
+    const { view } = await generate(deps, { ...KUZEY_RAPORU, sunum: { ...CONFIG.sunum, karsilastirma_tablosu: ['birim'] } });
+    stack.db.tasks.find((row) => row.TaskId === TaskId).ProjectId = REPORT_BENCH_PROJECTS.ATLAS;
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kayitlarDegisti, true);
+  });
 });
 
 test('kanıt paketine sığmayan eğrinin okuduğu eski proje, görünürlük denetimine girmez', async () => {
