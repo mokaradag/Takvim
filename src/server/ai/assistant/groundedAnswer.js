@@ -1685,9 +1685,14 @@ function analysisFitsBudget(turn, requests) {
     const reads = readsOf(request);
     if (reads.length) {
       // Ad aramasının taşıdığı özellik (ör. proje kodu), bölümün öteki okumaları önceki bölümlerde yapıldıysa yeniden okunmaz.
-      // Arama yalnızca aranan varlığı anlatır ve başka araca bağlanmış alanı karşılamaz: bunlarda okumanın yeri ayrılır.
-      const unread = (metric) => request.fields.some((field) => field.metric === metric) || !searches.some(({ name }) => carriesMetric(name, metric));
-      const rest = searches.length && bound.length === 1 ? readsOf({ ...request, metrics: request.metrics.filter(unread) }) : [];
+      // Arama yalnızca aranan varlığı anlatır ve başka araca bağlanmış alanı karşılamaz: özellik tek bir aranan varlığa ait değilse
+      // okumanın yeri ayrılır.
+      const searched = (metric) => {
+        const owners = request.bindings.filter((binding) => binding.metric === metric).map(({ entity }) => bound[entity]);
+        const [owner, ...others] = owners.length ? owners : bound;
+        return !others.length && !owner.bound && searches.some(({ name }) => carriesMetric(name, metric)) && !request.fields.some((field) => field.metric === metric);
+      };
+      const rest = searches.length ? readsOf({ ...request, metrics: request.metrics.filter((metric) => !searched(metric)), bindings: request.bindings.filter(({ metric }) => !searched(metric)) }) : [];
       const fresh = rest.length && rest.every((read) => shared.has(read)) ? [] : reads.filter((read) => !shared.has(read));
       for (const read of fresh) shared.add(read);
       calls += fresh.length;

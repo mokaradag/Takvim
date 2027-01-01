@@ -632,17 +632,23 @@ function summarizeTransitions(records) {
   };
 }
 
-/** Görevin sonucunu aynı tutmak için kayıtları gereken eski projeler: kayıtları çıkarıldığında sonucu değişmeyen proje sayılmaz. */
+/** Denetime girmeyen projelerin hangilerinin birlikte kapandığı denenirken en çok kayıt listesi; aşılırsa kalan projeler gerekli sayılır. */
+const MAX_RECORD_VARIANTS = 32;
+
+/**
+ * Görevin sonucunu aynı tutmak için kayıtları gereken eski projeler. Bir proje ancak kayıtları tek başına da, gerekli sayılmayan
+ * öteki projelerin herhangi biriyle birlikte de çıkarıldığında sonuç değişmiyorsa gerekli sayılmaz.
+ */
 function neededFormerProjects(records, outcome) {
   const projectIds = [...new Set(records.map(({ formerProjectId }) => formerProjectId).filter(Boolean))];
   if (!projectIds.length) return [];
   const resultOf = (list) => JSON.stringify(outcome(summarizeTransitions(list)));
   const result = resultOf(records);
-  let kept = records;
+  const variants = [records];
   return projectIds.filter((projectId) => {
-    const rest = kept.filter(({ formerProjectId }) => formerProjectId !== projectId);
-    if (resultOf(rest) !== result) return true;
-    kept = rest;
+    const without = variants.map((list) => list.filter(({ formerProjectId }) => formerProjectId !== projectId));
+    if (variants.length + without.length > MAX_RECORD_VARIANTS || without.some((list) => resultOf(list) !== result)) return true;
+    variants.push(...without);
     return false;
   });
 }

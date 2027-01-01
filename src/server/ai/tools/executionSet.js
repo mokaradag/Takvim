@@ -394,13 +394,15 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
     } });
     // Açık istekler için yer ayrılır (tek ya da çok kapsamlı özette): isteğe bağlı okumalar (grafik, bütünleyici, alt birim kırılımı,
     // dağılım yönleri) kalan bütçeyle eklenir. Ayrılan yer açılımı değiştirip bir isteğin kapsanmasını bozabilir; ayrılan yer kalan
-    // istek sayısına ulaşana dek yeniden hesaplanır (yer yalnızca büyür; en çok `maxParts` tur).
+    // isteklerin eklediği okuma sayısına ulaşana dek yeniden hesaplanır (yer yalnızca büyür; en çok `maxParts` tur). Aynı öngörüyü
+    // paylaşan istekler tek okumadır.
     let reserve = 0;
     const initial = expand(reserve);
     let expanded = initial;
     let { parts: analysisParts, kept, merged } = merge(expanded);
-    while (kept.length > reserve && plannedReads([...analysisParts, ...kept]) > ANALYSIS_LIMITS.maxParts && reserve < ANALYSIS_LIMITS.maxParts) {
-      reserve = kept.length;
+    const keptReads = () => plannedReads([...analysisParts, ...kept]) - plannedReads(analysisParts);
+    while (keptReads() > reserve && plannedReads([...analysisParts, ...kept]) > ANALYSIS_LIMITS.maxParts && reserve < ANALYSIS_LIMITS.maxParts) {
+      reserve = keptReads();
       expanded = expand(reserve);
       ({ parts: analysisParts, kept, merged } = merge(expanded));
     }

@@ -989,15 +989,14 @@ test('sonucu bilinmeyen devir veri yenilenince doğrulanırsa planın kalanı s�
     act(() => denge.choose(0));
     await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
     assert.ok(denge.quick.notice.failed, 'bilinmeyen sonuç başarı gibi gösterilmez');
-    page.update({}, { tasks: TASKS.map((task) => (yapildi && task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(5) } });
+    page.update({}, { tasks: TASKS.map((task) => (yapildi && task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastReadStartedAt: sonra(5) } });
     await settle();
     assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, yapildi ? moves.length - 1 : undefined);
   });
 });
 
 test('sonucu bilinmeyen devir ilk yenilemede henüz görünmese de sonraki yenilemede doğrulanınca planın kalanı sürer', async (t) => {
-  // İkinci durumda yenileme süre dolmadan başlamış, dolduktan sonra bitmiştir.
-  for (const [ilk, ikinci] of [[5, 35], [61, 120]]) await t.test(`${ilk}. saniye`, async (inner) => {
+  for (const [ilk, ikinci] of [[5, 35], [55, 120]]) await t.test(`${ilk}. saniye`, async (inner) => {
     let denge;
     let bitir;
     const Sonda = () => {
@@ -1005,16 +1004,16 @@ test('sonucu bilinmeyen devir ilk yenilemede henüz görünmese de sonraki yenil
       denge = useBalance({ tasks, people, today: TODAY });
       return null;
     };
-    const page = mountPage(inner, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: DEVIRDEN_ONCE } } });
+    const page = mountPage(inner, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastReadStartedAt: DEVIRDEN_ONCE } } });
     await settle();
     const { moves } = denge.plan;
     const [{ job, from, to }] = moves;
     act(() => { denge.assign(job.item.task, to, from); });
     act(() => denge.choose(0));
     await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
-    page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(ilk) } });
+    page.update({}, { dataLifecycle: { lastReadStartedAt: sonra(ilk) } });
     await settle();
-    page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(ikinci) } });
+    page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastReadStartedAt: sonra(ikinci) } });
     await settle();
     assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, moves.length - 1);
   });
@@ -1028,17 +1027,15 @@ test('yenilemede görülmeyen devrin planı, aynı işi sonra başkası devredin
     denge = useBalance({ tasks, people, today: TODAY });
     return null;
   };
-  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: DEVIRDEN_ONCE } } });
+  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastReadStartedAt: DEVIRDEN_ONCE } } });
   await settle();
   const [{ job, from, to }] = denge.plan.moves;
   act(() => { denge.assign(job.item.task, to, from); });
   act(() => denge.choose(0));
   await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
-  page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(90) } });
+  page.update({}, { dataLifecycle: { lastReadStartedAt: sonra(90) } });
   await settle();
-  page.update({}, { dataLifecycle: { lastRefreshedAt: sonra(120) } });
-  await settle();
-  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: sonra(150) } });
+  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastReadStartedAt: sonra(150) } });
   await settle();
   assert.ok(!denge.options.some(({ kept }) => kept));
 });

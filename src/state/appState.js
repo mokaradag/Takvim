@@ -615,7 +615,9 @@ export function appStateReducer(state, action) {
         ...loaded,
         ...inboxState,
         saveError: action.preserveSaveError ? state.saveError : loaded.saveError,
-        lastRefreshedAt: action.refreshedAt || state.lastRefreshedAt || null
+        lastRefreshedAt: action.refreshedAt || state.lastRefreshedAt || null,
+        // Okumanın başladığı an: bundan önce bitmiş her yazma bu veride görünür.
+        lastReadStartedAt: action.readStartedAt || null
       };
     }
     case 'notifications/inbox-refreshed':

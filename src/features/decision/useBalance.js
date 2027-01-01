@@ -73,9 +73,8 @@ export function useBalance({ tasks, people, today, insidePeople }) {
   })), [items, stored, members, tasks, toggled, canAssign, candidatesFor, pending]);
   const plans = useRef(EMPTY);
   const begun = useRef(null);
-  const { lastRefreshedAt } = useDataLifecycle();
+  const { lastReadStartedAt } = useDataLifecycle();
   const uncertain = useRef(null);
-  const refreshed = useRef(lastRefreshedAt);
   const ownerOf = useCallback((id) => {
     const { assigneeIds = EMPTY, assigneeCount } = stored.get(id) ?? {};
     // Kimliği bu oturuma kapalı ortak sorumlu varsa iş tek kişiye geçmiş sayılmaz.
@@ -105,14 +104,12 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     plans.current = [own?.moves !== record?.moves && own, record];
   }, [plan, started, remaining]);
   // Sonucu bilinmeyen devir, yazmanın sürebileceği süre dolduktan sonra başlayan yenilemede görülmediyse yapılmamıştır; iş sonra
-  // devredilse de planı geri gelmez. Yenileme, bir önceki bittikten sonra başlar; süre bu yüzden bir öncekinin bitişiyle ölçülür.
+  // devredilse de planı geri gelmez.
   useEffect(() => {
-    const previous = refreshed.current;
-    refreshed.current = lastRefreshedAt;
-    if (uncertain.current == null || !(Date.parse(previous) - uncertain.current >= WRITE_SETTLE_MS)) return;
+    if (uncertain.current == null || !(Date.parse(lastReadStartedAt) - uncertain.current >= WRITE_SETTLE_MS)) return;
     begun.current = null;
     uncertain.current = null;
-  }, [lastRefreshedAt]);
+  }, [lastReadStartedAt]);
   /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz. Kaydedilmediği kesin olan
    * devrin planı başlanmış sayılmaz; sonucu bilinmeyen devri ise yenilenen veri doğrular. */
   const assign = async (task, to, from) => {

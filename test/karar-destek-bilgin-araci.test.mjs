@@ -433,6 +433,17 @@ test('teslimleri ters sırada isteyen öngörü bölümü bütçede ayrı okuma 
   assert.equal(plannedReads([sirali('asc'), sirali('asc')]), 1);
 });
 
+test('aynı öngörüyü paylaşan açık istekler için tek okumalık yer ayrılır; sığan yönler düşmez', async () => {
+  const { unpackTypedPlan } = await import('../src/server/ai/tools/executionSet.js');
+  const bolum = (extra) => ({ operation: 'value', entities: [], filters: { assignee: 'team' }, population: { tool: 'rota_work_forecast' }, ...extra });
+  const analysis = { scope: 'self', focus: ['overview', 'priority', 'deadlines', 'schedule', 'critical'], also: [{ scope: 'team', focus: ['overview'] }] };
+  const riskli = bolum({ operation: 'rank', metrics: ['task.lateProbability'], population: { tool: 'rota_work_forecast', collection: 'atRisk' }, rank: { metric: 'task.lateProbability', order: 'desc', limit: 3 } });
+  const plan = { intent: 'rota', language: 'tr', analysis, request: bolum({ metrics: ['forecast.now'] }), additionalRequests: [bolum({ metrics: ['forecast.measured'] }), riskli] };
+  const { plan: kurulan } = unpackTypedPlan({ toolCalls: [{ id: '1', name: 'rota_plan', arguments: JSON.stringify(plan) }] }, { today: TODAY });
+  assert.deepEqual(kurulan.analysis.omitted, [{ layer: 0, focus: 'critical' }]);
+  assert.equal(plannedReads([kurulan.request, ...kurulan.additionalRequests]), 6);
+});
+
 test('koşulları farklı sırada yazılan aynı öngörü bütçede tek okuma sayılır', () => {
   const bolum = (filters, entities = []) => ({ operation: 'value', entities, filters, population: { tool: 'rota_work_forecast' } });
   assert.equal(plannedReads([bolum({ assignee: 'team', dateTo: '2027-01-12' }), bolum({ dateTo: '2027-01-12', assignee: 'team' })]), 1);
@@ -450,19 +461,22 @@ test('öngörüyü paylaşan bölümün varlık özelliği için yaptığı ek o
   const [bagli, adla] = [{ type: 'project', id: project.ProjectId }, { type: 'project', text: project.ProjectName }];
   const oteki = { type: 'project', id: SEED.projects.find((row) => row !== project).ProjectId };
   const araca = { fields: [{ metric: 'project.code', tool: 'rota_project_detail', path: 'data.project.code' }] };
+  const ikiOngoru = { entities: [adla, oteki], bindings: [{ metric: 'forecast.now', entity: 0 }, { metric: 'forecast.now', entity: 1 }] };
+  const arananin = { entities: [adla, oteki], bindings: [{ metric: 'forecast.measured', entity: 0 }, { metric: 'forecast.measured', entity: 1 }, { metric: 'project.code', entity: 0 }] };
   const otekinin = { entities: [adla, oteki], bindings: [{ metric: 'forecast.measured', entity: 0 }, { metric: 'project.code', entity: 1 }] };
   // Ad araması proje kodunu taşır; kod yalnız öngörüsü önceki bölümde okunmuşsa yeniden okunmaz. Etiketler her durumda okunur.
-  // Alan ayrıntı aracına bağlandıysa ya da kod bağlı ikinci projenin koduysa arama onu karşılamaz.
-  for (const [ad, varlik, ilk, ikinci, maxTotalCalls, expected, ek] of [
+  // Alan ayrıntı aracına bağlandıysa ya da kod bağlı ikinci projenin koduysa arama onu karşılamaz; aranan projenin kodunu ikinci proje varken de karşılar.
+  for (const [ad, varlik, ilk, ikinci, maxTotalCalls, expected, ek, ilkEk] of [
     ['bağlı proje', bagli, [], ['project.code'], 2, ['clarification', 0]], ['bağlı proje', bagli, [], ['project.code'], 3, ['stop', 3]],
     ['adla kod', adla, [], ['project.code'], 2, ['clarification', 0]], ['adla kod', adla, [], ['project.code'], 3, ['stop', 3]],
     ['adla kod ilk bölümde', adla, ['project.code'], [], 3, ['clarification', 0]], ['adla kod ilk bölümde', adla, ['project.code'], [], 4, ['stop', 4]],
     ['adla etiket', adla, [], ['project.tags'], 3, ['clarification', 0]], ['adla etiket', adla, [], ['project.tags'], 4, ['stop', 4]],
     ['araca bağlı kod', adla, [], ['project.code'], 3, ['clarification', 0], araca], ['araca bağlı kod', adla, [], ['project.code'], 4, ['stop', 4], araca],
+    ['iki projeden aranan projenin kodu', adla, [], ['project.code'], 3, ['clarification', 0], arananin, ikiOngoru], ['iki projeden aranan projenin kodu', adla, [], ['project.code'], 4, ['stop', 4], arananin, ikiOngoru],
     ['öteki projenin kodu', adla, [], ['project.code'], 3, ['clarification', 0], otekinin], ['öteki projenin kodu', adla, [], ['project.code'], 4, ['stop', 4], otekinin]
   ]) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
     const bolum = (metrics) => ({ operation: 'value', metrics, entities: [varlik], population: { tool: 'rota_work_forecast' } });
-    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now', ...ilk]), additionalRequests: [{ ...bolum(['forecast.measured', ...ikinci]), ...ek }] };
+    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: { ...bolum(['forecast.now', ...ilk]), ...ilkEk }, additionalRequests: [{ ...bolum(['forecast.measured', ...ikinci]), ...ek }] };
     inner.mock.timers.enable({ apis: ['Date'], now: NOW });
     createAiStack(inner, { sicil: projectLead, seed: decisionSupportSeed(TODAY) });
     const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {

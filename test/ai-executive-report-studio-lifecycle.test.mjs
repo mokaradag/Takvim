@@ -629,6 +629,23 @@ test('yeniden doğrulama: eski projedeki erteleme eğrinin çizilen günlerinde 
   assert.equal(bagli.filter(Boolean).length, 1, JSON.stringify(bagli));
 });
 
+test('yeniden doğrulama: birlikte çıkarıldığında sonucu değiştirmeyen iki eski projeden yalnızca biri kapanınca grafik değişiyorsa o proje denetime girer', async () => {
+  const { KZY_SAHA_TEST: TaskId } = REPORT_BENCH_TASKS;
+  const { PUSULA, MELTEM } = REPORT_BENCH_PROJECTS;
+  // 15 Ekim'in terminini Meltem'in kaydı söyler; yalnızca o çıkarılırsa Pusula'nın ertesi günkü kaydı görevi o gün gecikmiş gösterir.
+  const seed = pusulaKaydi('2026-10-14', TaskId, { Status: 'done' }, { Status: 'in-progress' });
+  const ekle = (AuditId, gun, ProjectId, once, sonra) => seed.auditLog.push({ ...seed.auditLog.at(-1), AuditId, CorrelationId: `79000000-0000-4000-8000-000000000${AuditId}`, OccurredAt: `${gun}T09:00:00.000Z`, ProjectId, BeforeJson: JSON.stringify({ TargetFinish: once }), AfterJson: JSON.stringify({ TargetFinish: sonra }) });
+  seed.tasks.find((row) => row.TaskId === TaskId).CreatedAt = '2026-10-01T07:00:00.000Z';
+  ekle(902, '2026-10-16', MELTEM, '2026-11-14', '2026-09-30');
+  ekle(903, '2026-10-17', PUSULA, '2026-09-30', '2026-11-14');
+  await withStudioStack({ seed }, async ({ deps }) => {
+    const request = { ...KUZEY_RAPORU.istek, rapor_turu: 'ozel', donem: { baslangic: '2026-10-10', bitis: '2026-11-08' } };
+    const { serverContext } = await buildExecutiveReportEvidence({ request, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
+    const denetlenen = serverContext.disclosure.projects.map(({ projectId }) => projectId);
+    assert.deepEqual([MELTEM, PUSULA].map((id) => denetlenen.includes(id)), [true, false]);
+  });
+});
+
 test('yeniden doğrulama: herkes aynı birimdeyse birim tablosu kurulmaz ve kimlikleri gizleyen projeye taşınan görev taslağı geçersiz kılmaz', async () => {
   const { CAN, DISARIDAN } = REPORT_BENCH_USERS;
   const seed = executiveReportBenchmarkSeed();
