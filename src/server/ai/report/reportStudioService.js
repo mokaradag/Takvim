@@ -481,18 +481,20 @@ async function evidenceUnchanged(entry, deps, signal) {
 async function revalidateEntry(entry, deps, signal) {
   // 4I-E1: ek kaynak bağı Rota sorgusundan önce ve sorgusuz denetlenir.
   if (entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps)) return 'kaynak';
+  // Taslak bekleme sırasında depodan düştüyse yeni sorgu açılmaz ve sorgu hatası bildirilmez; düşme nedenini `lookup` söyler.
+  const dropped = () => !entry.gorunurluk;
+  if (dropped()) return 'yetki';
   try {
     const unchanged = entry.kayitlarDegisti ? false : await evidenceUnchanged(entry, deps, signal);
     signal?.throwIfAborted();
-    // Karşılaştırma sürerken depodan düşen taslağın nedenini `requireValid` bildirir; yeni sorgu açılmaz.
-    const disclosure = entry.gorunurluk;
-    if (!disclosure) return 'yetki';
-    if (!await deps.evidenceVisible({ disclosure, sicil: entry.sicil, now: entry.veriAniDate, signal, ...deps.toolContext })) return 'yetki';
+    if (dropped()) return 'yetki';
+    if (!await deps.evidenceVisible({ disclosure: entry.gorunurluk, sicil: entry.sicil, now: entry.veriAniDate, signal, ...deps.toolContext })) return 'yetki';
     if (!entry.kayitlarDegisti) entry.kayitlarDegisti = unchanged === null ? null : !unchanged;
     signal?.throwIfAborted();
     return entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps) ? 'kaynak' : 'ok';
   } catch (error) {
     if (isCancellation(error, signal)) throw error;
+    if (dropped()) return 'yetki';
     if (error instanceof ServerPersistenceError && !(error instanceof AiError) && AUTH_CHANGE_CODES.has(error.code)) return 'yetki';
     if (error instanceof ToolError && SCOPE_LOSS_TOOL_CODES.has(error.code)) return 'yetki';
     throw normalizeStudioFailure(error);
@@ -1566,6 +1568,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   let structureOrderNote;
   if (changed.length) {
     const assets = await requireStudioAssets(deps);
+    lookup(draftId, sicil, deps);
     const current = entry.plan.bilesenler
       ? requireValid(entry, await revalidateEntry(entry, deps), deps)
       : lookup(draftId, sicil, deps);

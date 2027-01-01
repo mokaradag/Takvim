@@ -93,9 +93,9 @@ function decisiveRecords(records, { drawn, baslangic, auditDay }) {
   return records.filter((record) => kept.has(record));
 }
 
-/** Taslak bir saat saklandığından kayıtlar görev başına tek metinde tutulur; proje, `projectIds` içindeki sırasıyla yazılır. */
-const packRecords = (records, projectIds) => JSON.stringify(records.map(({ at, auditId, formerProjectId, completion, reopen, target, before }) =>
-  [Date.parse(at), auditId, projectIds.indexOf(formerProjectId), Number(completion), Number(reopen), Number(target), before]));
+/** Taslak bir saat saklandığından kayıtlar görev başına tek metinde tutulur; proje, `projectIds` içindeki sırasıyla (`order`) yazılır. */
+const packRecords = (records, order) => JSON.stringify(records.map(({ at, auditId, formerProjectId, completion, reopen, target, before }) =>
+  [Date.parse(at), auditId, order.get(formerProjectId) ?? -1, Number(completion), Number(reopen), Number(target), before]));
 const unpackRecords = (packed, projectIds) => JSON.parse(packed).map(([at, auditId, project, completion, reopen, target, before]) =>
   ({ at: new Date(at).toISOString(), auditId, formerProjectId: projectIds[project] ?? null, completion, reopen, target, before }));
 
@@ -113,13 +113,14 @@ export function formerProjectRecords({ tasks, charts, baslangic, days, snapshotD
   const auditDay = auditDayReader();
   const drawn = charts.stock || charts.due;
   const projectIds = [...new Set(tasks.flatMap(({ records }) => records.map(({ formerProjectId }) => formerProjectId)).filter(Boolean))];
+  const order = new Map(projectIds.map((projectId, index) => [projectId, index]));
   const items = tasks.filter(({ counted, notes }) => drawn || notes.length || counted.some(Boolean)).map(({ task, records, ...item }) => {
     const { id, status, createdDay, targetFinish, updatedAt } = task;
     const decisive = decisiveRecords(records, { drawn, baslangic, auditDay });
     return {
       ...item, task: item.notes.length ? task : { id, status, createdDay, targetFinish, updatedAt },
-      projects: [...new Set(decisive.map(({ formerProjectId }) => projectIds.indexOf(formerProjectId)))].filter((index) => index >= 0).map((index) => projectIds[index]),
-      records: packRecords(decisive, projectIds)
+      projects: [...new Set(decisive.map(({ formerProjectId }) => formerProjectId).filter(Boolean))],
+      records: packRecords(decisive, order)
     };
   }).filter(({ projects }) => projects.length);
   const outcome = ({ task, completed, counted, notes, evidenceId }, records, { historyOf, stateOn, finishKnown, dueDay }) => {

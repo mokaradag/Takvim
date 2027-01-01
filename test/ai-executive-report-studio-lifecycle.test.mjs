@@ -435,6 +435,38 @@ test('yeniden doğrulama: taslağın süresi karşılaştırma sürerken dolarsa
   });
 });
 
+test('yeniden doğrulama: taslak beklerken depodan düşerse kanıt toplanmaz, sorgu hatası yerine süre sonu bildirilir', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const dusur = ({ kimlik }) => removeStudioDraft(kimlik, REPORT_BENCH_USERS.YONETICI, 'suresi_doldu');
+    const { view: okunan } = await generate(deps);
+    const kopan = { ...deps, async buildEvidence() { dusur(okunan); throw new Error('bağlantı koptu'); } };
+    await rejects(svc.readStudioDraft({ draftId: okunan.kimlik, deps: kopan }), 'STUDIO_DRAFT_EXPIRED');
+    const { view: kaydedilen } = await generate(deps);
+    const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+    let toplama = 0;
+    const bekleyen = { ...deps, async loadAssets() { const assets = await loadStudioAssets(); dusur(kaydedilen); return assets; }, async buildEvidence() { toplama += 1; } };
+    const belge = edited(kaydedilen, (doc) => { doc.bolumler[0].bloklar[0].parcalar = [{ metin: 'Yeni metin.' }]; });
+    await rejects(svc.saveStudioDraft({ draftId: kaydedilen.kimlik, deps: bekleyen, body: { surum: 1, belge } }), 'STUDIO_DRAFT_EXPIRED');
+    assert.equal(toplama, 0);
+  });
+});
+
+test('düzeltme: model beklenirken depodan düşen taslağın kanıtı yeniden toplanmaz', async () => {
+  const gateway = studioGateway((options) => ({ text: writerResponseFor(options.messages) }));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view } = await generate(deps);
+    let toplama = 0;
+    const dusen = { ...deps,
+      gateway: () => ({ async completeChat(options) {
+        removeStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, 'suresi_doldu');
+        return gateway.completeChat({ ...options, signal: undefined });
+      } }),
+      async buildEvidence(options) { toplama += 1; return buildExecutiveReportEvidence(options); } };
+    await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps: dusen, body: { surum: 1, bolum: view.belge.bolumler[0].kimlik, kapsam: 'bolum', eylem: 'kisalt' } }), 'STUDIO_DRAFT_EXPIRED');
+    assert.equal(toplama, 0);
+  });
+});
+
 test('üretim: model yazım sırasında kapatılırsa yetki kaybı değil model hatası bildirilir', async () => {
   const { registry } = validateModelRegistry({ version: 1, models: [{ id: 'yazar-model', capabilities: ['chat'] }], profiles: { 'report.writer': { model: 'yazar-model' } } });
   let closed = false;
@@ -665,11 +697,13 @@ test('eski proje kayıtları: yalnızca sonucu değiştirebilecek görevler sakl
   assert.deepEqual([notlu.dependsOn(new Set([ESKI])), ilk > 0, okunan], [true, true, ilk]);
 });
 
-test('yeniden doğrulama: rapor kapsamında açık olduğu doğrulanan eski proje için ikinci kez sorgu açılmaz', async () => {
+test('yeniden doğrulama: projelerin açıklığı tek sorguda okunur ve görev sorgusu sürerken kapanan proje de görülür', async () => {
   const { KUZEY, PUSULA } = REPORT_BENCH_PROJECTS;
-  await withStudioStack({ seed: pusulaKaydi('2026-11-06', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps }) => {
-    const say = async (kimlikler) => {
-      const { serverContext: { disclosure } } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, kapsam: { tur: kimlikler.length > 1 ? 'projeler' : 'proje', kimlikler } }, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
+  // Sistem yöneticisinin yetki özeti projeleri içermez: kapanan projeyi yalnızca proje sorgusu gösterir.
+  const sicil = REPORT_BENCH_USERS.ADMIN;
+  await withStudioStack({ sicil, seed: pusulaKaydi('2026-11-06', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps, stack }) => {
+    const say = async (kimlikler, kapanan = null) => {
+      const { serverContext: { disclosure } } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, kapsam: { tur: kimlikler.length > 1 ? 'projeler' : 'proje', kimlikler } }, componentMeasures: true, sicil, now: deps.now() });
       assert.deepEqual(disclosure.formerProjects.projectIds, [PUSULA]);
       let sorgu = 0;
       const getPool = async () => {
@@ -677,14 +711,20 @@ test('yeniden doğrulama: rapor kapsamında açık olduğu doğrulanan eski proj
         return { request() {
           const request = pool.request();
           const query = request.query.bind(request);
-          request.query = (text) => { sorgu += String(text).includes('report-project-selectors'); return query(text); };
+          request.query = async (text) => {
+            sorgu += String(text).includes('report-project-selectors');
+            const sonuc = await query(text);
+            if (kapanan && String(text).includes('report-hidden-tasks')) stack.db.projects.find(({ ProjectId }) => ProjectId === kapanan).IsActive = false;
+            return sonuc;
+          };
           return request;
         } };
       };
-      assert.equal(await isReportEvidenceVisible({ disclosure, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now(), getPool }), true);
+      assert.equal(await isReportEvidenceVisible({ disclosure, sicil, now: deps.now(), getPool }), !kapanan);
       return sorgu;
     };
-    assert.deepEqual([await say([KUZEY]), await say([KUZEY, PUSULA])], [2, 1]);
+    assert.deepEqual([await say([KUZEY]), await say([KUZEY, PUSULA])], [1, 1]);
+    await say([KUZEY, PUSULA], PUSULA);
   });
 });
 
