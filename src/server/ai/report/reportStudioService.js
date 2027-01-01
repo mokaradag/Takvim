@@ -432,7 +432,7 @@ export function normalizeStudioFailure(error) {
 
 const AUTH_CHANGE_CODES = new Set(['AUTHORIZATION_CHANGED', 'UNAUTHORIZED', 'FORBIDDEN', 'SESSION_REQUIRED']);
 const SCOPE_LOSS_TOOL_CODES = new Set(['NOT_FOUND', 'UNSUPPORTED_SCOPE', 'INVALID_ARGUMENTS']);
-const INCOMPLETE_COMPARISON_CODES = new Set([TOOL_ERROR_CODES.RESULT_TOO_LARGE, TOOL_ERROR_CODES.UNSUPPORTED_SCOPE]);
+const INCOMPLETE_COMPARISON_CODES = new Set([TOOL_ERROR_CODES.RESULT_TOO_LARGE, TOOL_ERROR_CODES.UNSUPPORTED_SCOPE, TOOL_ERROR_CODES.INVALID_ARGUMENTS]);
 
 /** Kanıtın hangi alanlarının farklı geldiğini yalnızca alan adıyla günlüğe yazar; kayıt içeriği, kimlik ya da kişi taşınmaz. */
 function logEvidenceChange(before, after, hasAdditions) {
@@ -453,7 +453,8 @@ async function evidenceUnchanged(entry, deps, signal) {
   try {
     current = await evidenceRequest(entry, deps, signal, { detectAdditions: true });
   } catch (error) {
-    // Toplama sürerken bir kayıt değişmiş, seçilen birimin adı değişmiş veya kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
+    // Toplama sürerken bir kayıt değişmiş, seçilen birimin adı değişmiş, seçilen proje adı başka projeye de verilmiş veya
+    // kapsam sınırı aşılmış olabilir; görünürlük ayrıca denetlenir.
     if (error instanceof ReportRequestError || (error instanceof ToolError && INCOMPLETE_COMPARISON_CODES.has(error.code))
       || (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED')) return null;
     // Seçilen kısmi projenin son görünen görevi taşınmış ya da silinmiştir; yetki kaybıysa bunu görünürlük denetimi bulur.
@@ -1373,6 +1374,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       ...(sources ? { sourcePackage: sources.paket } : {}),
       ...(studio.yapi ? { yapi: studio.yapi } : {}),
       ...(studio.sunum.bilesenler ? { bilesenler: { gorseller: studio.sunum.gorseller, bolumler: studio.sunum.bilesenler.bolumler } } : {}),
+      comparisonTable: Boolean(studio.sunum.karsilastirma_tablosu),
       // İddia ekindeki tek tek kayıt hataları taslağı düşürmez; işaretlenir ve onaydan önce yönetici kararı gerektirir.
       flagClaimIssues: true,
       signal,

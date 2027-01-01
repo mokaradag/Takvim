@@ -24,10 +24,13 @@ const wholeWork = (value, draw) => Math.floor(value + draw);
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const average = (rows, pick) => rows.reduce((sum, row) => sum + pick(row), 0) / (rows.length || 1);
 
+/** Ölçülerin okuduğu ilk hafta: kayıtların başladığı hafta yalnız açılış stokunu verir, akışı sayılmaz. */
+export const fitStart = ({ weeks, firstWeek }, end = weeks.length - 1) => Math.max(firstWeek + 1, end - FIT_WEEKS + 1);
+
 /** `end` haftasına kadar gözlenenlerden akışın ölçüleri; sonrası kullanılmaz. */
 export function fitFlow({ weeks, firstWeek }, end = weeks.length - 1) {
   const rows = [];
-  for (let index = Math.max(firstWeek + 1, end - FIT_WEEKS + 1); index <= end; index += 1) {
+  for (let index = fitStart({ weeks, firstWeek }, end); index <= end; index += 1) {
     const { incoming, planned, done } = weeks[index];
     rows.push({ incoming, done, pool: weeks[index - 1].open + incoming + planned });
   }

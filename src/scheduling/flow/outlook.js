@@ -1,7 +1,7 @@
 import { workAging } from './aging.js';
 import { controlChart } from './control.js';
 import { countDistribution, deadlineHistory, lateRisk, validateDeadlines } from './deadlines.js';
-import { FIT_WEEKS, MODEL_VERSION, backtestFlow, fitFlow, forecastFlow } from './forecast.js';
+import { FIT_WEEKS, MODEL_VERSION, backtestFlow, fitFlow, fitStart, forecastFlow } from './forecast.js';
 import { HISTORY_WEEKS, flowHistory, openItems, plannedArrivals, weeklyFlow, workdayCounter } from './history.js';
 import { arrivalsUnknown } from './pressure.js';
 
@@ -25,10 +25,11 @@ const PACE_WEEKS = { min: 4, max: 12 };
 export const RISK_DAYS = 14;
 
 /** Sonucun güveni: yeterli, sınırlı ya da yetersiz; gerekçeler kullanıcıya olduğu gibi yazılır. */
-function readiness({ weeks, finished, arrivals, quality, partial, backtest }) {
+function readiness({ weeks, finished, arrivals, active, quality, partial, backtest }) {
   const missing = [
     weeks > 0 && !arrivals && { id: 'arrivals' },
     weeks < MIN_WEEKS && { id: 'weeks', value: Math.max(0, weeks), needed: MIN_WEEKS },
+    weeks >= MIN_WEEKS && !active && { id: 'weeks', value: 0, needed: MIN_WEEKS, span: FIT_WEEKS },
     finished < MIN_FINISHED && { id: 'finished', value: finished, needed: MIN_FINISHED }
   ].filter(Boolean);
   if (missing.length && partial > 0) missing.push({ id: 'partial', value: partial });
@@ -47,7 +48,7 @@ function readiness({ weeks, finished, arrivals, quality, partial, backtest }) {
 
 /** Gerekçelerin tek metni; sayfa da Bilgin de aynı cümleyi yazar. */
 const REASONS = new Map(Object.entries({
-  weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Son ${HISTORY_WEEKS} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
+  weeks: ({ value, needed, span = HISTORY_WEEKS }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Son ${span} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
   arrivals: () => 'İşlerin geldiği gün yazılı olmayan haftalar var; öngörü için gelen iş de bilinmelidir.',
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
@@ -69,20 +70,22 @@ export function flowBase(items, horizon) {
   const weeks = flow.weeks.length - flow.firstWeek;
   const finished = flow.weeks.slice(flow.firstWeek).reduce((sum, week) => sum + week.done, 0);
   // Bitişler tek başına öngörü kurmaya yetmez; kayıtlardan önce gelmiş açık iş de gelişleri bilinir kılmaz.
-  // Öngörünün okumadığı eski haftadaki eksik onu engellemez.
-  const arrivals = !arrivalsUnknown(flow.weeks.slice(Math.max(flow.firstWeek, flow.weeks.length - FIT_WEEKS)), flow.arrivals);
+  // Öngörü yalnız okuduğu haftalardan kurulur: orada hiçbir iş gelip bitmediyse eski kayıtlar yetmez, okumadığı haftadaki eksik de onu engellemez.
+  const fitted = flow.weeks.slice(fitStart(flow));
+  const arrivals = !arrivalsUnknown(fitted, flow.arrivals);
+  const active = fitted.some((week) => week.incoming + week.planned + week.done > 0);
   return {
-    items, open, flow, weeks, finished, arrivals,
-    fit: arrivals && weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,
+    items, open, flow, weeks, finished, arrivals, active,
+    fit: arrivals && active && weeks >= MIN_WEEKS && finished >= MIN_FINISHED ? fitFlow(flow) : null,
     options: { open: open.length, planned: plannedArrivals(items, horizon), seed: MODEL_VERSION }
   };
 }
 
-/** Haftanın gelen iş sayısı; o hafta bitenlerin hiçbirinin geldiği gün bilinmiyorsa sıfır değil `null`dır. */
+/** Haftanın gelen iş sayısı; o hafta bitenlerden birinin geldiği gün bilinmiyorsa eksik sayı değil `null`dır. */
 export const arrivedIn = ({ flow }, week) => (arrivalsUnknown([week], flow.arrivals) ? null : week.incoming + week.planned);
 
-/** Gösterilen haftaların herhangi birinde gelen iş bilinmiyor mu? */
-export const hasUnknownArrivals = (outlook) => outlook.recent.some((week) => arrivedIn(outlook, week) == null);
+/** Son `past` haftanın (verilmezse gösterilen bütün haftaların) herhangi birinde gelen iş bilinmiyor mu? */
+export const hasUnknownArrivals = (outlook, past = Infinity) => outlook.recent.slice(-past).some((week) => arrivedIn(outlook, week) == null);
 
 /** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Haftalardan birinin gelişi bilinmiyorsa gelen `null`dır. */
 function weeklyPace(recent, arrivals) {
@@ -129,7 +132,7 @@ export function flowOutlook({ tasks, today, calendar, horizon = 8, partial = 0 }
 
   return {
     ...base, version: MODEL_VERSION, horizon, quality, workday, backtest, history,
-    readiness: readiness({ weeks: base.weeks, finished: base.finished, arrivals: base.arrivals, quality: sample, partial, backtest }),
+    readiness: readiness({ weeks: base.weeks, finished: base.finished, arrivals: base.arrivals, active: base.active, quality: sample, partial, backtest }),
     forecast: fit ? forecastFlow(fit, options) : null,
     control: incoming || done ? { incoming, done } : null,
     recent, pace: weeklyPace(recent, flow.arrivals),

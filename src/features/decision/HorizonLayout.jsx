@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { Segmented } from '../../components/Segmented.jsx';
 import { StickyTop } from '../../components/StickyTop.jsx';
@@ -109,11 +109,12 @@ function useWeeks(items, problem = null) {
 
 const CHART_LABEL = 'Haftalar arasında sol ve sağ ok tuşlarıyla gezinin, Enter o haftanın işlerini açar.';
 
-function FlowCanvas({ mode, lanes }) {
+function FlowCanvas({ mode, lanes, onPast }) {
   const { outlook, groups, today, horizon, scenarios, goal } = useHome();
   const [ref, width] = useSize();
   const narrow = width < 640;
   const past = narrow ? PAST_NARROW : PAST_WEEKS;
+  useLayoutEffect(() => onPast(past), [onPast, past]);
   const left = narrow ? 34 : 164;
   const week = useWeeks(outlook.items);
   const scenario = mode === 'scenario' ? scenarios.current.forecast : null;
@@ -163,11 +164,11 @@ function answersOf(data, mode) {
 }
 
 /** Yalnız çizilenler: öngörü ya da senaryo yoksa adı da yazılmaz. */
-const legendOf = (mode, lanes, { outlook, scenarios }) => (mode === 'balance' ? [['is-done', 'Bitirdiği iş'], ['is-load', 'Termini gelen'], ['is-late', 'Gecikecek iş']] : [
+const legendOf = (mode, lanes, { outlook, scenarios }, past) => (mode === 'balance' ? [['is-done', 'Bitirdiği iş'], ['is-load', 'Termini gelen'], ['is-late', 'Gecikecek iş']] : [
   ['is-open', 'Gözlenen'],
   ...(outlook.forecast ? [['is-forecast', mode === 'scenario' ? 'Bugünkü gidiş' : 'Öngörü']] : []),
   ...(mode === 'scenario' ? [...(scenarios.current.forecast ? [['is-scenario', 'Senaryo']] : []), ['is-goal', 'Hedef']] : outlook.forecast ? [['is-band', '%50 ve %80 aralık']] : []),
-  ...(lanes.includes('flow') ? [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ...(hasUnknownArrivals(outlook) ? [['is-unknown', 'Gelişi bilinmeyen']] : [])] : []),
+  ...(lanes.includes('flow') ? [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ...(hasUnknownArrivals(outlook, past) ? [['is-unknown', 'Gelişi bilinmeyen']] : [])] : []),
   ...(mode === 'forecast' && lanes.includes('delivery') ? [['is-load', 'Termini gelen'], ['is-late', 'Geciken ya da gecikmesi beklenen']] : []),
   ...(mode === 'forecast' && lanes.includes('groups') ? [['is-heat', 'Kolun kaç haftalık işi var, az → çok']] : [])
 ]);
@@ -188,6 +189,7 @@ function BalanceSide({ data, proposed, onProposed }) {
 /** Ufuk: geçmiş, bugün ve gelecek tek zaman çizgisinde; varsayım ve dengeleme aynı çizimi değiştirir. */
 export function HorizonLayout({ scope, data, area, areas, onArea, arrival, catalog, layout, onLayoutChange, lanes: laneChoice, onLanesChange, ...board }) {
   const [proposed, setProposed] = useState(true);
+  const [past, setPast] = useState(PAST_WEEKS);
   useBalanceRequest(data.balance, area === 'balance');
   const lanes = useMemo(() => resolveLanes(laneChoice, data.level), [laneChoice, data.level]);
   // Verisi olmayan katman ne çizilir ne de menüde sunulur; kullanıcının seçimi yine de korunur.
@@ -219,9 +221,9 @@ export function HorizonLayout({ scope, data, area, areas, onArea, arrival, catal
         {(recorded || area === 'balance') && (
           <div className={`course-main${side ? ' has-side' : ''}`}>
             <div className="course-surface">
-              {area === 'balance' ? <BalancePart balance={data.balance}><BalanceCanvas proposed={proposed} /></BalancePart> : <FlowCanvas mode={area} lanes={drawn} />}
+              {area === 'balance' ? <BalancePart balance={data.balance}><BalanceCanvas proposed={proposed} /></BalancePart> : <FlowCanvas mode={area} lanes={drawn} onPast={setPast} />}
               <footer>
-                <Legend items={area === 'balance' && !solved ? [] : legendOf(area, drawn, data)} />
+                <Legend items={area === 'balance' && !solved ? [] : legendOf(area, drawn, data, past)} />
                 {area !== 'balance' && <LaneMenu lanes={lanes} chosen={laneChoice} offered={area === 'scenario' ? ['open', 'flow'] : offered} onChange={onLanesChange} />}
                 <AskAssistant data={data} question={MAIN_QUESTIONS[area]} className="btn ghost sm" />
               </footer>

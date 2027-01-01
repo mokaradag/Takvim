@@ -28,10 +28,10 @@ export { REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES } 
  * yanıtların tamamı (eksik bölüm, plan alanlarının çıktıya yazılması, iddia ekinin atlanması, yanlış yerde öne çıkan
  * tespit) iskeletin yalnızca sistem yönergesinde genel biçimde bulunduğu durumda görüldü.
  */
-export function buildReportWriterClosingMessage(plan, { sources = false, evidencePackage, serverCards } = {}) {
+export function buildReportWriterClosingMessage(plan, { sources = false, evidencePackage, serverCards, comparisonTable } = {}) {
   if (!isPlainObject(plan) || !Array.isArray(plan.bolumler) || !plan.bolumler.length) throw new ReportPromptError('PLAN_INVALID');
   const paragraph = '{"metin":"…","kanitlar":["E…"]}';
-  const shown = plan.bilesenler && plan.bilesenler.gorseller !== 'duzyazi_agirlikli' ? [...reportServerShownValues(evidencePackage, serverCards ?? undefined)] : [];
+  const shown = plan.bilesenler && plan.bilesenler.gorseller !== 'duzyazi_agirlikli' ? [...reportServerShownValues(evidencePackage, serverCards ?? undefined, comparisonTable)] : [];
   const componentSections = new Set(plan.bilesenler?.bolumler.filter((entry) => entry.izinli.length > 0).map((entry) => entry.bolum));
   const sections = plan.bolumler.map((section) => {
     const components = componentSections.has(section.kimlik) ? ',"bilesenler":[{"tur":"…","veri":{}}]' : '';
@@ -712,7 +712,7 @@ export function buildReportEvidenceMessages(evidencePackage, { maxBytes = REPORT
  * @param {{ evidencePackage: object, plan: object, style: object }} input - Doğrulanmış girdiler.
  * @returns {{ role: string, content: string }[]} Ağ geçidine verilecek iletiler.
  */
-export function buildReportWriterMessages({ evidencePackage, plan, style, sourcePackage = null, serverCards = style?.gorseller?.gosterge_kartlari }) {
+export function buildReportWriterMessages({ evidencePackage, plan, style, sourcePackage = null, serverCards = style?.gorseller?.gosterge_kartlari, comparisonTable = false }) {
   // Kanıt paketi plan öncesinde sabitlenir. Elenen bölümün ek grafik ölçülerini yalnız yazar görünümünden çıkar.
   if (plan.bilesenler && !plan.bilesenler.bolumler.some(({ izinli }) => izinli.some(({ tur }) => REPORT_DATA_COMPONENTS.includes(tur)))) {
     evidencePackage = { ...evidencePackage, kanitlar: evidencePackage.kanitlar.filter((item) => !isChartOnlyMeasure(item, evidencePackage)) };
@@ -744,7 +744,7 @@ export function buildReportWriterMessages({ evidencePackage, plan, style, source
     { role: 'user', content: planMessage },
     ...evidence.map((content) => ({ role: 'user', content })),
     ...sources.map((content) => ({ role: 'user', content })),
-    { role: 'user', content: buildReportWriterClosingMessage(plan, { sources: Boolean(sourceExtension), evidencePackage, serverCards }) }
+    { role: 'user', content: buildReportWriterClosingMessage(plan, { sources: Boolean(sourceExtension), evidencePackage, serverCards, comparisonTable }) }
   ];
   if (messages.some((message) => byteLength(message.content) > REPORT_WRITER_MAX_MESSAGE_BYTES)) {
     throw new ReportPromptError('MESSAGE_TOO_LARGE');

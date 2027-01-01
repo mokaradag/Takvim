@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TaskTablePagination, useTaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
 import { Icons } from '../../../components/icons.jsx';
 import { HoverListCard } from '../../../components/ui-extras.jsx';
@@ -203,6 +203,23 @@ export function rowSegment(rows, row, segmentsOf, id) {
 export function drawnLegend(items, model) {
   const drawn = items?.filter(([, , applies]) => !applies || applies(model));
   return drawn?.length ? drawn : null;
+}
+
+const sameDrawn = (left, right) => left === right || (Array.isArray(left) && left.length === right?.length && left.every((item, index) => item === right[index]));
+
+/** Görünüm, modelinin gerçekten çizdiği bölümünü (ör. sığan satırlar, gösterilen hafta sayısı) buradan bildirir. */
+export const DrawnPartContext = createContext(null);
+export function useDrawnPart(name, value) {
+  const report = useContext(DrawnPartContext);
+  useLayoutEffect(() => {
+    report?.((current) => (current && sameDrawn(current[name], value) ? current : { [name]: value }));
+  }, [report, name, value]);
+}
+
+/** Açıklama, görünüm çizdiği bölümü bildirdiyse modelin bütününe değil o bölüme bakar: `[açıklama, bildiren işlev]`. */
+export function useDrawnLegend(items, model) {
+  const [part, report] = useState(null);
+  return [useMemo(() => drawnLegend(items, part ? { ...model, ...part } : model), [items, model, part]), report];
 }
 
 export function Legend({ items }) {

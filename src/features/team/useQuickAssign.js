@@ -63,7 +63,7 @@ export function useQuickAssign() {
     return canAssign(task) && (!scope || (ids.length > 0 && ids.every((id) => scope.has(id))))
       && resolveTaskMutationAccess(access, task.id, { assigneeIds: ids }).ok;
   };
-  /** Kayıt gerçekten yapıldıysa `true` döner. */
+  /** Kayıt gerçekten yapıldıysa `true`, yapılmadıysa `false`, yapılıp yapılmadığı bilinmiyorsa `null` döner. */
   const save = async (taskId, expected, assigneeIds, message, allowUndo = false) => {
     const task = tasks.find((item) => item.id === taskId);
     if (running.current) return false;
@@ -86,7 +86,7 @@ export function useQuickAssign() {
       setNotice(result?.ok
         ? { text: message, taskId, expected: assigneeIds, previous: allowUndo ? current : null }
         : { text: result?.error?.message || 'Sorumlu değişikliği kaydedilemedi.', failed: true });
-      return Boolean(result?.ok);
+      return result?.error?.code === 'DATABASE_UNAVAILABLE' ? null : Boolean(result?.ok);
     } finally {
       running.current = false;
       setBusy(false);

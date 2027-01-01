@@ -810,7 +810,7 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   tamamlanan işi iki çizgiyle gösterir; iki seri için dolgulu alan çizilmez. Ölçüler (`REPORT_TREND_MEASURES`) rapor için
   zaten okunan görevlerin oluşturma, hedef ve tamamlanma günleriyle son kapanma ve yeniden açılma kaydından hesaplanır;
   yeni sorgu yoktur. Dönemin yaşanmış bölümünden eşit aralıklı en çok on gün alınır. Yeniden açılan görev kapalı kaldığı
-  günlerde açık sayılmaz. Silinen görevlerin ve değişen hedef tarihlerin eski değeri okunmaz; not bunu belirtir.
+  günlerde açık sayılmaz; değişen hedef tarihi, o gün geçerli olan değeriyle sayılır. Silinen görevler okunmaz; not bunu belirtir.
   Şu durumlarda grafik hiç kurulmaz: görev görünürlüğü ya da kayıt kapsamı kısmi, son gün kartlardaki açık ve geciken
   sayısını ya da dönem toplamını vermiyor, dörtten az gün yaşanmış, stok dönem boyunca değişmemiş, termini gelen ya da
   tamamlanan iş beşten az. Bu ölçüler yazar iletisine girmez, taslakta kaynak gösterilemez ve yazarın kanıt sayısı

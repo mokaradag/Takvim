@@ -19,7 +19,8 @@ const workday = workdayCounter(TODAY, HOLIDAY_FREE);
 const near = (found, expected, tolerance, message) => assert.ok(Math.abs(found - expected) <= tolerance, `${message ?? 'değer'}: ${found}, beklenen ${expected} ± ${tolerance}`);
 
 /** Gelen, biten, terminsiz, tarihsiz ve yinelenen işlerin karıştığı bir yıllık kayıt. */
-function karisikGorevler(seed, count = 900) {
+/** `gelissiz` verilirse biten işlerden bazılarının da geldiği gün yazılı değildir; böyle haftası olan kayıttan öngörü kurulmaz. */
+function karisikGorevler(seed, count = 900, gelissiz = false) {
   const random = createRandom(seed);
   return Array.from({ length: count }, (_, index) => {
     const created = -Math.floor(random() * 420);
@@ -28,7 +29,7 @@ function karisikGorevler(seed, count = 900) {
     const due = random() < 0.05 ? null : created + 2 + Math.floor(random() * 40);
     const series = random() < 0.15;
     return gorev(`g${index}`, {
-      created: random() < 0.02 ? null : series ? created - 30 : created, finish, due, assigneeIds: [String(1 + Math.floor(random() * 5))],
+      created: random() < 0.02 && (gelissiz || finish == null) ? null : series ? created - 30 : created, finish, due, assigneeIds: [String(1 + Math.floor(random() * 5))],
       ...(series ? { recurrenceParentId: 'dizi', recurrenceOccurrenceDate: gorev('x', { due: created }).targetFinish } : {})
     });
   });
@@ -70,7 +71,7 @@ test('son hafta bugün biter; önceki yedi gün önceki haftadır', () => {
 
 test('her haftanın açık işi bir öncekinden gelen ve bitenle tutar, son hafta bugünkü açık iştir', () => {
   for (const seed of [1, 2, 3]) {
-    const items = kayitlar(karisikGorevler(seed));
+    const items = kayitlar(karisikGorevler(seed, 900, true));
     assert.ok(items.some((item) => item.arrival == null) && items.some((item) => item.planned));
     const { weeks } = weeklyFlow(items);
     for (let index = 1; index < weeks.length; index += 1) {
@@ -445,7 +446,7 @@ test('olağan oynamada yanlış uyarı seyrektir', () => {
 });
 
 test('birikim, net akışın %80 aralığı sıfırın üstündeyse söylenir', () => {
-  const week = (incoming, done, open = 50) => ({ incoming, planned: 0, done, dated: incoming + done, open });
+  const week = (incoming, done, open = 50) => ({ incoming, planned: 0, done, undated: 0, open });
   const weeks = (rows) => ({ weeks: rows, firstWeek: 0 });
   // Farklar 1 ve 3: ortalama 2, sapma √(12/11), aralık 1,363 · sapma / √12.
   const growing = flowPressure(weeks(Array.from({ length: 12 }, (_, index) => week(index % 2 ? 6 : 8, 5))));
@@ -462,7 +463,7 @@ test('birikim, net akışın %80 aralığı sıfırın üstündeyse söylenir', 
 });
 
 test('gelişi bilinmeyen kolun bitirme temposu ve kaç haftalık işi olduğu kaybolmaz', () => {
-  const flow = { weeks: Array.from({ length: 12 }, () => ({ incoming: 0, planned: 0, done: 5, dated: 0, open: 50 })), firstWeek: 0, arrivals: 0 };
+  const flow = { weeks: Array.from({ length: 12 }, () => ({ incoming: 0, planned: 0, done: 5, undated: 5, open: 50 })), firstWeek: 0, arrivals: 0 };
   const { state, net, done, weeksOfWork } = flowPressure(flow);
   assert.deepEqual([state, net, done, weeksOfWork], ['unknown', undefined, 5, 10]);
 });
@@ -530,7 +531,7 @@ test('geçmişte hiç sınanamayan öngörü tam güvenle sunulmaz', () => {
 });
 
 test('sınırlı güvenin her gerekçesi ayrı söylenir', () => {
-  const tasks = karisikGorevler(6).map((task, index) => (index % 6 ? task : { ...task, createdAt: null, recurrenceOccurrenceDate: null, plannedStart: null }));
+  const tasks = karisikGorevler(6).map((task, index) => (index % 6 ? task : { ...task, status: 'done', actualFinish: null }));
   const outlook = flowOutlook({ tasks, today: TODAY, partial: 2 });
   assert.equal(outlook.readiness.state, 'limited');
   const reasons = outlook.readiness.reasons.map((reason) => reason.id);
@@ -562,9 +563,42 @@ test('haftalardan birinin gelişi bilinmiyorsa gelen işe dayanan hiçbir sonuç
   assert.ok(!changeAnswer(eski, TODAY).includes('yazılı değil'));
 });
 
+test('haftada bitenlerden birinin bile gelişi bilinmiyorsa gelen iş eksik sayıyla söylenmez; biten iş söylenir', () => {
+  const haftalik = (gelissiz) => Array.from({ length: 30 }, (_, week) => [0, 1].map((index) => gorev(`k${week}-${index}`, { created: gelissiz(week, index) ? null : -7 * week - 1, finish: -7 * week }))).flat();
+  const bak = (gelissiz) => flowOutlook({ tasks: haftalik(gelissiz), today: TODAY });
+  const tam = bak(() => false);
+  assert.deepEqual([tam.pace, flowPressure(tam.flow).state], [{ incoming: 2, done: 2 }, 'steady']);
+  for (const gelissiz of [(_, index) => index === 1, (week, index) => week === 3 && index === 1]) {
+    const { forecast, readiness, pace, control, flow } = bak(gelissiz);
+    assert.deepEqual([forecast, readiness.reasons[0].id, pace, control?.incoming ?? null], [null, 'arrivals', { incoming: null, done: 2 }, null]);
+    const { state, net, done } = flowPressure(flow);
+    assert.deepEqual([state, net, done], ['unknown', undefined, 2], 'eksik gelen, eriyor diye okunmaz');
+  }
+});
+
+test('öngörünün okumadığı ilk haftadaki eksik geliş öngörüyü kaldırmaz', () => {
+  const haftalik = (gelissiz) => Array.from({ length: 12 }, (_, week) => [0, 1].map((index) => gorev(`i${week}-${index}`, { created: gelissiz(week) ? null : -7 * week, finish: -7 * week }))).flat();
+  const bak = (gelissiz) => flowOutlook({ tasks: haftalik(gelissiz), today: TODAY });
+  const [tam, ilk, ikinci] = [() => false, (week) => week === 11, (week) => week === 10].map(bak);
+  assert.equal(tam.weeks, 12);
+  assert.deepEqual(ilk.forecast, tam.forecast);
+  assert.ok(ilk.forecast);
+  assert.equal(ikinci.forecast, null, 'okuduğu haftadaki eksik ise kaldırır');
+});
+
+test('okuduğu haftalarda hiç iş gelip bitmediyse eski kayıtlardan öngörü kurulmaz', () => {
+  for (const created of [null, -290]) {
+    const bitenler = Array.from({ length: 20 }, (_, index) => gorev(`b${index}`, { created, finish: -280 }));
+    const { forecast, finished, readiness } = flowOutlook({ tasks: [gorev('acik', { created: -350 }), ...bitenler], today: TODAY });
+    assert.deepEqual([finished, forecast, readiness.state, readiness.reasons.map(({ id }) => id)], [20, null, 'insufficient', ['weeks']]);
+    assert.equal(reasonText(readiness.reasons[0]), 'Son 26 haftada günü bilinen gelen ya da biten iş yok; öngörü için en az 12 haftalık kayıt gerekir.');
+  }
+});
+
 test('görevlerin sırası sonucu değiştirmez', () => {
   const tasks = karisikGorevler(8);
   const [first, second] = [tasks, karistir(tasks, 5)].map((list) => flowOutlook({ tasks: list, today: TODAY }));
+  assert.ok(first.forecast);
   assert.deepEqual(second.forecast, first.forecast);
   assert.deepEqual(second.backtest, first.backtest);
   assert.deepEqual(second.soon, first.soon);

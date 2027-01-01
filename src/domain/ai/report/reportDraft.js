@@ -384,7 +384,7 @@ export function reportClaimIssueText(issue) {
  *   Bölüm planı, aynı kanıt paketi, isteğe bağlı ek kaynak paketi ve işaretleme dizisi.
  * @returns {{ sozlesme: string, bolumler: object[], iddialar: object[], uyarilar: object[] }} Doğrulanmış taslak.
  */
-export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined }) {
+export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined, comparisonTable = false }) {
   const collectClaimIssues = Array.isArray(flaggedClaims);
   const pendingComponents = [];
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
@@ -435,7 +435,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   // Son kabul kapısı: sunucu kartlarının değerleri ve önceki bölümlerde kabul edilen kart ve grafik değerleri raporda
   // bir kez gösterilir; aynı değerleri yineleyen kart ya da grafik önerisi yalnızca kendi yerinde düşer.
   const shownValues = componentPlan
-    ? (plan.bilesenler.gorseller === 'duzyazi_agirlikli' ? new Set() : reportServerShownValues(evidencePackage, serverCards))
+    ? (plan.bilesenler.gorseller === 'duzyazi_agirlikli' ? new Set() : reportServerShownValues(evidencePackage, serverCards, comparisonTable))
     : null;
   if (!Array.isArray(parsed.bolumler) || parsed.bolumler.length === 0 || parsed.bolumler.length > REPORT_DRAFT_LIMITS.maxSections) {
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, '$.bolumler');

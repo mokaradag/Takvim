@@ -195,6 +195,31 @@ test('zaman çizelgesi: görünmez karakterli ve yalnızca yazımı farklı gör
   }, { seed });
 });
 
+test('zaman çizelgesi: adı yalnızca denetim karakteri olan görev kanıt paketini bozmaz, yerini sıradaki görev alır', async () => {
+  const adlar = ({ pkg }) => pkg.kanitlar.filter((item) => isTimelineMeasure(item.olcu)).map(({ baslik }) => baslik);
+  const ilk = await uret(AYLIK, async (sonuc) => adlar(sonuc));
+  const seed = AYLIK.seed();
+  seed.tasks.find(({ Title }) => Title === ilk[0]).Title = ' \u0001 \u0002 ';
+  const sonra = await uret(AYLIK, async (sonuc) => adlar(sonuc), { seed });
+  assert.equal(sonra.length, ilk.length);
+  assert.ok(ilk.slice(1).every((ad) => sonra.includes(ad)), sonra.join(' | '));
+});
+
+test('proje grafiği: eksene sığmayan proje adı kısaltılır, grafik düşmez', async () => {
+  const seed = AYLIK.seed();
+  const uzun = `Uzun proje adı ${'ek '.repeat(40)}`.trim();
+  const proje = seed.projects.find(({ ProjectId }) => seed.tasks.some((task) => task.ProjectId === ProjectId && task.Status !== 'done'));
+  Object.assign(proje, { ProjectCode: null, ProjectName: uzun });
+  const projeGrafigi = (view) => grafikler(view).find(({ veri }) => ['yuzde_yigilmis_yatay_cubuk', 'yigilmis_yatay_cubuk', 'yatay_cubuk'].includes(veri.cizim));
+  const onceki = await uret(AYLIK, async ({ view }) => projeGrafigi(view));
+  await uret(AYLIK, async ({ view }) => {
+    const grafik = projeGrafigi(view);
+    assert.equal(grafik?.veri.cizim, onceki.veri.cizim);
+    const etiketler = grafik.veri.seriler[0].noktalar.map(({ etiket }) => etiket);
+    assert.ok(etiketler.some((etiket) => etiket.startsWith('Uzun proje adı') && etiket.includes('…')), etiketler.join(' | '));
+  }, { seed });
+});
+
 test('zaman çizelgesi başka türe dönüştürülmez; dönüştürme menüsü nedenini söyler', async () => {
   await uret(AYLIK, async ({ view }) => {
     const cizelge = grafikler(view).find(({ veri }) => veri.cizim === 'zaman_cizelgesi');

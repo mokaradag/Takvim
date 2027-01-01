@@ -483,6 +483,37 @@ test('yeniden doğrulama: rapordaki projeye kapsama giren yeni görev açılırs
   }
 });
 
+test('yeniden doğrulama: birimi karşılaştırılan yabancı sorumlu, görev kimlikleri gizleyen projeye taşınınca taslağı geçersiz kılar', async () => {
+  const { CAN, DISARIDAN } = REPORT_BENCH_USERS;
+  const { KUZEY, PUSULA, ATLAS } = REPORT_BENCH_PROJECTS;
+  for (const [boyutlar, sorumlu, hedef, kalir] of [
+    [['birim'], DISARIDAN, ATLAS, false], [['birim'], DISARIDAN, PUSULA, true], [['birim'], null, ATLAS, true], [['proje', 'oncelik'], DISARIDAN, ATLAS, true]
+  ]) {
+    const seed = executiveReportBenchmarkSeed();
+    const task = seed.tasks.find((row) => row.TaskId === REPORT_BENCH_TASKS.KZY_SAHA_TEST);
+    const { TaskId } = task;
+    // Görevi yönetici oluşturmuş olsaydı kimlikler her projede görünürdü.
+    task.CreatedBySicil = CAN;
+    seed.taskAssignees = [...seed.taskAssignees.filter((row) => row.TaskId !== TaskId), ...[CAN, sorumlu].filter(Boolean).map((Sicil) => ({ TaskId, Sicil }))];
+    await withStudioStack({ seed }, async ({ deps, stack }) => {
+      const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'proje', kimlikler: [KUZEY] } }, sunum: { ...CONFIG.sunum, karsilastirma_tablosu: boyutlar } }));
+      stack.db.tasks.find((row) => row.TaskId === TaskId).ProjectId = hedef;
+      const read = svc.readStudioDraft({ draftId: view.kimlik, deps });
+      if (kalir) assert.equal((await read).kayitlarDegisti, true);
+      else await assert.rejects(read, (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki');
+    });
+  }
+});
+
+test('yeniden doğrulama: seçilen proje adı başka projeye de verilince taslak kalır ve karşılaştırılamadığı bildirilir', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'proje', kimlikler: ['Kuzey'] } } }));
+    stack.db.projects.find(({ ProjectId }) => ProjectId === REPORT_BENCH_PROJECTS.PUSULA).ProjectName = 'Kuzey';
+    const read = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual([read.kimlik, read.kayitlarDegisti], [view.kimlik, null]);
+  });
+});
+
 test('yeniden doğrulama: görev yetki okumasıyla sorgu arasında taşınırsa sonuç güncel yetkiyle yeniden bulunur', async () => {
   await withStudioStack({ seed: singleTaskSeed() }, async ({ deps, stack }) => {
     const { view } = await generate(deps);
@@ -1007,15 +1038,19 @@ test('üretim: satırların veritabanından farklı sırayla gelmesi kanıt değ
       return request;
     } };
   };
+  // Veri anından sonra açılmış görev gerçek bir değişikliktir; burada yalnızca sıra değişir.
+  const haftalik = weeklyTeamReportSeed();
+  haftalik.tasks = haftalik.tasks.filter(({ CreatedAt }) => new Date(CreatedAt) <= WEEKLY_TEAM_NOW);
   const scenarios = [
     [{}, CONFIG],
-    [{ sicil: WEEKLY_TEAM_LEADER, now: WEEKLY_TEAM_NOW, seed: weeklyTeamReportSeed() },
+    [{ sicil: WEEKLY_TEAM_LEADER, now: WEEKLY_TEAM_NOW, seed: haftalik },
       withConfig({ istek: { kapsam: { tur: 'ekip', kimlikler: ['ekibim'] }, notlar: 'dahil', karsilastirma: 'onceki_donem' } })]
   ];
   for (const [options, config] of scenarios) await withStudioStack(options, async ({ deps }) => {
     const buildEvidence = (request) => buildExecutiveReportEvidence({ ...request, getPool });
     const { view } = await generate({ ...deps, buildEvidence }, config);
-    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: { ...deps, buildEvidence } })).kimlik, view.kimlik);
+    assert.equal(view.kayitlarDegisti, false);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: { ...deps, buildEvidence } })).kayitlarDegisti, false);
   });
 });
 

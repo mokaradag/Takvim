@@ -1668,6 +1668,14 @@ function analysisFitsBudget(turn, requests) {
       if (fresh.length) rounds += 1;
     }
     const key = sharedReadKey(request);
+    // Öngörü ortaktır; aynı bölümün varlık özelliği için yapacağı ek okuma ortak olmayabilir. Bağlı bölümün okumaları tek tek sayılır.
+    const reads = key && !bound.some((entity) => !entity.bound && entity.text) ? derivedReads(request, bound, { today: turn.context.today }) : [];
+    if (reads.length) {
+      const fresh = reads.map((call) => orderedReadKey(request, call.name, call.args, turn.context.today)).filter((read) => !shared.has(read));
+      for (const read of fresh) shared.add(read);
+      calls += fresh.length;
+      continue;
+    }
     if (key && shared.has(key)) continue;
     if (key) shared.add(key);
     calls += Math.max(1, ...['person', 'project'].map((type) => request.entities.filter((entity) => entity.type === type).length));

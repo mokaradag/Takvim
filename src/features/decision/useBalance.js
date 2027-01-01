@@ -93,18 +93,18 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     const left = new Set(remaining?.map(({ job }) => job.id));
     const progress = started && { ...started, applied: new Set(started.moves.map(({ job }) => job.id).filter((id) => !left.has(id))) };
     if (started && started.moves === begun.current?.moves) begun.current = null;
-    plans.current = [!plan?.kept && plan, progress];
+    const own = !plan?.kept && plan;
+    // Yeni çözüm beklenirken ekranda kalan planın yapılan devirleri, biri geri alınsa da bilinir; plan baştan başlamış sayılmaz.
+    const record = progress || plans.current.find((known) => known?.applied && known.moves === own?.moves);
+    plans.current = [own?.moves !== record?.moves && own, record];
   }, [plan, started, remaining]);
-  /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz; kaydedilemeyen devrin planı ise başlanmış sayılmaz. */
+  /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz. Kaydedilmediği kesin olan
+   * devrin planı başlanmış sayılmaz; sonucu bilinmeyen devri ise yenilenen veri doğrular. */
   const assign = async (task, to, from) => {
-    const own = plan.kept ? null : plan;
+    const own = plan.kept ? null : plans.current.find((known) => known && known.moves === plan.moves) ?? plan;
     begun.current = own;
-    let saved = false;
-    try {
-      saved = await quick.assign(task, to, from);
-    } finally {
-      if (!saved && begun.current === own) begun.current = null;
-    }
+    const saved = await quick.assign(task, to, from);
+    if (saved === false && begun.current === own) begun.current = null;
     return saved;
   };
   const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);

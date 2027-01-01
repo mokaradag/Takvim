@@ -29,6 +29,7 @@ const withPlan = (Part) => function BalanceView({ model }) { return <BalancePart
 /* Açıklamanın koşulları: çizilmeyen işaretin adı yazılmaz. */
 const recorded = ({ outlook }) => outlook.flow.firstWeek < outlook.flow.weeks.length;
 const forecasted = ({ outlook }) => outlook.forecast;
+const controlled = ({ outlook }) => outlook.control;
 const planned = ({ balance }) => balance.plan;
 const someRow = (test) => ({ rows }) => rows.some(test);
 
@@ -48,7 +49,7 @@ export const DECISION_VIEWS = Object.freeze({
   rates: {
     View: RatesChart, question: 'Gelen işi karşılayabiliyor muyuz?', area: 'forecast', icon: 'Activity',
     select: ({ outlook, today }) => ({ outlook, today }), finding: ({ outlook }) => flowAnswer(outlook),
-    legend: [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ['is-unknown', 'Gelişi bilinmeyen', ({ outlook }) => hasUnknownArrivals(outlook)], ['is-expected', 'Beklenen', forecasted]],
+    legend: [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ['is-unknown', 'Gelişi bilinmeyen', ({ outlook, past }) => hasUnknownArrivals(outlook, past)], ['is-expected', 'Beklenen', forecasted]],
     about: 'İş, oluşturulduğu gün gelmiş sayılır; tekrarlayan iş kendi günü geldiğinde sayılır.',
     table: ({ outlook, today }) => ({ rows: [...outlook.recent].reverse(), columns: [weekRow(today), count('in', 'Gelen', (week) => arrivedIn(outlook, week), { render: (week) => arrivedIn(outlook, week) ?? '—' }), count('done', 'Biten', (week) => week.done), count('open', 'Açık kalan', (week) => week.open)] })
   },
@@ -75,7 +76,12 @@ export const DECISION_VIEWS = Object.freeze({
   change: {
     View: ChangeChart, question: 'Olağandışı bir şey oldu mu?', area: 'forecast', icon: 'Points',
     select: ({ outlook }) => ({ outlook }), finding: ({ outlook }, { today }) => changeAnswer(outlook, today),
-    legend: [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ['is-usual', 'Olağan aralık'], ['is-signal', 'Olağandışı hafta', ({ outlook }) => [outlook.control?.incoming, outlook.control?.done].some((limits) => limits?.signals.length)]],
+    legend: [
+      ['is-incoming', 'Gelen', ({ outlook, past = Infinity }) => outlook.control && outlook.recent.slice(-past).some((week) => arrivedIn(outlook, week) != null)],
+      ['is-done', 'Biten', controlled], ['is-usual', 'Olağan aralık', controlled],
+      ['is-signal', 'Olağandışı hafta', ({ outlook, past = Infinity }) => [outlook.control?.incoming, outlook.control?.done]
+        .some((limits) => limits?.signals.some(({ index }) => index >= outlook.recent.length - past))]
+    ],
     about: 'Süreç denetim çizgesi (XmR). Sınırlar haftadan haftaya değişimin ortancasından kurulur.'
   },
   scenario: {

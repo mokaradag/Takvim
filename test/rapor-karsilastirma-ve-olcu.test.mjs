@@ -153,6 +153,38 @@ const birimleriSay = (acik, extra = {}) => reportComparisons({
   birimleri: (task) => task.birimler.map((yol) => { const [ad, ...ustler] = yol.split('/').reverse(); return { anahtar: yol, ad, ustler: ustler.map((ust) => ust || null) }; }), tam: true, ...extra
 });
 
+test('karşılaştırma tablosu: adı görünür karakter taşımayan birim, birimi bilinmeyen satırında sayılır', async () => {
+  const seed = monthlyTeamReportSeed();
+  const ekip = new Set(seed.taskAssignees.map(({ Sicil }) => Sicil));
+  const [bos, ...kalan] = seed.people.filter(({ Sicil }) => ekip.has(Sicil));
+  bos.Unit = ' \u0001 ';
+  for (const kisi of kalan) kisi.Unit = 'Dolu Birim';
+  await uret({ karsilastirma_tablosu: ['birim'] }, async ({ pkg, view }) => {
+    assert.deepEqual(pkg.karsilastirmalar.gruplar[0].satirlar.map(({ ad }) => ad).sort(), ['Birimi bilinmeyen', 'Dolu Birim']);
+    assert.ok(view.sunum.tablo1);
+  }, { seed });
+});
+
+test('karşılaştırma tablosu: yalnızca tablonun yazdığı proje değeri gösterilmiş sayılır', async () => {
+  await uret({ karsilastirma_tablosu: ['proje', 'oncelik'] }, async ({ pkg }) => {
+    const projeler = pkg.kanitlar.filter((item) => item.olcu === 'tamamlanan' && item.kapsam?.length === 1 && item.donem.baslangic === pkg.istek.donem.baslangic);
+    assert.ok(projeler.length >= 2);
+    const gosterilen = (karsilastirmalar, acik = true) => {
+      const values = composition.reportServerShownValues({ ...pkg, karsilastirmalar }, [], acik);
+      return projeler.filter(({ id }) => values.has(id)).map(({ kapsam: [ad] }) => ad).sort();
+    };
+    const butun = projeler.map(({ kapsam: [ad] }) => ad).sort();
+    const [proje, oncelik] = pkg.karsilastirmalar.gruplar;
+    assert.deepEqual(gosterilen(pkg.karsilastirmalar), butun);
+    assert.deepEqual(gosterilen(undefined), [], 'tablo kapalıyken hiçbir proje değeri gösterilmez');
+    assert.deepEqual(gosterilen({ ...pkg.karsilastirmalar, gruplar: [oncelik] }), [], 'proje boyutu seçilmemiştir');
+    const [ilk, ...kalan] = proje.satirlar;
+    const toplu = { ...pkg.karsilastirmalar, gruplar: [{ ...proje, satirlar: [...kalan, { ...ilk, ad: 'Diğer 1 proje' }] }] };
+    assert.deepEqual(gosterilen(toplu), butun.filter((ad) => ad !== ilk.ad), 'toplu satırdaki proje ayrı gösterilmez');
+    assert.deepEqual(gosterilen(undefined, false), butun, 'seçeneksiz eski yapılandırmada proje tablosu çizilir');
+  });
+});
+
 test('karşılaştırma sayımı: görev her sorumlu biriminde sayılır, toplam tekildir; taşan satırlar ve birimi bilinmeyenler toplanır', () => {
   const [gorev, say] = [birimliGorev, birimleriSay];
   const { gruplar: [grup], toplam } = say([gorev('1', ['A/Yazılım', 'B/Yazılım'], { gecikme: 4 }), gorev('2', ['A/Yazılım']), gorev('3', [])]);

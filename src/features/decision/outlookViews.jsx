@@ -5,7 +5,7 @@ import { fmt } from '../../scheduling/dates/index.js';
 import { getStatus } from '../../scheduling/metrics/index.js';
 import { similarItems } from '../../scheduling/flow/deadlines.js';
 import { reasonText } from '../../scheduling/flow/outlook.js';
-import { EmptyNote, TaskMark, useCategoryRows, useFit, useHome, useSize } from '../dashboard/widgets/parts.jsx';
+import { EmptyNote, TaskMark, useCategoryRows, useDrawnPart, useFit, useHome, useSize } from '../dashboard/widgets/parts.jsx';
 import { BREAKDOWNS } from './decisionScope.js';
 import { chanceOf, decimal, lacksDueDates, percentOf, signed, signedPercent, whole } from './decisionText.js';
 import { controlLane, flowLane, openLane } from './flowLanes.jsx';
@@ -37,6 +37,7 @@ export function RatesChart({ model }) {
   const [ref, width] = useSize();
   const { outlook } = model;
   const past = pastFor(width);
+  useDrawnPart('past', past);
   return (
     <div className="decision-chart" ref={ref}>
       {width > 0 && <TimeChart past={past} horizon={outlook.forecast?.length ?? 0} today={today} label="Haftalara göre gelen ve biten iş" lanes={[flowLane({ outlook, past })]} />}
@@ -48,8 +49,9 @@ export function ChangeChart({ model }) {
   const { today } = useHome();
   const [ref, width] = useSize();
   const { outlook } = model;
-  if (!outlook.control) return <Insufficient outlook={outlook} />;
   const past = Math.min(pastFor(width), outlook.recent.length);
+  useDrawnPart('past', past);
+  if (!outlook.control) return <Insufficient outlook={outlook} />;
   return (
     <div className="decision-chart" ref={ref}>
       {width > 0 && <TimeChart past={past} horizon={0} today={today} gap={28} label="Haftalık gelen ve biten işin olağan aralığı"
@@ -107,6 +109,7 @@ export function AgingList({ model, large = false }) {
   const { openTask } = useHome();
   const { rows } = model;
   const fit = useCategoryRows(rows, large, 40, 6);
+  useDrawnPart('rows', fit.rows);
   if (!rows.length) return model.outlook.open.length ? <EmptyNote missing>Geldiği gün bilinmeyen işin yaşı hesaplanamaz.</EmptyNote> : <EmptyNote>Yaşı izlenecek iş yok.</EmptyNote>;
   const max = Math.max(...fit.rows.map((row) => Math.max(row.age, row.half ?? 0, row.most ?? 0))) * 1.06;
   const at = (value) => `${(value / max) * 100}%`;

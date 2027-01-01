@@ -6,7 +6,7 @@ import { DataTable } from '../../../components/DataTable.jsx';
 import { useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useSelectedTask } from '../../../state/hooks/index.js';
 import { sizeOf } from '../widgetCatalog.js';
-import { HiddenRowsContext, Legend, SelectContext, drawnLegend, useHome } from './parts.jsx';
+import { DrawnPartContext, HiddenRowsContext, Legend, SelectContext, useDrawnLegend, useHome } from './parts.jsx';
 
 /** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. `note`, sayılarla birlikte okunması gereken uyarıdır. */
 function ChartTable({ rows, columns, hiddenAssignedCount, note = null }) {
@@ -39,9 +39,10 @@ function useWidgetModel(view) {
   const model = useMemo(() => select(home), [select, home]);
   const texts = useMemo(() => {
     const resolve = (value) => (typeof value === 'function' ? value(model, home) : value);
-    return { finding: resolve(view.finding), about: resolve(view.about), legend: drawnLegend(view.legend, model) };
+    return { finding: resolve(view.finding), about: resolve(view.about) };
   }, [view, model, home]);
-  return { home, model, ...texts };
+  const [legend, onDrawn] = useDrawnLegend(view.legend, model);
+  return { home, model, legend, onDrawn, ...texts };
 }
 
 function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
@@ -68,7 +69,7 @@ function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
  */
 export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dragging = false, controls = null }) {
   const { id, name } = widget;
-  const { model, finding, about, legend } = useWidgetModel(view);
+  const { model, finding, about, legend, onDrawn } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const [hidden, setHidden] = useState(0);
   const { columns, rows } = sizeOf(size);
@@ -76,8 +77,8 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
   const body = useMemo(() => {
     const { View } = view;
     return table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} />
-      : <SelectContext.Provider key={String(editing)} value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>;
-  }, [table, view, model, editing]);
+      : <SelectContext.Provider key={String(editing)} value={view.select}><HiddenRowsContext.Provider value={setHidden}><DrawnPartContext.Provider value={onDrawn}><View model={model} /></DrawnPartContext.Provider></HiddenRowsContext.Provider></SelectContext.Provider>;
+  }, [table, view, model, editing, onDrawn]);
   // Düzenlerken içerik etkin olmayan bir önizlemedir; adı ve işlemleri düzenleme denetimleri taşır.
   const inert = editing ? '' : undefined;
   return (
@@ -108,7 +109,7 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
  */
 export function WidgetWindow({ widget, view, opener, fallbackFocusRef, onClose, blocked = false }) {
   const { id, name } = widget;
-  const { home, model, finding, about, legend } = useWidgetModel(view);
+  const { home, model, finding, about, legend, onDrawn } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const ref = useRef(null);
   const openerRef = useRef(opener);
@@ -127,7 +128,7 @@ export function WidgetWindow({ widget, view, opener, fallbackFocusRef, onClose, 
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
-        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
+        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><DrawnPartContext.Provider value={onDrawn}><View model={model} large /></DrawnPartContext.Provider></SelectContext.Provider>}</div>
         {!table && <Foot legend={legend} />}
       </section>
     </div>

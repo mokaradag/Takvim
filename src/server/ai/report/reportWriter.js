@@ -142,9 +142,10 @@ function writerServerCards(style) {
  * @param {{ evidencePackage: object, style: object, profile?: string, kapaliBolumler?: string[], yapi?: object|null }} input - Girdiler.
  *   `profile` yalnızca çağrılacak modeli belirler; plan, istem ve çıktı isteği bütün yazar profillerinde aynıdır.
  *   `yapi` 4I-E2 rapor yapısıdır; verilmezse istem E1 istemiyle bayt düzeyinde aynıdır.
+ *   `comparisonTable`, belgede proje tablosunun yerini karşılaştırma tablosu seçiminin aldığını bildirir.
  * @returns {{ plan: object, messages: object[], profile: string, maxOutputTokens: number, sampling: object, promptVersion: string }} İstek.
  */
-export function prepareReportWriterRequest({ evidencePackage, style, profile = AI_REPORT_PROFILES.WRITER, kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null }) {
+export function prepareReportWriterRequest({ evidencePackage, style, profile = AI_REPORT_PROFILES.WRITER, kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null, comparisonTable = false }) {
   if (!isReportWriterProfile(profile)) throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_PROFILE_INVALID');
   sourcePackage = validateWriterEvidence(evidencePackage, sourcePackage);
   try {
@@ -159,13 +160,14 @@ export function prepareReportWriterRequest({ evidencePackage, style, profile = A
     // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.
     if (bilesenler) plan = bindReportPlan(Object.freeze({ ...plan, bilesenler: buildReportComponentPlan(plan, bilesenler) }), evidencePackage);
     const serverCards = writerServerCards(style);
-    const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage, serverCards });
+    const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage, serverCards, comparisonTable });
     const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS
       + (bilesenler ? COMPONENT_OUTPUT_TOKENS : 0));
     return Object.freeze({
       plan,
       messages,
       serverCards,
+      comparisonTable,
       profile,
       maxOutputTokens,
       sampling: REPORT_WRITER_SAMPLING,
@@ -209,10 +211,10 @@ export function throwIfAbnormalFinishReason(finishReason) {
   }
 }
 
-export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined }) {
+export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined, comparisonTable = false }) {
   throwIfAbnormalFinishReason(finishReason);
   try {
-    return parseReportDraft(text, { plan, evidencePackage, sourcePackage, serverCards, ...(flaggedClaims ? { flaggedClaims } : {}), ...(componentIssues ? { componentIssues } : {}) });
+    return parseReportDraft(text, { plan, evidencePackage, sourcePackage, serverCards, comparisonTable, ...(flaggedClaims ? { flaggedClaims } : {}), ...(componentIssues ? { componentIssues } : {}) });
   } catch (error) {
     if (error instanceof ReportDraftError) {
       throw writerFailure(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, 'REPORT_DRAFT_INVALID', {
@@ -246,6 +248,7 @@ export function notifyReportProgress(observer, event) {
  * @param {string} [input.profile] - Yazar profili (`AI_REPORT_PROFILES`); varsayılan `report.writer`.
  * @param {string[]} [input.kapaliBolumler] - Kullanıcının kapattığı isteğe bağlı bölümler.
  * @param {object|null} [input.yapi] - 4I-E2 rapor yapısı (`rapor-yapisi-1`); yazım yine tek model çağrısıdır.
+ * @param {boolean} [input.comparisonTable] - Belgede proje tablosunun yerini karşılaştırma tablosu seçimi alıyorsa `true`.
  * @param {boolean} [input.flagClaimIssues] - Stüdyo: iddia ekindeki tek tek kayıt hataları taslağı düşürmez; sonuçta
  *   `sorunluIddialar` olarak döner. Varsayılan (kapalı) davranış 4I-B nitelendirmesiyle aynıdır.
  * @param {AbortSignal|null} [input.signal] - İstemci iptali.
@@ -265,6 +268,7 @@ export async function writeExecutiveReportDraft({
   sourcePackage = null,
   yapi = null,
   bilesenler = null,
+  comparisonTable = false,
   flagClaimIssues = false,
   signal = null,
   revalidationTimeoutMs = REPORT_WRITER_REVALIDATION_TIMEOUT_MS,
@@ -290,7 +294,7 @@ export async function writeExecutiveReportDraft({
   } catch {
     throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, sourcePackage && evidenceSnapshot ? 'REPORT_WRITER_SOURCES_INVALID' : 'REPORT_EVIDENCE_INVALID', { problemCount: 1 });
   }
-  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, profile, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot, yapi, bilesenler });
+  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, profile, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot, yapi, bilesenler, comparisonTable });
   stage('plan_hazir');
   const startedAt = now();
   let result;
@@ -330,7 +334,8 @@ export async function writeExecutiveReportDraft({
   const draft = finalizeReportWriterResponse({
     text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims, componentIssues,
     // Kurumsal stilin kartları: model bileşenleri bu kartların ve (kartlar kapsamıyorsa) Şekil 1'in değerlerini yinelemez.
-    serverCards: request.serverCards
+    serverCards: request.serverCards,
+    comparisonTable: request.comparisonTable
   });
   return Object.freeze({
     draft,

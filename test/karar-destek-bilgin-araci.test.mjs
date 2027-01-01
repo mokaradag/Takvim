@@ -334,6 +334,18 @@ test('öngörünün okuduğu kayıt sayısı görev toplamı ya da eksik okuma g
   assert.ok(!evidenceNotes({ kind: 'forecast', counts }).some((note) => note.includes('240')));
 });
 
+test('öngörünün okuduğu görev sayısı ufkun son gününe bağlanmaz', async (t) => {
+  const stack = createAiStack(t, { sicil: lead, seed: decisionSupportSeed(TODAY) });
+  const args = { assignee: 'team', dateTo: '2026-11-25' };
+  const { ledger } = await callRotaTool(stack, lead, 'rota_work_forecast', args, { now: NOW });
+  for (const [locale, acilis, tarih] of [['tr', 'Öngörü hesabında', 'Kasım'], ['en', 'The forecast read', 'November']]) {
+    const { ok, normalized } = verifyRequested(ledger, ['data.openNow', 'totalCount'], { operation: 'value', metrics: ['forecast.now'], population: { tool: 'rota_work_forecast' }, filters: args }, { locale, today: TODAY });
+    assert.equal(ok, true);
+    const cumle = normalized.slice(normalized.indexOf(acilis)).split(' 【')[0];
+    assert.ok(cumle.startsWith(acilis) && !cumle.includes(tarih) && !cumle.includes('2026'), normalized);
+  }
+});
+
 test('uçtaki olasılık çelişkili yüzde gibi yazılmaz', () => {
   const fact = (value) => ({ field: 'data.atRisk.0.lateProbabilityPercent', value, semantic: { metric: 'task.lateProbability' } });
   assert.deepEqual([99.999, 0.001, 42.5].map((value) => narrativeValue(fact(value), 'tr')), ['>%99,99', '<%0,01', '%42,5']);
@@ -419,6 +431,34 @@ test('teslimleri ters sırada isteyen öngörü bölümü bütçede ayrı okuma 
   assert.equal(plannedReads([bolum({ operation: 'value' }), sirali('desc')]), 1, 'araç zaten en olasıyı başa alır');
   assert.equal(plannedReads([bolum({ operation: 'value' }), sirali('asc')]), 2);
   assert.equal(plannedReads([sirali('asc'), sirali('asc')]), 1);
+});
+
+test('koşulları farklı sırada yazılan aynı öngörü bütçede tek okuma sayılır', () => {
+  const bolum = (filters, entities = []) => ({ operation: 'value', entities, filters, population: { tool: 'rota_work_forecast' } });
+  assert.equal(plannedReads([bolum({ assignee: 'team', dateTo: '2027-01-12' }), bolum({ dateTo: '2027-01-12', assignee: 'team' })]), 1);
+  assert.equal(plannedReads([bolum({}, [{ type: 'project', id: 'p' }]), bolum({}, [{ id: 'p', type: 'project' }])]), 1);
+  assert.equal(plannedReads([bolum({ assignee: 'team', dateTo: '2027-01-12' }), bolum({ assignee: 'team', dateTo: '2027-01-19' })]), 2);
+});
+
+test('öngörüyü paylaşan bölümün varlık özelliği için yaptığı ek okuma bütçeye girer; sığmayan plan okumaya başlamaz', async (t) => {
+  const { runGroundedTurn } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const { buildGroundedContext } = await import('../src/server/ai/assistant/groundedPrompt.js');
+  const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
+  const { toolCatalogForModel } = await import('../src/server/ai/tools/toolRegistry.js');
+  const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
+  const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
+  const bolum = (metrics) => ({ operation: 'value', metrics, entities: [{ type: 'project', id: project.ProjectId }], population: { tool: 'rota_work_forecast' } });
+  const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now']), additionalRequests: [bolum(['forecast.measured', 'project.code'])] };
+  for (const [maxTotalCalls, expected] of [[2, ['clarification', 0]], [3, ['stop', 3]]]) await t.test(`${maxTotalCalls} okuma`, async (inner) => {
+    inner.mock.timers.enable({ apis: ['Date'], now: NOW });
+    createAiStack(inner, { sicil: projectLead, seed: decisionSupportSeed(TODAY) });
+    const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {
+      messages: buildGroundedContext({ userContent: 'İşlerim ve bu proje nereye gidiyor?', now: NOW }).messages,
+      previousAnalysis: normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: [{ type: 'project', id: project.ProjectId }] }),
+      catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: projectLead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
+    });
+    assert.deepEqual([result.finishReason, result.stats.attempted], expected, result.text);
+  });
 });
 
 test('bitmiş dönemle sorulan öngörü ipucuyla onarılır; önceki sorunun geçmiş dönemi öngörü takibine geçmez', async (t) => {

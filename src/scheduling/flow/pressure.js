@@ -12,10 +12,10 @@ export const PRESSURE_WEEKS = 12;
 const T80 = 1.363;
 
 /**
- * Haftalardan birinde biten işlerin hiçbirinin geldiği gün bilinmiyorsa o haftanın geleni sıfır değil, bilinmeyendir; dönemin toplamı da
+ * Haftalardan birinde biten bir işin bile geldiği gün bilinmiyorsa o haftanın geleni eksik sayılmıştır, yani bilinmez; dönemin toplamı da
  * söylenemez. Tempo, birikme, olağan aralık ve öngörü aynı kurala uyar.
  */
-export const arrivalsUnknown = (weeks, arrivals) => arrivals === 0 || weeks.some((week) => week.done && !week.dated);
+export const arrivalsUnknown = (weeks, arrivals) => arrivals === 0 || weeks.some((week) => week.undated > 0);
 
 /** `flow`, kolun haftalık akışıdır (bkz. weeklyFlow). */
 export function flowPressure({ weeks, firstWeek, arrivals }, count = PRESSURE_WEEKS) {

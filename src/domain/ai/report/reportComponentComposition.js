@@ -697,10 +697,11 @@ export function openTaskRemainder(facts, cardMeasures) {
  * kanonik stil). Kartlar dönemde tamamlananı ve varsa önceki dönem değerini, anlık açık, geciken ve yaklaşan sayımları
  * ile gecikme payını gösterir. Diğer açık görevler yalnızca Şekil 1 çizildiğinde görünür.
  * Sunucunun proje tablosu (Tablo 1, kapsamda en az iki proje varken) proje bazında dönemde tamamlananları gösterir; bu
- * değerler de kümededir. Model tabloları kesin değeri karar bağlamıyla veren ayrı roldedir ve kurala girmez.
+ * değerler de kümededir. `comparisonTable` verildiğinde bu tablonun yerini seçilen karşılaştırma tablosu alır: yalnızca onun
+ * gerçekten yazdığı toplam ve proje satırları sayılır; tablo kurulmadıysa hiçbir proje değeri gösterilmiş olmaz. Model tabloları kesin değeri karar bağlamıyla veren ayrı roldedir ve kurala girmez.
  * Kimlikler yalnızca kanıt paketinin tipli alanlarından (ölçü adı, dönem, kapsam) çıkarılır; Türkçe metin yorumlanmaz.
  */
-export function reportServerShownValues(evidencePackage, cardMeasures = ['tamamlanan', ...REPORT_OPEN_TASK_CARD_MEASURES]) {
+export function reportServerShownValues(evidencePackage, cardMeasures = ['tamamlanan', ...REPORT_OPEN_TASK_CARD_MEASURES], comparisonTable = false) {
   const shown = new Set();
   const pkg = evidencePackage;
   if (!pkg?.istek?.donem || !Array.isArray(pkg.kanitlar)) return shown;
@@ -724,7 +725,12 @@ export function reportServerShownValues(evidencePackage, cardMeasures = ['tamaml
   if (cardMeasures.includes('geciken') && share) shown.add(share.kanitlar.join('/'));
   // Tablo 1 (en az iki proje varsa) proje bazında dönemde tamamlananları gösterir; aynı değerler kart ya da grafikle
   // yeniden çizilmez. Model tablosu bu kurala girmez.
-  if (completions.projects?.length >= 2) {
+  if (comparisonTable) {
+    const { toplam, gruplar = [] } = pkg.karsilastirmalar ?? {};
+    const listed = new Map(gruplar.find(({ boyut }) => boyut === 'proje')?.satirlar.map((row) => [row.ad, row.tamamlanan]));
+    if (completions.total && completions.total.deger === toplam?.tamamlanan) shown.add(completions.total.id);
+    for (const item of completions.projects ?? []) if (listed.get(item.kapsam[0]) === item.deger) shown.add(item.id);
+  } else if (completions.projects?.length >= 2) {
     if (completions.total) shown.add(completions.total.id);
     for (const item of completions.projects) shown.add(item.id);
   }
@@ -1633,7 +1639,10 @@ function serverChartProposals(pkg) {
   const [open, overdue, dueSoon, other] = ['acik', 'geciken', 'yaklasan_7_gun', 'acik_diger'].map(rows);
   const share = ([code, item]) => overdue.get(code).deger / item.deger;
   const projects = [...open].filter(([code, item]) => item.deger > 0 && overdue.has(code)).sort((a, b) => share(b) - share(a) || b[1].deger - a[1].deger);
-  const points = (cell) => projects.map(([code, item]) => ({ etiket: code, olcu: cell(item, overdue.get(code), code) }));
+  const codes = projects.map(([code]) => code);
+  // Eksene sığmayan kod kısaltılır; grafiğin bütünü bu yüzden düşmez.
+  const labels = axisLabels(codes, codes, null, true);
+  const points = (cell) => projects.map(([code, item], index) => ({ etiket: labels[index], olcu: cell(item, overdue.get(code), code) }));
   const chart = (baslik, cizim, seriler, birim = 'adet') => ({ tur: 'grafik', veri: { baslik, cizim, birim, seriler } });
   const projectChart = () => {
     const attention = projects.some(([code]) => overdue.get(code).deger + (dueSoon.get(code)?.deger ?? 0) > 0);

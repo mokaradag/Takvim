@@ -857,7 +857,8 @@ function envelopeSentences(facts, { tool, locale, empty = false, only = null, ma
     if (only && !only.includes(fact.field)) continue;
     // Proje süzgeci sayımın öznesidir: sayı projesinden ayrı yazılmaz.
     const project = fact.semantic?.filters?.projectId && fact.subject && fact.subject !== 'Rota' ? strong(escapedFactText(fact.subject)) : null;
-    const qualifiers = qualifierText([{ fact }], locale, { omit: project ? ['project'] : [] });
+    const omit = project ? ['project'] : [];
+    const qualifiers = qualifierText([{ fact }], locale, { omit });
     if (fact.field === 'totalCount') {
       if (tool === 'rota_workload_summary' && isCount(fact) && !project && !qualifiers) {
         const people = strongFact(fact, locale, mark);
@@ -867,9 +868,10 @@ function envelopeSentences(facts, { tool, locale, empty = false, only = null, ma
         continue;
       }
       if (tool === 'rota_work_forecast' && isCount(fact)) {
-        // Öngörünün okuduğu geçmiş bir yılla sınırlıdır; kapsamın görev toplamı değildir.
-        sentences.push(locale === 'en' ? `The forecast read ${strongFact(fact, locale, mark)} ${englishTasks(fact)}${project ? ` in the ${project} project` : ''}${qualifiers}; tasks completed more than a year ago are not included.`
-          : `Öngörü hesabında ${project ? `${project} projesinden ` : ''}${strongFact(fact, locale, mark)} görev okundu${qualifiers}; bir yıldan önce biten görevler bu sayıya girmez.`);
+        // Öngörünün okuduğu geçmiş bir yılla sınırlıdır; kapsamın görev toplamı değildir. Ufkun son günü de okunan görevleri daraltmaz.
+        const read = qualifierText([{ fact }], locale, { omit: [...omit, 'dateTo'] });
+        sentences.push(locale === 'en' ? `The forecast read ${strongFact(fact, locale, mark)} ${englishTasks(fact)}${project ? ` in the ${project} project` : ''}${read}; tasks completed more than a year ago are not included.`
+          : `Öngörü hesabında ${project ? `${project} projesinden ` : ''}${strongFact(fact, locale, mark)} görev okundu${read}; bir yıldan önce biten görevler bu sayıya girmez.`);
         continue;
       }
       const where = project ? (locale === 'en' ? ` in the ${project} project` : `${project} projesinde `) : '';

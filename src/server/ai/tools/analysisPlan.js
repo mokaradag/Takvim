@@ -3,7 +3,7 @@ import { chartFamily } from '../../../domain/ai/answerChart.js';
 import { NOTE_SAMPLE } from '../../../domain/ai/requestContract.js';
 import { PLANNER_LIMITS } from '../../../domain/ai/plannerOutcome.js';
 import { invalidArguments } from './toolErrors.js';
-import { requestRowOrder } from './requestPopulation.js';
+import { requestRowOrder, stableArgs } from './requestPopulation.js';
 import { parseToolArguments } from './toolArguments.js';
 import { TOOL_ERROR_CODES } from './toolErrors.js';
 import { addDays } from './rota/taskFacts.js';
@@ -1341,7 +1341,7 @@ function budgetDetails(analysis) {
 
 /** Bölümün okuma kimliği: öngörünün aynı kapsamdaki bölümleri tek okumadır; satırları başka sırada isteyen ayrıca okunur. Öteki bölümde `null`. */
 export const sharedReadKey = (part) => (part.population?.tool === 'rota_work_forecast'
-  ? JSON.stringify([part.entities ?? [], part.filters ?? {}, requestRowOrder(part, 'rota_work_forecast', {})]) : null);
+  ? stableArgs([part.entities ?? [], part.filters ?? {}, requestRowOrder(part, 'rota_work_forecast', {})]) : null);
 
 /** Bölümlerin okuma bütçesinde tuttuğu yer. */
 export function plannedReads(parts) {

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { TODAY, gorev } from './helpers/akisFixtures.mjs';
 import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { MANAGEMENT_LEVELS } from '../src/domain/organization/managementLevel.js';
-import { decisionCatalog } from '../src/features/decision/decisionCatalog.js';
+import { decisionCatalog, decisionPage } from '../src/features/decision/decisionCatalog.js';
 import { LANES, resolveDecisionLayout, resolveLanes } from '../src/features/decision/decisionLayouts.js';
 import { decisionLink } from '../src/features/decision/decisionLink.js';
 import { breakdownsOf, focusOfLevel, personLabels, resolveBreakdown } from '../src/features/decision/decisionScope.js';
@@ -451,6 +451,45 @@ test('açıklama yalnız çizilen işaretleri yazar; öngörü, senaryo ya da ka
   await t.test('karşılaştırılacak iş yok', (inner) => {
     const names = legendsOf(mountPage(inner, { tasks: recent }).host).flat();
     assert.ok(names.includes('İşin yaşı') && !names.includes('Olağandan uzun'), String(names));
+  });
+});
+
+test('açıklama, dar çizimde görünmeyen haftanın ve sığmayan satırın işaretini yazmaz', async (t) => {
+  const isi = (id, gunler) => ({ ...TASKS[0], ...gorev(id, gunler), assigneeIds: ['1'] });
+  const haftalik = (gelissiz) => Array.from({ length: 24 }, (_, week) => [0, 1].map((index) => isi(`h${week}-${index}`, { created: gelissiz(week) ? null : -7 * week - 1, finish: -7 * week }))).flat();
+  const catalog = decisionCatalog('lead');
+  const pano = (ids) => ({ view: 'pano', layout: catalog.storeLayout('', decisionPage('pano', 'forecast'), ids.map((id) => ({ id, size: '6x5' }))) });
+  const adlar = (kok) => [...kok.querySelectorAll('.widget-legend li')].map((node) => node.textContent);
+  const kart = (host, id) => adlar(host.querySelector(`[data-widget="${id}"]`));
+  const eski = haftalik((week) => week === 15);
+  for (const [width, gorunur] of [[400, false], [1100, true]]) {
+    await t.test(`ufuk, ${width}`, (inner) => {
+      const { host } = mountPage(inner, { view: 'ufuk', lanes: 'open,flow', tasks: eski, width });
+      assert.equal(adlar(host.querySelector('.course-surface')).includes('Gelişi bilinmeyen'), gorunur);
+    });
+    await t.test(`pano, ${width}`, (inner) => {
+      const { host } = mountPage(inner, { ...pano(['rates']), tasks: eski, width });
+      assert.equal(kart(host, 'rates').includes('Gelişi bilinmeyen'), gorunur);
+    });
+    await t.test(`defter, ${width}`, (inner) => {
+      const { host } = mountPage(inner, { view: 'defter', tasks: eski, width, intent: { question: 'rates', focus: 'all' } });
+      assert.equal(adlar(host.querySelector('.stage-question')).includes('Gelişi bilinmeyen'), gorunur);
+    });
+    await t.test(`gelişi yalnız eski haftalarda bilinen iş, ${width}`, (inner) => {
+      const { host } = mountPage(inner, { ...pano(['change']), tasks: haftalik((week) => week < 14), width });
+      assert.deepEqual([kart(host, 'change').includes('Gelen'), kart(host, 'change').includes('Biten')], [gorunur, true]);
+    });
+  }
+  await t.test('sığmayan satır', (inner) => {
+    // En az görülen yaştaki işler başta durur: tekrarlayanların çoğu hâlâ açık olduğundan yarılanma süreleri yoktur, yeni gelen olağan işlerinki vardır.
+    const gelis = gorev('g', { finish: -40 }).actualFinish;
+    const tekrar = Array.from({ length: 20 }, (_, index) => ({ ...isi(`t${index}`, { created: -40, finish: index < 8 ? -38 : null }), recurrenceParentId: 'd', recurrenceOccurrenceDate: gelis }));
+    const olagan = Array.from({ length: 44 }, (_, index) => isi(`o${index}`, index < 40 ? { created: -60, finish: index < 2 ? -59 : -30 } : { created: -6 }));
+    const { host } = mountPage(inner, { ...pano(['aging']), tasks: [...tekrar, ...olagan] });
+    const gizli = kart(host, 'aging');
+    click(host.querySelector('[data-widget="aging"] .widget-more'));
+    const acik = adlar(document.querySelector('.widget-window'));
+    assert.deepEqual([gizli.includes('Benzerlerin yarısı bitti'), acik.includes('Benzerlerin yarısı bitti')], [false, true], `${gizli} | ${acik}`);
   });
 });
 
@@ -912,6 +951,57 @@ test('kaydedilemeyen devrin planı, işi başkası devredince sürdürülmez', a
   assert.ok(denge.quick.notice.failed);
   page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)) });
   await settle();
+  assert.ok(!denge.options.some(({ kept }) => kept));
+});
+
+test('sonucu bilinmeyen devir veri yenilenince doğrulanırsa planın kalanı sürer, doğrulanmazsa sürmez', async (t) => {
+  for (const yapildi of [true, false]) await t.test(yapildi ? 'yapılmış' : 'yapılmamış', async (inner) => {
+    let denge;
+    let bitir;
+    const Sonda = () => {
+      const { tasks, people } = useAppState();
+      denge = useBalance({ tasks, people, today: TODAY });
+      return null;
+    };
+    const page = mountPage(inner, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }) });
+    await settle();
+    const { moves } = denge.plan;
+    const [{ job, from, to }] = moves;
+    act(() => { denge.assign(job.item.task, to, from); });
+    act(() => denge.choose(0));
+    await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
+    assert.ok(denge.quick.notice.failed, 'bilinmeyen sonuç başarı gibi gösterilmez');
+    page.update({}, { tasks: TASKS.map((task) => (yapildi && task.id === job.id ? { ...task, assigneeIds: [to] } : task)) });
+    await settle();
+    assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, yapildi ? moves.length - 1 : undefined);
+  });
+});
+
+test('yeni öneri hesaplanırken geri alınan devir, ekranda kalan eski planla yeniden önerilmez', async (t) => {
+  let denge;
+  const Sonda = () => {
+    const { tasks, people } = useAppState();
+    denge = useBalance({ tasks, people, today: TODAY });
+    return null;
+  };
+  // Elli kişi haftada ikişer iş bitirir; birincinin önünde ötekilerden çok iş vardır. Kişi sayısı soruyu dilimle çözülecek kadar büyütür.
+  const ekip = Array.from({ length: 50 }, (_, index) => ({ ...PEOPLE[index % 5], id: String(index + 1), employeeNo: String(index + 1), name: `Kişi ${index + 1}` }));
+  const isi = (id, sahip, gunler) => ({ ...TASKS[0], ...gorev(id, { ...gunler, assigneeIds: [sahip] }), sorumlu: [`Kişi ${sahip}`] });
+  const isler = [
+    ...ekip.flatMap(({ id }) => Array.from({ length: 27 }, (_, index) => isi(`${id}-${index}`, id, index < 24 ? { created: -4 * index - 3, finish: -4 * index } : { created: -3, due: 20 + index }))),
+    ...Array.from({ length: 15 }, (_, index) => isi(`yigin${index}`, '1', { created: -3, due: 3 + index }))
+  ];
+  const page = mountPage(t, { Component: Sonda, tasks: isler, scope: ekip.map(({ id }) => id), state: { people: ekip } });
+  act(() => denge.request());
+  await bekle(() => !denge.busy && denge.plan);
+  act(() => denge.choose(denge.options.length - 1));
+  const { moves } = denge.plan;
+  const devret = (yapilan) => isler.map((task) => { const move = yapilan.find(({ job: { id } }) => id === task.id); return move ? { ...task, assigneeIds: [move.to] } : task; });
+  for (const yapilan of [moves.slice(0, 2), moves.slice(1, 2), moves.slice(1, 2)]) {
+    page.update({}, { tasks: devret(yapilan) });
+    assert.ok(denge.busy && denge.plan.moves === moves, 'eski plan ekrandadır');
+  }
+  await bekle(() => !denge.busy);
   assert.ok(!denge.options.some(({ kept }) => kept));
 });
 

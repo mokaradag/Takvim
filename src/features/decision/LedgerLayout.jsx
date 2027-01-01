@@ -4,7 +4,7 @@ import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { StickyTop } from '../../components/StickyTop.jsx';
 import { removeWidget } from '../dashboard/widgetCatalog.js';
-import { Legend, SelectContext, drawnLegend, useHome } from '../dashboard/widgets/parts.jsx';
+import { DrawnPartContext, Legend, SelectContext, useDrawnLegend, useHome } from '../dashboard/widgets/parts.jsx';
 import { AskAssistant } from './AskAssistant.jsx';
 import { BalancePart, BalanceRows, Frontier, MoveList, useBalanceRequest } from './BalancePanel.jsx';
 import { DecisionHost } from './DecisionHost.jsx';
@@ -55,7 +55,7 @@ function Stage({ id, onOpen, available, focused }) {
   const [table, setTable] = useState(false);
   const about = typeof view.about === 'function' ? view.about(model) : view.about;
   const [next, label] = NEXT[id] ?? [];
-  const legend = drawnLegend(view.legend, model);
+  const [legend, onDrawn] = useDrawnLegend(view.legend, model);
   return (
     <section className={`stage-question is-${id}`} aria-labelledby="karar-soru">
       <header>
@@ -64,7 +64,7 @@ function Stage({ id, onOpen, available, focused }) {
       </header>
       <SelectContext.Provider value={view.select}>
         {table ? <div className="stage-table" role="region" tabIndex={0} aria-label="Tablo"><DataTable className="widget-table" {...view.table(model)} referenceDay={home.today} /></div>
-          : <Evidence id={id} view={view} model={model} />}
+          : <DrawnPartContext.Provider value={onDrawn}><Evidence id={id} view={view} model={model} /></DrawnPartContext.Provider>}
       </SelectContext.Provider>
       {legend && !table && <Legend items={legend} />}
       <footer className="stage-actions">

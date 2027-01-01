@@ -863,7 +863,8 @@ export function resolutionProject(request, bound, entity) {
   return PROJECT_SCOPED.has(entity.type) && projects.length === 1 && comparisonSubjects(request).size < 2 ? projects[0] : null;
 }
 
-const stableArgs = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
+/** Alan sırasından bağımsız JSON: aynı koşulun farklı yazılmış hâli aynı metni verir. */
+export const stableArgs = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map((name) => [name, item[name]])) : item));
 
 /**

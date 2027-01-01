@@ -626,7 +626,7 @@ const TIMELINE_DAYS = 35;
 function reportTimelineTasks(tasks, snapshotDay) {
   const horizon = addDays(snapshotDay, TIMELINE_DAYS);
   const importance = (task) => PRIORITY_IMPORTANCE[task.priority] ?? 0;
-  const upcoming = tasks.filter((task) => !task._postCutoffModified && task.status !== 'done' && dataText(task.title, 160)
+  const upcoming = tasks.filter((task) => !task._postCutoffModified && task.status !== 'done' && dataText(task.title, 160).trim()
     && task.targetFinish > snapshotDay && task.targetFinish <= horizon)
     .sort((left, right) => Number(right.milestone) - Number(left.milestone) || importance(right) - importance(left)
       || compareAscii(left.targetFinish, right.targetFinish) || compareAscii(left.id, right.id))
@@ -1862,11 +1862,18 @@ export async function buildExecutiveReportEvidence({
     const comparisonRefs = compActivityAgg?.liveTasks || [];
     const comparedProject = new Map(comparisonRefs.map((ref) => [ref.taskId, ref.completedProjectId]));
     const deletedCompletions = (projectRows = []) => projectRows.flatMap((row) => Array(Number(row?.deletedCompleted || 0)).fill(row.projectId));
+    const comparedTasks = comparisonCompletedCount === null ? null : visibleTasks.filter((task) => comparisonCompletedIds.has(task.id));
+    const unitPeople = (task) => (taskFactsResult.assignees.get(task.id) || [])
+      .filter(({ sicil, unit }) => unit && (!resolvedScope.allowedAssigneeSicils || (sicil != null && resolvedScope.allowedAssigneeSicils.has(Number(sicil)))));
+    const managed = new Set([trustedSicil, ...(auth.scopeIdentities || [])].map(Number));
+    // Birimi, kullanıcının kendi ya da yönettiği kişiler dışından, yalnızca görevin projesi açık olduğu için bilinen görevler.
+    const projectUnitTaskIds = comparisons.includes('birim')
+      ? [...new Set([...openTasks, ...completedInPeriodTasks, ...(comparedTasks ?? [])])].filter((task) => unitPeople(task).some(({ sicil }) => !managed.has(Number(sicil)))).map((task) => task.id) : [];
     const karsilastirmalar = comparisons.length ? reportComparisons({
       boyutlar: comparisons,
       acik: openTasks,
       tamamlanan: completedInPeriodTasks,
-      onceki: comparisonCompletedCount === null ? null : visibleTasks.filter((task) => comparisonCompletedIds.has(task.id)),
+      onceki: comparedTasks,
       kayitDisi: [...movedOutCompletedInPeriod.values(), ...cappedOutCompletedInPeriod.values(), ...deletedCompletions(periodActivityAgg.contributingProjects)],
       oncekiKayitDisi: [
         ...comparisonRefs.filter((ref) => movedOutCompletedInComparison.has(ref.taskId) || cappedOutCompletedInComparison.has(ref.taskId)).map((ref) => ref.completedProjectId),
@@ -1878,9 +1885,8 @@ export async function buildExecutiveReportEvidence({
         : (measure === 'onceki' ? comparedProject : auditCompletedProjectByTaskId).get(task.id) || task.projectId),
       projeAdi: projectLabelOf,
       seciliProjeler: resolvedScope.projectIds,
-      birimleri: (task) => [...new Map((taskFactsResult.assignees.get(task.id) || [])
-        .filter(({ sicil }) => !resolvedScope.allowedAssigneeSicils || (sicil != null && resolvedScope.allowedAssigneeSicils.has(Number(sicil))))
-        .map(({ unit, department, directorate }) => [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160) : null)))
+      birimleri: (task) => [...new Map(unitPeople(task)
+        .map(({ unit, department, directorate }) => [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160).trim() : null)))
         .filter((path) => path.at(-1))
         .map((path) => [path.map((name) => name ?? '').join(ORGANIZATION_PATH_SEPARATOR), path]))]
         .map(([anahtar, [directorate, department, ad]]) => ({ anahtar, ad, ustler: [department, directorate] })),
@@ -2286,7 +2292,8 @@ export async function buildExecutiveReportEvidence({
         people: peopleFingerprint(auth, scope),
         projects: Object.freeze([...allPackageProjects.keys()].map((projectId) => Object.freeze({ projectId, rank: projectRank(scope, projectId) }))),
         selectedProjectIds: Object.freeze([...resolvedScope.projectIds]),
-        taskIds: Object.freeze([...expectedTaskProjects.keys()])
+        taskIds: Object.freeze([...expectedTaskProjects.keys()]),
+        ...(projectUnitTaskIds.length ? { projectUnitTaskIds: Object.freeze(projectUnitTaskIds) } : {})
       }),
       stats: Object.freeze(turn.stats())
     });
@@ -2334,6 +2341,8 @@ function projectRank(scope, projectId) {
  * yetkinin genişlemesi yanıtı etkilemez. Yönetim kadrosu değiştiyse, kanıttaki bir projenin erişim düzeyi düştüyse,
  * bir proje kapandıysa ya da kanıttaki bir görev artık görünmüyorsa `false` döner. Kısmi erişim yalnızca görünen
  * görevlerden doğar ve silinmiş görevin projesi hiç açık olmayabilir: bu projelerde kararı görevlerin görünürlüğü verir.
+ * Birim karşılaştırması, kullanıcının yönetmediği sorumluların birimini de yazar: görev bu kimlikleri artık göstermeyen
+ * bir projeye taşındıysa kanıt görünür sayılmaz.
  *
  * @param {object} input
  * @param {object} input.disclosure - `buildExecutiveReportEvidence` sunucu bağlamındaki `disclosure`.
@@ -2355,7 +2364,8 @@ export async function isReportEvidenceVisible({
       if (peopleFingerprint(auth, scope) !== disclosure.people
         || disclosure.projects.some(({ projectId, rank }) => rank > PROJECT_ACCESS_RANK.PARTIAL && projectRank(scope, projectId) < rank)) return false;
       const byTasks = disclosure.projects.filter(({ rank }) => rank <= PROJECT_ACCESS_RANK.PARTIAL).map(({ projectId }) => projectId);
-      const projects = [...new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)])].filter((projectId) => !byTasks.includes(projectId));
+      const taskProjects = new Set(byTasks);
+      const projects = [...new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)])].filter((projectId) => !taskProjects.has(projectId));
       for (let start = 0; start < byTasks.length; start += VISIBILITY_CHUNK) {
         const ids = byTasks.slice(start, start + VISIBILITY_CHUNK);
         if (await turn.sql(deadline.signal, (executor) => readClosedProjectCount(executor, scope, ids))) return false;
@@ -2369,6 +2379,12 @@ export async function isReportEvidenceVisible({
       for (let offset = 0; offset < disclosure.taskIds.length; offset += VISIBILITY_CHUNK) {
         const chunk = disclosure.taskIds.slice(offset, offset + VISIBILITY_CHUNK);
         if (await turn.sql(deadline.signal, (executor) => readHiddenTaskCount(executor, scope, chunk))) return false;
+      }
+      const unitTasks = disclosure.projectUnitTaskIds ?? [];
+      for (let offset = 0; offset < unitTasks.length; offset += VISIBILITY_CHUNK) {
+        const chunk = unitTasks.slice(offset, offset + VISIBILITY_CHUNK);
+        const found = await turn.sql(deadline.signal, (executor) => readVisibleTasks(executor, scope, chunk));
+        if ([...found.values()].some(({ identityBase }) => !identityBase)) return false;
       }
       return true;
     };
