@@ -18,10 +18,9 @@ import {
   AI_TOOL_WBS_SELECTOR_SQL,
   AI_TOOL_TASK_NOTES_SQL,
   AI_TOOL_REPORT_TASK_NOTES_SQL,
+  AI_TOOL_REPORT_VISIBILITY_SQL,
   AI_TOOL_REPORT_NOTE_AUDIT_SQL,
   AI_TOOL_REPORT_SCOPE_ROSTER_SQL,
-  AI_TOOL_REPORT_CLOSED_PROJECTS_SQL,
-  AI_TOOL_REPORT_HIDDEN_TASKS_SQL,
   AI_TOOL_REPORT_PROJECT_OPTIONS_SQL,
   AI_TOOL_REPORT_PROJECT_SELECTORS_SQL,
   AI_TOOL_REPORT_DEPENDENCIES_SQL,
@@ -172,13 +171,6 @@ export async function readVisibleTasks(executor, scope, taskIds) {
   const [rows = []] = recordsets(await request.query(AI_TOOL_TASK_VISIBILITY_SQL));
   return new Map(rows.map((row) => [canonicalActualId(row.TaskId), { projectId: canonicalActualId(row.ProjectId),
     identityBase: Boolean(row.IdentityBase), accessLevel: row.AccessLevel }]));
-}
-
-/** Verilen görevlerden duran ama bu kapsamda görünmeyenlerin sayısı; silinmiş görev sayılmaz. */
-export async function readHiddenTaskCount(executor, scope, taskIds) {
-  if (!taskIds.length) return 0;
-  const [[row]] = recordsets(await scoped(executor, scope, { taskIds }).query(AI_TOOL_REPORT_HIDDEN_TASKS_SQL));
-  return Number(row.HiddenCount);
 }
 
 /** Açıklamanın yanıta taşınan Unicode kod noktası sınırı; sorgu kesikliği göstermek için bir fazla okur. */
@@ -568,16 +560,18 @@ export async function readReportProjectOptions(executor, scope, { maxRows = 300 
   return { total, truncated: total > rows.length, rows };
 }
 
-/** Verilen projelerden artık etkin olmayanların sayısı; kullanıcıya açık olmayan proje de sayılır, adı dönmez. */
-export async function readClosedProjectCount(executor, scope, projectIds) {
-  if (!projectIds.length) return 0;
+/**
+ * Rapor kanıtının görünürlüğü ve eski projelerden kaydı hâlâ okunabilenler, tek toplu işte (bkz. AI_TOOL_REPORT_VISIBILITY_SQL).
+ */
+export async function readReportVisibility(executor, scope, { projectIds, partialProjectIds, formerProjectIds, taskIds, unitTaskIds }) {
   const request = executor.request();
   request.input('sicil', sql.Int, scope.sicil);
   request.input('isAdmin', sql.Bit, scope.isAdmin ? 1 : 0);
   request.input('scopeProjects', sql.NVarChar(sql.MAX), scope.projectTokens);
-  request.input('projectIds', sql.NVarChar(sql.MAX), projectIds.join(','));
-  const [[row]] = recordsets(await request.query(AI_TOOL_REPORT_CLOSED_PROJECTS_SQL));
-  return Number(row.ClosedCount);
+  request.input('scopeTasks', sql.NVarChar(sql.MAX), scope.scopedTaskIds);
+  for (const [name, ids] of Object.entries({ projectIds, partialProjectIds, formerProjectIds, taskIds, unitTaskIds })) request.input(name, sql.NVarChar(sql.MAX), ids.join(','));
+  const [[result], open = []] = recordsets(await request.query(AI_TOOL_REPORT_VISIBILITY_SQL));
+  return { visible: Boolean(result.Visible), openFormerProjectIds: new Set(open.map((row) => canonicalActualId(row.ProjectId))) };
 }
 
 /**

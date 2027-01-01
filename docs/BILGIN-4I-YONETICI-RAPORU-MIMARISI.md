@@ -824,7 +824,8 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   Termini bir kez gelen görev sonradan ertelense de birikimli eğride gelmiş sayılır.
   Taslak okunurken görevin eski bir projesi kapanmışsa, rapora giren eğri, tamamlanan sayısı ve not çelişkisi o projenin
   kayıtları olmadan yeniden hesaplanır (`reportTaskHistory.js`); sonuç değişiyorsa taslak geçersiz olur. Eski proje için
-  okuma erişimi yeterlidir.
+  okuma erişimi yeterlidir. Taslağın proje ve görevlerinin görünürlüğü tek toplu işte okunur (`AI_TOOL_REPORT_VISIBILITY_SQL`):
+  ayrı sorgular, sıraları ne olursa olsun, arada kapanan projeyi ya da taşınan görevi kaçırabilir.
 - **Grafik ölçüsü.** `sunum.grafik_olcusu` bütün belge için geçerlidir: `uyarlanir` (varsayılan), `normal`, `kompakt`.
   Yükseklik veri yoğunluğundan gelir (`reportChartLayout`); art arda ve aynı yerde duran iki kısa grafik yan yana dizilir
   (`reportComponentRows`). Halka, pasta, zaman çizelgesi, uzun adlı ya da göstergesi uzun grafik yan yana gelmez.

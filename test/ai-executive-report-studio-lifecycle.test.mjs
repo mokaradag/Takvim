@@ -697,34 +697,38 @@ test('eski proje kayıtları: yalnızca sonucu değiştirebilecek görevler sakl
   assert.deepEqual([notlu.dependsOn(new Set([ESKI])), ilk > 0, okunan], [true, true, ilk]);
 });
 
-test('yeniden doğrulama: projelerin açıklığı tek sorguda okunur ve görev sorgusu sürerken kapanan proje de görülür', async () => {
-  const { KUZEY, PUSULA } = REPORT_BENCH_PROJECTS;
-  // Sistem yöneticisinin yetki özeti projeleri içermez: kapanan projeyi yalnızca proje sorgusu gösterir.
-  const sicil = REPORT_BENCH_USERS.ADMIN;
-  await withStudioStack({ sicil, seed: pusulaKaydi('2026-11-06', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps, stack }) => {
-    const say = async (kimlikler, kapanan = null) => {
-      const { serverContext: { disclosure } } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, kapsam: { tur: kimlikler.length > 1 ? 'projeler' : 'proje', kimlikler } }, componentMeasures: true, sicil, now: deps.now() });
-      assert.deepEqual(disclosure.formerProjects.projectIds, [PUSULA]);
-      let sorgu = 0;
-      const getPool = async () => {
-        const pool = await getSqlPool();
-        return { request() {
-          const request = pool.request();
-          const query = request.query.bind(request);
-          request.query = async (text) => {
-            sorgu += String(text).includes('report-project-selectors');
-            const sonuc = await query(text);
-            if (kapanan && String(text).includes('report-hidden-tasks')) stack.db.projects.find(({ ProjectId }) => ProjectId === kapanan).IsActive = false;
-            return sonuc;
-          };
-          return request;
-        } };
-      };
-      assert.equal(await isReportEvidenceVisible({ disclosure, sicil, now: deps.now(), getPool }), !kapanan);
-      return sorgu;
+test('yeniden doğrulama: proje ve görev görünürlüğü tek sorguda okunur; kapanan proje ve gizlenen görev taslağı geçersiz kılar', async () => {
+  const { KUZEY, PUSULA, ATLAS } = REPORT_BENCH_PROJECTS;
+  const { KZY_SAHA_TEST: TaskId } = REPORT_BENCH_TASKS;
+  const proje = (stack, id) => stack.db.projects.find(({ ProjectId }) => ProjectId === id);
+  const gorev = (stack) => stack.db.tasks.find((row) => row.TaskId === TaskId);
+  // Sistem yöneticisinin yetki özeti projeleri içermez: kapanan projeyi yalnızca bu sorgu gösterir.
+  for (const [ad, sicil, degistir, beklenen] of [
+    ['değişiklik yok', REPORT_BENCH_USERS.ADMIN, () => {}, true],
+    ['görev silindi', REPORT_BENCH_USERS.ADMIN, (stack) => { stack.db.tasks.splice(stack.db.tasks.indexOf(gorev(stack)), 1); }, true],
+    ['görev açık projeye taşındı', REPORT_BENCH_USERS.ADMIN, (stack) => { gorev(stack).ProjectId = ATLAS; }, true],
+    ['görev kapalı projeye taşındı', REPORT_BENCH_USERS.ADMIN, (stack) => { gorev(stack).ProjectId = ATLAS; proje(stack, ATLAS).IsActive = false; }, false],
+    ['görev yetkisiz projeye taşındı', REPORT_BENCH_USERS.YONETICI, (stack) => {
+      Object.assign(gorev(stack), { ProjectId: ATLAS, CreatedBySicil: REPORT_BENCH_USERS.DISARIDAN });
+      for (const atama of stack.db.taskAssignees) if (atama.TaskId === TaskId) atama.Sicil = REPORT_BENCH_USERS.DISARIDAN;
+    }, false],
+    ['seçilen proje kapandı', REPORT_BENCH_USERS.ADMIN, (stack) => { proje(stack, PUSULA).IsActive = false; }, false]
+  ]) await withStudioStack({ sicil, seed: pusulaKaydi('2026-11-06', TaskId, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps, stack }) => {
+    const { serverContext: { disclosure } } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, kapsam: { tur: 'projeler', kimlikler: [KUZEY, PUSULA] } }, componentMeasures: true, sicil, now: deps.now() });
+    assert.deepEqual(disclosure.formerProjects.projectIds, [PUSULA]);
+    degistir(stack);
+    const sorgular = [];
+    const getPool = async () => {
+      const pool = await getSqlPool();
+      return { request() {
+        const request = pool.request();
+        const query = request.query.bind(request);
+        request.query = (text) => { if (String(text).startsWith('/* rota-ai-tool:')) sorgular.push(String(text).split(' ', 2)[1]); return query(text); };
+        return request;
+      } };
     };
-    assert.deepEqual([await say([KUZEY]), await say([KUZEY, PUSULA])], [1, 1]);
-    await say([KUZEY, PUSULA], PUSULA);
+    assert.equal(await isReportEvidenceVisible({ disclosure, sicil, now: deps.now(), getPool }), beklenen, ad);
+    assert.deepEqual(sorgular, ['rota-ai-tool:report-visibility'], ad);
   });
 });
 
@@ -799,7 +803,7 @@ test('yeniden doğrulama: görev yetki okumasıyla sorgu arasında taşınırsa 
         const request = pool.request();
         const query = request.query.bind(request);
         request.query = async (text) => {
-          if (String(text).includes('report-hidden-tasks') && !moved) { moved += 1; task.ProjectId = REPORT_BENCH_PROJECTS.ATLAS; }
+          if (String(text).includes('report-visibility') && !moved) { moved += 1; task.ProjectId = REPORT_BENCH_PROJECTS.ATLAS; }
           return query(text);
         };
         return request;

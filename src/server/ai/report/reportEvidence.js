@@ -42,9 +42,8 @@ import { describeTaskScope, projectAccess } from '../tools/rota/rotaScope.js';
 import {
   readReportActivitySummary,
   readReportDependencies,
-  readClosedProjectCount,
-  readHiddenTaskCount,
   readReportProjectsBySelectors,
+  readReportVisibility,
   readReportScopeRoster,
   readTaskFacts,
   readVisibleTasks
@@ -2352,38 +2351,16 @@ export async function isReportEvidenceVisible({
     const visible = async ({ auth, scope }) => {
       if (peopleFingerprint(auth, scope) !== disclosure.people
         || disclosure.projects.some(({ projectId, rank }) => rank > PROJECT_ACCESS_RANK.PARTIAL && projectRank(scope, projectId) < rank)) return false;
-      const byTasks = disclosure.projects.filter(({ rank }) => rank <= PROJECT_ACCESS_RANK.PARTIAL).map(({ projectId }) => projectId);
-      const taskProjects = new Set(byTasks);
-      const projects = [...new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)])].filter((projectId) => !taskProjects.has(projectId));
-      for (let start = 0; start < byTasks.length; start += VISIBILITY_CHUNK) {
-        const ids = byTasks.slice(start, start + VISIBILITY_CHUNK);
-        if (await turn.sql(deadline.signal, (executor) => readClosedProjectCount(executor, scope, ids))) return false;
-      }
-      for (let offset = 0; offset < disclosure.taskIds.length; offset += VISIBILITY_CHUNK) {
-        const chunk = disclosure.taskIds.slice(offset, offset + VISIBILITY_CHUNK);
-        if (await turn.sql(deadline.signal, (executor) => readHiddenTaskCount(executor, scope, chunk))) return false;
-      }
-      const unitTasks = disclosure.projectUnitTaskIds ?? [];
-      for (let offset = 0; offset < unitTasks.length; offset += VISIBILITY_CHUNK) {
-        const chunk = unitTasks.slice(offset, offset + VISIBILITY_CHUNK);
-        const found = await turn.sql(deadline.signal, (executor) => readVisibleTasks(executor, scope, chunk));
-        if ([...found.values()].some(({ identityBase }) => !identityBase)) return false;
-      }
-      // Projelerin açıklığı, görev sorguları sürerken kapanan proje de görülsün diye en son ve bir kez okunur. Eski projenin denetim
-      // kayıtları okuma erişimiyle okunur; kapananların kayıtları olmadan sonuç değişiyorsa taslak kapanır.
-      const former = disclosure.formerProjects.projectIds;
-      const readable = former.filter((projectId) => projectRank(scope, projectId) >= PROJECT_ACCESS_RANK.READ);
-      const checked = [...new Set([...projects, ...readable])];
-      const active = new Set();
-      for (let start = 0; start < checked.length; start += VISIBILITY_CHUNK) {
-        const ids = checked.slice(start, start + VISIBILITY_CHUNK);
-        for (const row of await turn.sql(deadline.signal, (executor) => readReportProjectsBySelectors(executor, scope, ids))) active.add(canonicalActualId(row.ProjectId));
-      }
-      if (projects.some((projectId) => !active.has(projectId))) return false;
-      const open = new Set(readable.filter((projectId) => active.has(projectId)));
-      const closed = new Set(former.filter((projectId) => !open.has(projectId)));
-      if (closed.size && disclosure.formerProjects.dependsOn(closed)) return false;
-      return true;
+      const partial = new Set(disclosure.projects.filter(({ rank }) => rank <= PROJECT_ACCESS_RANK.PARTIAL).map(({ projectId }) => projectId));
+      const required = new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)].filter((projectId) => !partial.has(projectId)));
+      const { projectIds: former, dependsOn } = disclosure.formerProjects;
+      const result = await turn.sql(deadline.signal, (executor) => readReportVisibility(executor, scope, {
+        projectIds: [...required], partialProjectIds: [...partial], formerProjectIds: former, taskIds: disclosure.taskIds, unitTaskIds: disclosure.projectUnitTaskIds ?? []
+      }));
+      if (!result.visible) return false;
+      // Eski projenin denetim kayıtları okuma erişimiyle okunur; kapananların kayıtları olmadan sonuç değişiyorsa taslak kapanır.
+      const closed = new Set(former.filter((projectId) => !result.openFormerProjectIds.has(projectId)));
+      return !closed.size || !dependsOn(closed);
     };
     // Yetki okuma sırasında değişirse olumlu da olumsuz da sonuç geçersizdir: denetim yeni yetkiyle bir kez yinelenir,
     // yine değişirse kapalı reddedilir.

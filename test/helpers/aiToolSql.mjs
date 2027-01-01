@@ -618,10 +618,16 @@ function taskVisibility(db, params) {
   return [[...scope.visible.values()].map(({ task, AccessLevel, IdentityBase }) => ({ TaskId: upper(task.TaskId), ProjectId: upper(task.ProjectId), AccessLevel, IdentityBase }))];
 }
 
-function reportHiddenTasks(db, params) {
-  const { visible } = scopeOf(db, params);
-  const requested = new Set(String(params.taskIds || '').split(',').map(upper));
-  return [[{ HiddenCount: db.tasks.filter(({ TaskId }) => requested.has(upper(TaskId)) && !visible.has(upper(TaskId))).length }]];
+function reportVisibility(db, params) {
+  const { sicil, isAdmin, scopeProjects, scopeTasks } = params;
+  const { projects, visible } = scopeOf(db, { sicil, isAdmin, scopeProjects, scopeTasks });
+  const ids = (value) => String(value).split(',').filter(isGuid).map(upper);
+  const unit = new Set(ids(params.unitTaskIds));
+  const requested = new Set([...ids(params.taskIds), ...unit]);
+  const tasks = db.tasks.filter(({ TaskId }) => requested.has(upper(TaskId))).map(({ TaskId }) => upper(TaskId));
+  const gorunur = ids(params.projectIds).every((id) => projects.has(id)) && ids(params.partialProjectIds).every((id) => projectRow(db, id)?.IsActive)
+    && tasks.every((id) => visible.has(id) && (!unit.has(id) || visible.get(id).IdentityBase));
+  return [[{ Visible: gorunur ? 1 : 0 }], ids(params.formerProjectIds).filter((id) => projects.get(id)?.AccessLevel === 'FULL' || projects.get(id)?.HasReadGrant).map((ProjectId) => ({ ProjectId }))];
 }
 
 function taskDetail(db, params) {
@@ -1530,8 +1536,7 @@ const HANDLERS = Object.freeze({
   // Görünür görevlerin kesilmiş açıklamaları (SQL: SC sıralamasıyla 401 kod noktası; boş açıklama satır döndürmez).
   'task-notes': (db, params) => [[...scopeOf(db, params).visible.values()].filter(({ task }) => String(task.Description ?? '').trim())
     .map(({ task }) => ({ TaskId: upper(task.TaskId), Description: Array.from(String(task.Description).replace(/^\s+/u, '')).slice(0, 401).join('') }))],
-  'report-hidden-tasks': reportHiddenTasks,
-  'report-closed-projects': (db, params) => [[{ ClosedCount: String(params.projectIds).split(',').filter((id) => !projectRow(db, id)?.IsActive).length }]],
+  'report-visibility': reportVisibility,
   'report-task-notes': reportTaskNotes,
   'report-note-audit': reportNoteAudit,
   'report-scope-roster': reportScopeRoster,

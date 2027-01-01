@@ -749,18 +749,6 @@ ${visibleTasks()}
   DROP TABLE #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
 /**
- * Verilen görevlerden veritabanında duran ama bu kapsamda artık görünmeyenlerin sayısı. Silinmiş görev sayılmaz:
- * silinme bir kayıt değişikliğidir, görünürlük kaybı değildir. Kimlik ya da içerik döndürmez.
- */
-export const AI_TOOL_REPORT_HIDDEN_TASKS_SQL = `/* rota-ai-tool:report-hidden-tasks */
-${SCOPE_PROJECTS}
-${visibleTasks()}
-  SELECT COUNT(*) AS HiddenCount
-  FROM #AiTaskFilter requested JOIN dbo.MR_Tasks t ON t.TaskId = requested.TaskId
-  WHERE NOT EXISTS (SELECT 1 FROM #AiTasks visible WHERE visible.TaskId = requested.TaskId);
-  DROP TABLE #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
-
-/**
  * Aşama H — görev açıklamaları (yalnızca kullanıcının bu turda serbest metni açtığı ve aracın `description` alanını seçtiği
  * okumada): verilen görevlerden GÖRÜNÜR olanların açıklaması, sabit uzunlukla kesilmiş (bir fazla karakter kesikliği gösterir).
  * Görünürlük anlık görüntüyle aynı kuraldır; görünmeyen ya da açıklaması boş görev satır döndürmez. Okuma sayfa boyuyla sınırlıdır.
@@ -1604,16 +1592,62 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   DROP TABLE #AiScopeProjects;`;
 
 /**
- * Verilen projelerden kullanıcının kapsamında bulunmayan ve kapatılmış ya da silinmiş olanların sayısı. Gizli görev sayımı gibi
- * yalnızca sayı döner; proje adı, kodu ya da kimliği açıklanmaz.
+ * Toplanmış rapor kanıtının güncel görünürlüğü tek toplu işte: önce kapsamın açık projeleri, sonra görevler okunur, en son
+ * dayanılan bütün projelerin hâlâ açık olduğu doğrulanır. Proje iki okumada da açıksa aradaki görev okuması sırasında da açıktı;
+ * olumlu sonuç bu yüzden tek bir anı anlatır. Proje ve görev ayrı sorgularla, hangi sırayla okunursa okunsun bunu göstermez.
+ * `@projectIds` kapsamda olmalı, `@partialProjectIds` yalnızca açık olmalıdır. Silinmiş görev görünürlük kaybı sayılmaz;
+ * `@unitTaskIds` görevlerinde sorumluların kimliği de görünür olmalıdır. İkinci küme, eski projelerden kaydı okunabilenlerdir.
  */
-export const AI_TOOL_REPORT_CLOSED_PROJECTS_SQL = `/* rota-ai-tool:report-closed-projects */
+export const AI_TOOL_REPORT_VISIBILITY_SQL = `/* rota-ai-tool:report-visibility */
 ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
-  SELECT COUNT(*) AS ClosedCount
-  FROM STRING_SPLIT(@projectIds, ',') requested
-  WHERE NOT EXISTS (SELECT 1 FROM #AiScopeProjects v WHERE v.ProjectId = TRY_CONVERT(uniqueidentifier, requested.value))
-    AND NOT EXISTS (SELECT 1 FROM dbo.MR_Projects p WHERE p.ProjectId = TRY_CONVERT(uniqueidentifier, requested.value) AND p.IsActive = 1);
-  DROP TABLE #AiScopeProjects;`;
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiScopeTaskIds;
+  CREATE TABLE #AiReportProjects(ProjectId uniqueidentifier NOT NULL, Kind varchar(8) NOT NULL, PRIMARY KEY (ProjectId, Kind));
+  INSERT #AiReportProjects(ProjectId, Kind)
+  SELECT DISTINCT TRY_CONVERT(uniqueidentifier, requested.value), requested.Kind
+  FROM (
+    SELECT value, 'SCOPED' AS Kind FROM STRING_SPLIT(@projectIds, ',')
+    UNION ALL SELECT value, 'OPEN' FROM STRING_SPLIT(@partialProjectIds, ',')
+    UNION ALL SELECT value, 'FORMER' FROM STRING_SPLIT(@formerProjectIds, ',')
+  ) requested
+  WHERE TRY_CONVERT(uniqueidentifier, requested.value) IS NOT NULL;
+  DECLARE @Visible bit = CASE WHEN EXISTS (
+    SELECT 1 FROM #AiReportProjects r WHERE r.Kind = 'SCOPED' AND NOT EXISTS (SELECT 1 FROM #AiScopeProjects v WHERE v.ProjectId = r.ProjectId)
+  ) THEN 0 ELSE 1 END;
+  IF @Visible = 1
+  BEGIN
+    CREATE TABLE #AiReportTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY, NeedsIdentity bit NOT NULL);
+    INSERT #AiReportTaskIds(TaskId, NeedsIdentity)
+    SELECT TRY_CONVERT(uniqueidentifier, requested.value), MAX(requested.NeedsIdentity)
+    FROM (SELECT value, 0 AS NeedsIdentity FROM STRING_SPLIT(@taskIds, ',') UNION ALL SELECT value, 1 FROM STRING_SPLIT(@unitTaskIds, ',')) requested
+    WHERE TRY_CONVERT(uniqueidentifier, requested.value) IS NOT NULL
+    GROUP BY TRY_CONVERT(uniqueidentifier, requested.value);
+    CREATE TABLE #AiScopeTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY);
+    INSERT #AiScopeTaskIds(TaskId)
+    SELECT DISTINCT TRY_CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@scopeTasks, ',')
+    WHERE @isAdmin = 0 AND TRY_CONVERT(uniqueidentifier, value) IS NOT NULL;
+    SELECT t.TaskId, t.ProjectId, t.CreatedBySicil, r.NeedsIdentity
+    INTO #AiReportTasks
+    FROM #AiReportTaskIds r JOIN dbo.MR_Tasks t ON t.TaskId = r.TaskId;
+    IF EXISTS (
+      SELECT 1 FROM #AiReportTasks t LEFT JOIN #AiScopeProjects v ON v.ProjectId = t.ProjectId
+      WHERE v.ProjectId IS NULL OR (v.AccessLevel <> 'FULL' AND v.HasReadGrant = 0
+        AND (NOT EXISTS (SELECT 1 FROM #AiScopeTaskIds s WHERE s.TaskId = t.TaskId)
+          OR (t.NeedsIdentity = 1 AND (t.CreatedBySicil IS NULL OR t.CreatedBySicil <> @sicil))))
+    ) SET @Visible = 0;
+    INSERT #AiReportProjects(ProjectId, Kind)
+    SELECT DISTINCT t.ProjectId, 'OPEN' FROM #AiReportTasks t
+    WHERE NOT EXISTS (SELECT 1 FROM #AiReportProjects r WHERE r.ProjectId = t.ProjectId AND r.Kind = 'OPEN');
+  END
+  SELECT CASE WHEN @Visible = 0 OR EXISTS (
+    SELECT 1 FROM #AiReportProjects r WHERE r.Kind <> 'FORMER'
+      AND NOT EXISTS (SELECT 1 FROM dbo.MR_Projects p WHERE p.ProjectId = r.ProjectId AND p.IsActive = 1)
+  ) THEN 0 ELSE 1 END AS Visible;
+  SELECT r.ProjectId
+  FROM #AiReportProjects r
+  JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId AND (v.AccessLevel = 'FULL' OR v.HasReadGrant = 1)
+  JOIN dbo.MR_Projects p ON p.ProjectId = r.ProjectId AND p.IsActive = 1
+  WHERE r.Kind = 'FORMER';
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
 /**
  * Aşama 4I-A — Çok projeli rapor seçicilerini (1–25 proje: GUID, kod veya ad) tek sorguda çözer.
