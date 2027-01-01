@@ -630,8 +630,8 @@ test('okuma bütçesi: iki projede de bulunan görev adı her projede ayrı aran
       inner.mock.timers.enable({ apis: ['Date'], now: NOW });
       createAiStack(inner, { sicil: lead, seed });
       const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {
-        messages: buildGroundedContext({ userContent: `${projeler.map((row) => row.ProjectName).join(' ve ')} projelerinde ${[...new Set(adlar)].join(' ve ')} nereye gidiyor?`, now: NOW }).messages,
-        previousAnalysis: adla ? null : normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: projeler.map(({ ProjectId }) => ({ type: 'project', id: ProjectId })) }),
+        messages: buildGroundedContext({ userContent: `${[...new Set(secilen)].map((row) => row.ProjectName).join(' ve ')} projelerinde ${[...new Set(adlar)].join(' ve ')} nereye gidiyor?`, now: NOW }).messages,
+        previousAnalysis: adla ? null : normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: [...new Set(secilen)].map(({ ProjectId }) => ({ type: 'project', id: ProjectId })) }),
         catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: lead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
       });
       assert.deepEqual([result.finishReason, result.stats.attempted], maxTotalCalls < gereken ? ['clarification', 0] : ['stop', gereken], result.text);

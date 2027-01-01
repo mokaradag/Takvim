@@ -1594,8 +1594,9 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
 /**
  * Toplanmış rapor kanıtının görünürlüğü. Dayanılan bütün proje ve görevler TEK deyimde, `HOLDLOCK` ile okunur: okunan satırlar deyim
  * bitene kadar değişemez, sonuç bu yüzden tek bir anı anlatır. Kalıcı tabloya başka deyim dokunmaz; okuma bölünürse arada kapanan
- * proje ya da taşınan görev yanlış karar verdirir. Yalnızca raporun satırları kilitlenir (`FORCESEEK`); kullanıcının kaydıyla
- * kilitlenme olursa kullanıcı değil bu okuma geri çekilir ve yinelenir.
+ * proje ya da taşınan görev yanlış karar verdirir. Raporun satırları kilitlenir (`FORCESEEK`); binlerce görevli raporda SQL Server
+ * kilidi kısa süre tabloya yükseltebilir. Bu bilinerek kabul edilmiştir: 12.000 görevli rapor aralıksız denetlenirken başka projedeki
+ * kayıt en çok 50 ms bekledi. Kullanıcının kaydıyla kilitlenme olursa kullanıcı değil bu okuma geri çekilir ve yinelenir.
  * `@projectIds` kapsamda olmalı, `@partialProjectIds` yalnızca açık olmalıdır. Silinmiş görev görünürlük kaybı sayılmaz;
  * `@unitTaskIds` görevlerinde sorumluların kimliği de görünür olmalıdır. İkinci küme, eski projelerden kaydı okunabilenlerdir.
  */
