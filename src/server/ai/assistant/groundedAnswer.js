@@ -1692,7 +1692,7 @@ function analysisFitsBudget(turn, requests) {
         const [owner, ...others] = owners.length ? owners : bound;
         return !others.length && !owner.bound && searches.some(({ name }) => carriesMetric(name, metric)) && !request.fields.some((field) => field.metric === metric);
       };
-      const rest = searches.length ? readsOf({ ...request, metrics: request.metrics.filter((metric) => !searched(metric)), bindings: request.bindings.filter(({ metric }) => !searched(metric)) }) : [];
+      const rest = searches.length ? readsOf({ ...request, metrics: request.metrics.filter((metric) => !searched(metric)) }) : [];
       const fresh = rest.length && rest.every((read) => shared.has(read)) ? [] : reads.filter((read) => !shared.has(read));
       for (const read of fresh) shared.add(read);
       calls += fresh.length;

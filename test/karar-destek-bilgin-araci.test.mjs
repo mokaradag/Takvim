@@ -572,6 +572,39 @@ test('geçmiş dönem yalnız bütün çözümleme öngörüyse reddedilir', () 
   }
 });
 
+test('okuma bütçesi: kişi ve projeyi ayrı ölçülerle soran bölüm ile iki projeli öngörü gerçekte yaptığı okumalarla sayılır', async (t) => {
+  const { runGroundedTurn } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const { buildGroundedContext } = await import('../src/server/ai/assistant/groundedPrompt.js');
+  const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
+  const { toolCatalogForModel } = await import('../src/server/ai/tools/toolRegistry.js');
+  const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
+  const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
+  const other = SEED.projects.find((row) => row !== project);
+  const kisi = SEED.people.find((row) => teamOf(lead).has(String(row.Sicil)));
+  const ongoru = (extra) => ({ operation: 'value', population: { tool: 'rota_work_forecast' }, ...extra });
+  const bagla = (...ciftler) => ciftler.map(([metric, entity]) => ({ metric, entity }));
+  const kisiProje = [{ type: 'project', text: project.ProjectName }, { type: 'person', id: String(kisi.Sicil) }];
+  const projeler = [project, other].map(({ ProjectId }) => ({ type: 'project', id: ProjectId }));
+  const planlar = {
+    'kişi ve proje': { sinirlar: [[4, 'clarification', 0], [5, 'stop', 5]], analysis: { scope: 'self', focus: ['forecast'] }, request: ongoru({ metrics: ['forecast.now'], entities: kisiProje }),
+      additionalRequests: [ongoru({ metrics: ['forecast.measured', 'project.code'], entities: kisiProje, bindings: bagla(['forecast.measured', 1], ['project.code', 0]) })] },
+    'iki proje': { sinirlar: [[6, 'stop', 6], [7, 'stop', 7]], analysis: { scope: 'self', focus: ['overview', 'priority', 'deadlines', 'schedule', 'critical'], also: [{ scope: 'team', focus: ['overview'] }] },
+      request: ongoru({ metrics: ['forecast.now'], entities: projeler, bindings: bagla(['forecast.now', 0], ['forecast.now', 1]) }),
+      additionalRequests: [ongoru({ metrics: ['forecast.measured'], entities: projeler, bindings: bagla(['forecast.measured', 0], ['forecast.measured', 1]) }),
+        ongoru({ operation: 'rank', metrics: ['task.lateProbability'], filters: { assignee: 'team' }, population: { tool: 'rota_work_forecast', collection: 'atRisk' }, rank: { metric: 'task.lateProbability', order: 'desc', limit: 3 } })] }
+  };
+  for (const [ad, { sinirlar, ...plan }] of Object.entries(planlar)) for (const [maxTotalCalls, ...beklenen] of sinirlar) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
+    inner.mock.timers.enable({ apis: ['Date'], now: NOW });
+    createAiStack(inner, { sicil: lead, seed: decisionSupportSeed(TODAY) });
+    const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify({ intent: 'rota', language: 'tr', ...plan }) }], finishReason: 'tool_calls' }) }, {
+      messages: buildGroundedContext({ userContent: `İşlerim ve ${project.ProjectName} ile ${other.ProjectName} projeleri, ${kisi.DisplayName} nereye gidiyor?`, now: NOW }).messages,
+      previousAnalysis: normalizeAnalysisContext({ v: 2, scope: ad === 'iki proje' ? 'project' : 'person', focus: ['status'], subjects: ad === 'iki proje' ? projeler : [{ type: 'person', id: String(kisi.Sicil) }] }),
+      catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: lead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
+    });
+    assert.deepEqual([result.finishReason, result.stats.attempted], beklenen, result.text);
+  });
+});
+
 test('adı çözülecek kişi, sicili 1 olan kişiyle bütçede aynı okuma sayılmaz', async (t) => {
   const { runGroundedTurn } = await import('../src/server/ai/assistant/groundedAnswer.js');
   const { buildGroundedContext } = await import('../src/server/ai/assistant/groundedPrompt.js');

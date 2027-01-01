@@ -562,6 +562,7 @@ const pusulaKaydi = (gun, TaskId, once, sonra) => {
     ActorSicil: REPORT_BENCH_USERS.YONETICI, EntityId: TaskId, ProjectId: REPORT_BENCH_PROJECTS.PUSULA, BeforeJson: JSON.stringify(once), AfterJson: JSON.stringify(sonra) });
   return seed;
 };
+const bagliMi = ({ serverContext }, ...projeler) => serverContext.disclosure.formerProjects.dependsOn(new Set(projeler));
 const KUZEY_RAPORU = withConfig({ istek: { kapsam: { tur: 'proje', kimlikler: [REPORT_BENCH_PROJECTS.KUZEY] } } });
 
 test('yeniden doğrulama: eğrinin okuduğu eski projede okuma erişimi kalırsa taslak korunur', async () => {
@@ -607,7 +608,7 @@ test('yeniden doğrulama: eski projedeki açılış kaydı nottaki çelişkiyi �
       const { evidencePackage, serverContext } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, notlar: 'dahil' }, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
       const gorev = evidencePackage.kanitlar.find((item) => item.tur === 'gorev' && item.gorev === TaskId).id;
       assert.equal(evidencePackage.celiskiler.some(({ tur, kanitlar }) => tur === 'durum_not_uyusmazligi' && kanitlar.includes(gorev)), !bagli);
-      assert.equal(serverContext.disclosure.projects.some(({ projectId }) => projectId === REPORT_BENCH_PROJECTS.PUSULA), bagli);
+      assert.equal(bagliMi({ serverContext }, REPORT_BENCH_PROJECTS.PUSULA), bagli);
     });
   }
 });
@@ -623,7 +624,7 @@ test('yeniden doğrulama: eski projedeki erteleme eğrinin çizilen günlerinde 
       const request = { ...KUZEY_RAPORU.istek, rapor_turu: 'ozel', donem: { baslangic: '2026-10-10', bitis: '2026-11-08' } };
       const { evidencePackage, serverContext } = await buildExecutiveReportEvidence({ request, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
       assert.ok(evidencePackage.kanitlar.some(({ olcu }) => olcu === REPORT_TREND_MEASURES.termin));
-      bagli.push(serverContext.disclosure.projects.some(({ projectId }) => projectId === REPORT_BENCH_PROJECTS.PUSULA));
+      bagli.push(bagliMi({ serverContext }, REPORT_BENCH_PROJECTS.PUSULA));
     });
   }
   assert.equal(bagli.filter(Boolean).length, 1, JSON.stringify(bagli));
@@ -640,9 +641,30 @@ test('yeniden doğrulama: birlikte çıkarıldığında sonucu değiştirmeyen i
   ekle(903, '2026-10-17', PUSULA, '2026-09-30', '2026-11-14');
   await withStudioStack({ seed }, async ({ deps }) => {
     const request = { ...KUZEY_RAPORU.istek, rapor_turu: 'ozel', donem: { baslangic: '2026-10-10', bitis: '2026-11-08' } };
-    const { serverContext } = await buildExecutiveReportEvidence({ request, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
-    const denetlenen = serverContext.disclosure.projects.map(({ projectId }) => projectId);
-    assert.deepEqual([MELTEM, PUSULA].map((id) => denetlenen.includes(id)), [true, false]);
+    const sonuc = await buildExecutiveReportEvidence({ request, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
+    assert.deepEqual([[MELTEM], [PUSULA], [MELTEM, PUSULA]].map((kapanan) => bagliMi(sonuc, ...kapanan)), [true, false, false]);
+  });
+});
+
+test('yeniden doğrulama: görev çok sayıda eski projeden geçmiş olsa da sonucu değiştirmeyen projenin kapanması taslağı geçersiz kılmaz', async () => {
+  const { KZY_SAHA_TEST: TaskId } = REPORT_BENCH_TASKS;
+  const { DENIZ } = REPORT_BENCH_USERS;
+  const seed = pusulaKaydi('2026-09-01', TaskId, { TargetFinish: '2026-10-30' }, { TargetFinish: '2026-10-31' });
+  const pusula = seed.projects.find(({ ProjectId }) => ProjectId === REPORT_BENCH_PROJECTS.PUSULA);
+  const eskiler = Array.from({ length: 8 }, (_, i) => `60000000-0000-4000-8000-0000000009${10 + i}`);
+  eskiler.forEach((ProjectId, i) => {
+    seed.projects.push({ ...pusula, ProjectId, ProjectCode: `PRJ-ESKI-${i}`, ProjectName: `Eski ${i}` });
+    seed.auditLog.push({ ...seed.auditLog.at(-1), AuditId: 910 + i, CorrelationId: `79000000-0000-4000-8000-000000000${910 + i}`, OccurredAt: `2026-09-0${i + 2}T09:00:00.000Z`, ProjectId });
+  });
+  // Yalnızca son projedeki değişiklik eğrinin günlerine düşer.
+  Object.assign(seed.auditLog.at(-1), { OccurredAt: '2026-11-06T09:00:00.000Z', BeforeJson: JSON.stringify({ TargetFinish: '2026-10-30' }), AfterJson: JSON.stringify({ TargetFinish: '2026-11-14' }) });
+  await withStudioStack({ seed }, async ({ deps, stack }) => {
+    const { view } = await generate(deps, { ...KUZEY_RAPORU, sunum: { ...CONFIG.sunum, bilesenler: { bolumler: [] } } });
+    const kapat = (id) => { stack.db.projects.find(({ ProjectId }) => ProjectId === id).LeadSicil = DENIZ; };
+    eskiler.slice(0, -1).forEach(kapat);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kimlik, view.kimlik);
+    kapat(eskiler.at(-1));
+    await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki');
   });
 });
 
@@ -666,7 +688,7 @@ test('kanıt paketine sığmayan eğrinin okuduğu eski proje, görünürlük de
   await withStudioStack({ seed: pusulaKaydi('2026-11-06', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps }) => {
     const build = (limits) => buildExecutiveReportEvidence({ request: KUZEY_RAPORU.istek, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now(), componentMeasures: true, ...(limits ? { limits } : {}) });
     const egri = ({ evidencePackage }) => evidencePackage.kanitlar.some(({ olcu }) => ['acik_gun_sonu', 'termini_gelen_birikimli'].includes(olcu));
-    const okur = ({ serverContext }) => serverContext.disclosure.projects.some(({ projectId }) => projectId === PUSULA);
+    const okur = (sonuc) => bagliMi(sonuc, PUSULA);
     const tam = await build();
     assert.deepEqual([egri(tam), okur(tam)], [true, true]);
     const egrisiz = JSON.stringify({ ...tam.evidencePackage, kanitlar: tam.evidencePackage.kanitlar.filter(({ olcu }) => !String(olcu).endsWith('_gun_sonu') && !String(olcu).endsWith('_birikimli')) }).length;
