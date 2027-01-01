@@ -29,7 +29,7 @@ function readiness({ weeks, finished, arrivals, active, quality, partial, backte
   const missing = [
     weeks > 0 && !arrivals && { id: 'arrivals' },
     weeks < MIN_WEEKS && { id: 'weeks', value: Math.max(0, weeks), needed: MIN_WEEKS },
-    weeks >= MIN_WEEKS && !active && { id: 'weeks', value: 0, needed: MIN_WEEKS, span: FIT_WEEKS },
+    weeks >= MIN_WEEKS && !active && { id: 'inactive', value: FIT_WEEKS, needed: MIN_WEEKS },
     finished < MIN_FINISHED && { id: 'finished', value: finished, needed: MIN_FINISHED }
   ].filter(Boolean);
   if (missing.length && partial > 0) missing.push({ id: 'partial', value: partial });
@@ -48,7 +48,8 @@ function readiness({ weeks, finished, arrivals, active, quality, partial, backte
 
 /** Gerekçelerin tek metni; sayfa da Bilgin de aynı cümleyi yazar. */
 const REASONS = new Map(Object.entries({
-  weeks: ({ value, needed, span = HISTORY_WEEKS }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : `Son ${span} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`),
+  weeks: ({ value, needed }) => (value ? `Kayıtlar ${value} haftalık; öngörü için en az ${needed} hafta gerekir.` : REASONS.get('inactive')({ value: HISTORY_WEEKS, needed })),
+  inactive: ({ value, needed }) => `Son ${value} haftada günü bilinen gelen ya da biten iş yok; öngörü için en az ${needed} haftalık kayıt gerekir.`,
   finished: ({ value, needed }) => `Bitiş günü bilinen ${value} iş var; öngörü için en az ${needed} gerekir.`,
   arrivals: () => 'İşlerin geldiği gün yazılı olmayan haftalar var; öngörü için gelen iş de bilinmelidir.',
   short: ({ value }) => `Kayıtlar ${value} haftalık; mevsimsel değişim görülemez.`,
@@ -86,6 +87,9 @@ export const arrivedIn = ({ flow }, week) => (arrivalsUnknown([week], flow.arriv
 
 /** Son `past` haftanın (verilmezse gösterilen bütün haftaların) herhangi birinde gelen iş bilinmiyor mu? */
 export const hasUnknownArrivals = (outlook, past = Infinity) => outlook.recent.slice(-past).some((week) => arrivedIn(outlook, week) == null);
+
+/** Son `past` haftanın herhangi birinde gelen iş biliniyor mu? */
+export const hasKnownArrivals = (outlook, past = Infinity) => outlook.recent.slice(-past).some((week) => arrivedIn(outlook, week) != null);
 
 /** Haftada gelen ve biten iş; sayfanın cümlesi de Bilgin de bunu söyler. Haftalardan birinin gelişi bilinmiyorsa gelen `null`dır. */
 function weeklyPace(recent, arrivals) {

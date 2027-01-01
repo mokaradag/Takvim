@@ -90,7 +90,7 @@ export function flowLane({ outlook, past, height, scenario = null }) {
   const { weeks, firstWeek } = outlook.flow;
   const future = scenario ?? outlook.forecast ?? [];
   const at = (offset) => (offset > 0 ? null : weeks.length - 1 + offset >= firstWeek ? weeks[weeks.length - 1 + offset] : null);
-  const max = Math.max(3, ...weeks.slice(-past).map((week) => Math.max(week.incoming + week.planned, week.done)), ...future.map((week) => Math.max(week.incoming[2], week.done[2])));
+  const max = Math.max(3, ...weeks.slice(-past).map((week) => Math.max(arrivedIn(outlook, week) ?? 0, week.done)), ...future.map((week) => Math.max(week.incoming[2], week.done[2])));
   return {
     id: 'flow', title: 'Gelen ve biten', height,
     rows: (offset) => {

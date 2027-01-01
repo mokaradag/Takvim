@@ -4,6 +4,7 @@ import { queuesOf } from '../../scheduling/flow/allocation.js';
 import { flowHistory } from '../../scheduling/flow/history.js';
 import { createTaskAssigneeOrganizationIndex } from '../../domain/organization/taskOrganizationFilter.js';
 import { useAppState } from '../../state/AppStateProvider';
+import { useDataLifecycle } from '../../state/hooks';
 import { useQuickAssign } from '../team/useQuickAssign.js';
 import { personLabels, withAssigneeIds } from './decisionScope.js';
 import { balanceProblem, remainingMoves, solveInSlices, suggestedOption, verifiedOptions } from './balanceProblem.js';
@@ -70,6 +71,8 @@ export function useBalance({ tasks, people, today, insidePeople }) {
   })), [items, stored, members, tasks, toggled, canAssign, candidatesFor, pending]);
   const plans = useRef(EMPTY);
   const begun = useRef(null);
+  const { lastRefreshedAt } = useDataLifecycle();
+  const uncertain = useRef(false);
   const ownerOf = useCallback((id) => {
     const { assigneeIds = EMPTY, assigneeCount } = stored.get(id) ?? {};
     // Kimliği bu oturuma kapalı ortak sorumlu varsa iş tek kişiye geçmiş sayılmaz.
@@ -98,13 +101,20 @@ export function useBalance({ tasks, people, today, insidePeople }) {
     const record = progress || plans.current.find((known) => known?.applied && known.moves === own?.moves);
     plans.current = [own?.moves !== record?.moves && own, record];
   }, [plan, started, remaining]);
+  // Sonucu bilinmeyen devir, ondan sonraki ilk yenilemede görülmediyse yapılmamıştır; iş sonra devredilse de planı geri gelmez.
+  useEffect(() => {
+    if (uncertain.current) begun.current = null;
+    uncertain.current = false;
+  }, [lastRefreshedAt]);
   /** Onaylanan devir kaydedilirken başka bir seçeneğe bakmak, devrin ait olduğu planı unutturmaz. Kaydedilmediği kesin olan
    * devrin planı başlanmış sayılmaz; sonucu bilinmeyen devri ise yenilenen veri doğrular. */
   const assign = async (task, to, from) => {
     const own = plan.kept ? null : plans.current.find((known) => known && known.moves === plan.moves) ?? plan;
     begun.current = own;
+    uncertain.current = false;
     const saved = await quick.assign(task, to, from);
     if (saved === false && begun.current === own) begun.current = null;
+    uncertain.current = saved === null;
     return saved;
   };
   const toggle = useCallback((id, receives) => setToggled((current) => new Map(current).set(id, receives)), []);

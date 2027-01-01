@@ -1783,6 +1783,7 @@ export async function buildExecutiveReportEvidence({
     // Hedefi değişen görev her günde o gün geçerli olan hedefiyle sayılır. Ne zaman bittiği bilinmeyen görev varsa ya da
     // hesap veri anındaki açık ve geciken sayısını, dönem toplamını vermiyorsa (ör. silinmiş görev) o grafiğin ölçüleri eklenmez.
     const chartMetrics = []; // Her grafiğin ölçüleri ayrı listededir.
+    const formerProjectIds = new Set();
     if (componentMeasures && snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete') {
       const yesterday = addDays(snapshotDay, -1);
       // Şimdi açık olan görev yeniden açıldıysa, son kapanışıyla açılışı arasındaki günlerde kapalıydı.
@@ -1847,6 +1848,10 @@ export async function buildExecutiveReportEvidence({
           ...series(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day))
         ]);
       }
+      // Eğriler, görev eski projesindeyken yazılmış kayıtları da okuduysa o projenin görünürlüğüne de dayanır.
+      if (chartMetrics.length) {
+        for (const { formerProjects } of transitions.values()) for (const { at, projectId } of formerProjects) if (auditDay(at) > baslangic) formerProjectIds.add(projectId);
+      }
     }
 
     if (componentMeasures) {
@@ -1863,8 +1868,11 @@ export async function buildExecutiveReportEvidence({
     const comparedProject = new Map(comparisonRefs.map((ref) => [ref.taskId, ref.completedProjectId]));
     const deletedCompletions = (projectRows = []) => projectRows.flatMap((row) => Array(Number(row?.deletedCompleted || 0)).fill(row.projectId));
     const comparedTasks = comparisonCompletedCount === null ? null : visibleTasks.filter((task) => comparisonCompletedIds.has(task.id));
+    // Görünür karakteri kalmayan birim adı boş sayılır.
     const unitPeople = (task) => (taskFactsResult.assignees.get(task.id) || [])
-      .filter(({ sicil, unit }) => unit && (!resolvedScope.allowedAssigneeSicils || (sicil != null && resolvedScope.allowedAssigneeSicils.has(Number(sicil)))));
+      .filter(({ sicil }) => !resolvedScope.allowedAssigneeSicils || (sicil != null && resolvedScope.allowedAssigneeSicils.has(Number(sicil))))
+      .map(({ sicil, unit, department, directorate }) => ({ sicil, path: [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160).trim() : null)) }))
+      .filter(({ path }) => path.at(-1));
     const managed = new Set([trustedSicil, ...(auth.scopeIdentities || [])].map(Number));
     // Birimi, kullanıcının kendi ya da yönettiği kişiler dışından, yalnızca görevin projesi açık olduğu için bilinen görevler.
     const projectUnitTaskIds = comparisons.includes('birim')
@@ -1886,9 +1894,7 @@ export async function buildExecutiveReportEvidence({
       projeAdi: projectLabelOf,
       seciliProjeler: resolvedScope.projectIds,
       birimleri: (task) => [...new Map(unitPeople(task)
-        .map(({ unit, department, directorate }) => [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160).trim() : null)))
-        .filter((path) => path.at(-1))
-        .map((path) => [path.map((name) => name ?? '').join(ORGANIZATION_PATH_SEPARATOR), path]))]
+        .map(({ path }) => [path.map((name) => name ?? '').join(ORGANIZATION_PATH_SEPARATOR), path]))]
         .map(([anahtar, [directorate, department, ad]]) => ({ anahtar, ad, ustler: [department, directorate] })),
       tam: snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete'
         && (comparisonCompletedCount === null || comparisonPeriodCompleteness === 'complete')
@@ -2290,7 +2296,7 @@ export async function buildExecutiveReportEvidence({
         .filter(([code, name]) => name && renderedProjectCodes.has(code)))),
       disclosure: Object.freeze({
         people: peopleFingerprint(auth, scope),
-        projects: Object.freeze([...allPackageProjects.keys()].map((projectId) => Object.freeze({ projectId, rank: projectRank(scope, projectId) }))),
+        projects: Object.freeze([...new Set([...allPackageProjects.keys(), ...formerProjectIds])].map((projectId) => Object.freeze({ projectId, rank: projectRank(scope, projectId) }))),
         selectedProjectIds: Object.freeze([...resolvedScope.projectIds]),
         taskIds: Object.freeze([...expectedTaskProjects.keys()]),
         ...(projectUnitTaskIds.length ? { projectUnitTaskIds: Object.freeze(projectUnitTaskIds) } : {})

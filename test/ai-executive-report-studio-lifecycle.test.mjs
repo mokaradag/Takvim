@@ -505,6 +505,50 @@ test('yeniden doğrulama: birimi karşılaştırılan yabancı sorumlu, görev k
   }
 });
 
+test('yeniden doğrulama: adı görünür karakter taşımayan birim taslağın görünürlüğünü etkilemez', async () => {
+  const { CAN, DISARIDAN } = REPORT_BENCH_USERS;
+  const seed = executiveReportBenchmarkSeed();
+  const TaskId = REPORT_BENCH_TASKS.KZY_SAHA_TEST;
+  seed.tasks.find((row) => row.TaskId === TaskId).CreatedBySicil = CAN;
+  seed.people.find(({ Sicil }) => Sicil === DISARIDAN).Unit = ' \u0001 ';
+  seed.taskAssignees = [...seed.taskAssignees.filter((row) => row.TaskId !== TaskId), ...[CAN, DISARIDAN].map((Sicil) => ({ TaskId, Sicil }))];
+  await withStudioStack({ seed }, async ({ deps, stack }) => {
+    const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'proje', kimlikler: [REPORT_BENCH_PROJECTS.KUZEY] } }, sunum: { ...CONFIG.sunum, karsilastirma_tablosu: ['birim'] } }));
+    stack.db.tasks.find((row) => row.TaskId === TaskId).ProjectId = REPORT_BENCH_PROJECTS.ATLAS;
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kayitlarDegisti, true);
+  });
+});
+
+test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçersiz olur, okumadığı proje etkilemez', async () => {
+  const { YONETICI, DENIZ } = REPORT_BENCH_USERS;
+  const { KUZEY, PUSULA } = REPORT_BENCH_PROJECTS;
+  const TaskId = REPORT_BENCH_TASKS.KZY_SAHA_TEST;
+  const termin = [{ TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }];
+  const durum = [{ Status: 'done' }, { Status: 'in-progress' }];
+  for (const [ad, kayitlar, bilesenler, kalir] of [
+    ['termini eski projede değişmiş', [['2026-11-06', PUSULA, termin]], true, false],
+    ['eski projede yeniden açılmış', [['2026-11-03', PUSULA, durum.toReversed()], ['2026-11-06', PUSULA, durum]], true, false],
+    ['dönemden önce değişmiş', [['2026-10-20', PUSULA, termin]], true, true],
+    ['kendi projesinde değişmiş', [['2026-11-06', KUZEY, termin]], true, true],
+    ['grafiksiz rapor', [['2026-11-06', PUSULA, termin]], false, true]
+  ]) {
+    const seed = executiveReportBenchmarkSeed();
+    for (const [gun, ProjectId, [once, sonra]] of kayitlar) {
+      seed.auditLog.push({ ...seed.auditLog[0], AuditId: 900 + seed.auditLog.length, CorrelationId: `79000000-0000-4000-8000-${String(seed.auditLog.length).padStart(12, '0')}`, OccurredAt: `${gun}T09:00:00.000Z`,
+        ActorSicil: YONETICI, EntityId: TaskId, ProjectId, BeforeJson: JSON.stringify(once), AfterJson: JSON.stringify(sonra) });
+    }
+    await withStudioStack({ seed }, async ({ deps, stack }) => {
+      const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'proje', kimlikler: [KUZEY] } }, sunum: { ...CONFIG.sunum, ...(bilesenler ? { bilesenler: { bolumler: [] } } : {}) } }));
+      const { entry } = findStudioDraft(view.kimlik, YONETICI, deps.now().getTime());
+      assert.equal(entry.evidencePackage.kanitlar.some(({ olcu }) => olcu === 'geciken_gun_sonu'), bilesenler, ad);
+      stack.db.projects.find(({ ProjectId }) => ProjectId === PUSULA).LeadSicil = DENIZ;
+      const read = svc.readStudioDraft({ draftId: view.kimlik, deps });
+      if (kalir) assert.equal((await read).kimlik, view.kimlik, ad);
+      else await assert.rejects(read, (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'yetki', ad);
+    });
+  }
+});
+
 test('yeniden doğrulama: seçilen proje adı başka projeye de verilince taslak kalır ve karşılaştırılamadığı bildirilir', async () => {
   await withStudioStack({}, async ({ deps, stack }) => {
     const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'proje', kimlikler: ['Kuzey'] } } }));

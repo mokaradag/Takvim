@@ -479,6 +479,16 @@ test('açıklama, dar çizimde görünmeyen haftanın ve sığmayan satırın i�
       const { host } = mountPage(inner, { ...pano(['change']), tasks: haftalik((week) => week < 14), width });
       assert.deepEqual([kart(host, 'change').includes('Gelen'), kart(host, 'change').includes('Biten')], [gorunur, true]);
     });
+    await t.test(`gelen iş sütunu, ${width}`, (inner) => {
+      const eskide = haftalik((week) => week < 14);
+      const { host } = mountPage(inner, { ...pano(['rates']), tasks: eskide, width });
+      assert.deepEqual([kart(host, 'rates').includes('Gelen'), kart(host, 'rates').includes('Biten')], [gorunur, true]);
+    });
+    await t.test(`ufukta gelen iş sütunu, ${width}`, (inner) => {
+      const { host } = mountPage(inner, { view: 'ufuk', lanes: 'open,flow', tasks: haftalik((week) => week < 14), width });
+      const yuzey = adlar(host.querySelector('.course-surface'));
+      assert.deepEqual([yuzey.includes('Gelen'), yuzey.includes('Biten')], [gorunur, true]);
+    });
   }
   await t.test('sığmayan satır', (inner) => {
     // En az görülen yaştaki işler başta durur: tekrarlayanların çoğu hâlâ açık olduğundan yarılanma süreleri yoktur, yeni gelen olağan işlerinki vardır.
@@ -842,6 +852,9 @@ test('gelişi bilinmeyen haftalar tabloda ve ipucunda sıfır iş gelmiş gibi y
   const say = (html, parca) => html.split(parca).length - 1;
   const sutunlar = (sonuc) => say(renderToStaticMarkup(flowLane({ outlook: sonuc, past: 12 }).draw(olcu)), 'flow-unknown');
   assert.deepEqual([sutunlar(model), sutunlar(outlook())], [12, 0], 'bilinmeyen hafta sıfırdan ayırt edilir');
+  const bitenler = Array.from({ length: 12 }, (_, index) => gorev(`b${index}`, { finish: -7 * index }));
+  const bitenSutunlar = (isler) => renderToStaticMarkup(flowLane({ outlook: outlook(isler), past: 12 }).draw(olcu)).match(/<path [^>]*is-done[^>]*>/g);
+  assert.deepEqual(bitenSutunlar([...Array.from({ length: 30 }, (_, index) => gorev(`y${index}`, { created: -3 })), ...bitenler]), bitenSutunlar(bitenler), 'çizilmeyen sayı eksen ölçeğini büyütmez');
   const bosluklu = outlook(Array.from({ length: 12 }, (_, index) => gorev(`c${index}`, { created: index === 5 ? null : -7 * index - 1, finish: -7 * index })));
   const cizgi = renderToStaticMarkup(controlLane({ outlook: bosluklu, measure: 'incoming', past: 12 }).draw(olcu)).split('<path d="')[1].split('"')[0];
   assert.equal(say(cizgi, 'M'), 2, 'çizgi bilinmeyen haftanın üstünden geçmez');
@@ -971,10 +984,31 @@ test('sonucu bilinmeyen devir veri yenilenince doğrulanırsa planın kalanı s�
     act(() => denge.choose(0));
     await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
     assert.ok(denge.quick.notice.failed, 'bilinmeyen sonuç başarı gibi gösterilmez');
-    page.update({}, { tasks: TASKS.map((task) => (yapildi && task.id === job.id ? { ...task, assigneeIds: [to] } : task)) });
+    page.update({}, { tasks: TASKS.map((task) => (yapildi && task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: '2026-12-29T07:01:00.000Z' } });
     await settle();
     assert.equal(denge.options.find(({ kept }) => kept)?.moves.length, yapildi ? moves.length - 1 : undefined);
   });
+});
+
+test('yenilemede görülmeyen devrin planı, aynı işi sonra başkası devredince geri gelmez', async (t) => {
+  let denge;
+  let bitir;
+  const Sonda = () => {
+    const { tasks, people } = useAppState();
+    denge = useBalance({ tasks, people, today: TODAY });
+    return null;
+  };
+  const page = mountPage(t, { Component: Sonda, saveTaskEdits: () => new Promise((resolve) => { bitir = resolve; }), state: { dataLifecycle: { lastRefreshedAt: '2026-12-29T07:00:00.000Z' } } });
+  await settle();
+  const [{ job, from, to }] = denge.plan.moves;
+  act(() => { denge.assign(job.item.task, to, from); });
+  act(() => denge.choose(0));
+  await act(async () => bitir({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı.' } }));
+  page.update({}, { dataLifecycle: { lastRefreshedAt: '2026-12-29T07:01:00.000Z' } });
+  await settle();
+  page.update({}, { tasks: TASKS.map((task) => (task.id === job.id ? { ...task, assigneeIds: [to] } : task)), dataLifecycle: { lastRefreshedAt: '2026-12-29T07:02:00.000Z' } });
+  await settle();
+  assert.ok(!denge.options.some(({ kept }) => kept));
 });
 
 test('yeni öneri hesaplanırken geri alınan devir, ekranda kalan eski planla yeniden önerilmez', async (t) => {

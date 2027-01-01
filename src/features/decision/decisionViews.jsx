@@ -1,6 +1,6 @@
 'use client';
 import { fmt, fmtISO, addDays } from '../../scheduling/dates/index.js';
-import { arrivedIn, hasUnknownArrivals } from '../../scheduling/flow/outlook.js';
+import { arrivedIn, hasKnownArrivals, hasUnknownArrivals } from '../../scheduling/flow/outlook.js';
 import { useHome } from '../dashboard/widgets/parts.jsx';
 import { count, share, text } from '../dashboard/widgets/index.jsx';
 import { BREAKDOWNS } from './decisionScope.js';
@@ -49,7 +49,7 @@ export const DECISION_VIEWS = Object.freeze({
   rates: {
     View: RatesChart, question: 'Gelen işi karşılayabiliyor muyuz?', area: 'forecast', icon: 'Activity',
     select: ({ outlook, today }) => ({ outlook, today }), finding: ({ outlook }) => flowAnswer(outlook),
-    legend: [['is-incoming', 'Gelen'], ['is-done', 'Biten'], ['is-unknown', 'Gelişi bilinmeyen', ({ outlook, past }) => hasUnknownArrivals(outlook, past)], ['is-expected', 'Beklenen', forecasted]],
+    legend: [['is-incoming', 'Gelen', ({ outlook, past }) => outlook.forecast || hasKnownArrivals(outlook, past)], ['is-done', 'Biten'], ['is-unknown', 'Gelişi bilinmeyen', ({ outlook, past }) => hasUnknownArrivals(outlook, past)], ['is-expected', 'Beklenen', forecasted]],
     about: 'İş, oluşturulduğu gün gelmiş sayılır; tekrarlayan iş kendi günü geldiğinde sayılır.',
     table: ({ outlook, today }) => ({ rows: [...outlook.recent].reverse(), columns: [weekRow(today), count('in', 'Gelen', (week) => arrivedIn(outlook, week), { render: (week) => arrivedIn(outlook, week) ?? '—' }), count('done', 'Biten', (week) => week.done), count('open', 'Açık kalan', (week) => week.open)] })
   },
@@ -77,7 +77,7 @@ export const DECISION_VIEWS = Object.freeze({
     View: ChangeChart, question: 'Olağandışı bir şey oldu mu?', area: 'forecast', icon: 'Points',
     select: ({ outlook }) => ({ outlook }), finding: ({ outlook }, { today }) => changeAnswer(outlook, today),
     legend: [
-      ['is-incoming', 'Gelen', ({ outlook, past = Infinity }) => outlook.control && outlook.recent.slice(-past).some((week) => arrivedIn(outlook, week) != null)],
+      ['is-incoming', 'Gelen', ({ outlook, past = Infinity }) => outlook.control && hasKnownArrivals(outlook, past)],
       ['is-done', 'Biten', controlled], ['is-usual', 'Olağan aralık', controlled],
       ['is-signal', 'Olağandışı hafta', ({ outlook, past = Infinity }) => [outlook.control?.incoming, outlook.control?.done]
         .some((limits) => limits?.signals.some(({ index }) => index >= outlook.recent.length - past))]

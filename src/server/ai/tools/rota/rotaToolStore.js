@@ -31,6 +31,9 @@ import { readTaskActivityReport } from '../../../reports/taskActivityReport.js';
 import { canonicalActualId } from '../../../../domain/identity/actualId.js';
 import { assigneesByTask, factFromRow } from './taskFacts.js';
 
+/** `an=değer;an=değer` biçiminde tek sütunda okunan geçmiş. */
+const datedEntries = (value) => String(value ?? '').split(';').filter(Boolean).map((entry) => entry.split('='));
+
 /**
  * Tek toplu işte okunan ekip kadrosunun satır sınırı. Kadro yanıta satır olarak girmez (kişi satırlarının sayfası ayrıca sınırlıdır);
  * yalnızca dağılımın bütün ekibi kapsadığını kanıtlar. Sınır, kalabalık direktörlük ve sektör yöneticilerini de kapsar: dolarsa
@@ -136,10 +139,8 @@ export async function readTaskFacts(executor, scope, {
     lastReopenAuditId: row.LastReopenAuditId != null && Number.isFinite(Number(row.LastReopenAuditId)) ? Number(row.LastReopenAuditId) : null,
     lastTargetFinishChangeAt: row.LastTargetFinishChangeAt ? new Date(row.LastTargetFinishChangeAt).toISOString() : null,
     lastTargetFinishChangeAuditId: row.LastTargetFinishChangeAuditId != null && Number.isFinite(Number(row.LastTargetFinishChangeAuditId)) ? Number(row.LastTargetFinishChangeAuditId) : null,
-    targetFinishHistory: String(row.TargetFinishHistory ?? '').split(';').filter(Boolean).map((entry) => {
-      const [at, before] = entry.split('=');
-      return { at, before: before || null };
-    })
+    targetFinishHistory: datedEntries(row.TargetFinishHistory).map(([at, before]) => ({ at, before: before || null })),
+    formerProjects: datedEntries(row.FormerProjectHistory).map(([at, projectId]) => ({ at, projectId: canonicalActualId(projectId) }))
   })).filter((row) => Boolean(row.taskId));
   const { rows, truncated } = capped(factRows, maxRows);
   const roster = withRoster ? capped(rosterRowsRead, rosterRows) : null;

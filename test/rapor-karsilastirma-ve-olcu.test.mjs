@@ -181,6 +181,8 @@ test('karşılaştırma tablosu: yalnızca tablonun yazdığı proje değeri gö
     const [ilk, ...kalan] = proje.satirlar;
     const toplu = { ...pkg.karsilastirmalar, gruplar: [{ ...proje, satirlar: [...kalan, { ...ilk, ad: 'Diğer 1 proje' }] }] };
     assert.deepEqual(gosterilen(toplu), butun.filter((ad) => ad !== ilk.ad), 'toplu satırdaki proje ayrı gösterilmez');
+    const adas = { ...pkg.karsilastirmalar, gruplar: [{ ...proje, satirlar: [...proje.satirlar, { ...ilk, tamamlanan: ilk.tamamlanan + 1 }] }] };
+    assert.deepEqual(gosterilen(adas), butun, 'toplu satırla aynı adı taşıyan projenin kendi satırı gösterilmiştir');
     assert.deepEqual(gosterilen(undefined, false), butun, 'seçeneksiz eski yapılandırmada proje tablosu çizilir');
   });
 });

@@ -573,7 +573,8 @@ function taskFacts(db, params) {
         LastReopenAuditId: null,
         LastTargetFinishChangeAt: null,
         LastTargetFinishChangeAuditId: null,
-        targetFinishChanges: []
+        targetFinishChanges: [],
+        formerRecords: []
       };
       const occurredDate = new Date(occurredMs);
       const auditId = Number(row.AuditId) || 0;
@@ -588,6 +589,8 @@ function taskFacts(db, params) {
           entry.LastReopenAuditId = auditId;
         }
       }
+      const current = db.tasks.find((task) => upper(task.TaskId) === upper(taskId));
+      if (upper(row.ProjectId) !== upper(current.ProjectId)) entry.formerRecords.push({ occurredMs, auditId, projectId: row.ProjectId });
       if (isTargetFinishChange) {
         entry.targetFinishChanges.push({ occurredMs, auditId, before: btf.value });
         if (!entry.LastTargetFinishChangeAt
@@ -599,9 +602,12 @@ function taskFacts(db, params) {
       }
       transitionsByTask.set(taskId, entry);
     }
-    results.push([...transitionsByTask.values()].map(({ targetFinishChanges, ...entry }) => ({ ...entry,
-      TargetFinishHistory: targetFinishChanges.sort((a, b) => a.occurredMs - b.occurredMs || a.auditId - b.auditId)
-        .map(({ occurredMs, before }) => `${new Date(occurredMs).toISOString().slice(0, 19)}Z=${before}`).join(';') || null })));
+    const inOrder = (a, b) => a.occurredMs - b.occurredMs || a.auditId - b.auditId;
+    const second = ({ occurredMs }) => `${new Date(occurredMs).toISOString().slice(0, 19)}Z`;
+    results.push([...transitionsByTask.values()].map(({ targetFinishChanges, formerRecords, ...entry }) => ({ ...entry,
+      FormerProjectHistory: formerRecords.sort(inOrder).map((record) => `${second(record)}=${record.projectId}`).join(';') || null,
+      TargetFinishHistory: targetFinishChanges.sort(inOrder)
+        .map((change) => `${second(change)}=${change.before}`).join(';') || null })));
   }
   return results;
 }

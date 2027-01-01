@@ -536,7 +536,7 @@ test('sınırlı güvenin her gerekçesi ayrı söylenir', () => {
   assert.equal(outlook.readiness.state, 'limited');
   const reasons = outlook.readiness.reasons.map((reason) => reason.id);
   assert.ok(reasons.includes('undated') && reasons.includes('partial'), reasons.join());
-  for (const id of ['weeks', 'finished', 'short', 'untested', 'skill', 'coverage', 'undated', 'partial']) {
+  for (const id of ['weeks', 'inactive', 'finished', 'short', 'untested', 'skill', 'coverage', 'undated', 'partial']) {
     const sentence = reasonText({ id, value: 0.5, needed: 12 });
     assert.ok(sentence.length > 1 && sentence.trimStart() === sentence && sentence.endsWith('.') && !sentence.includes('\n'));
   }
@@ -590,7 +590,7 @@ test('okuduğu haftalarda hiç iş gelip bitmediyse eski kayıtlardan öngörü 
   for (const created of [null, -290]) {
     const bitenler = Array.from({ length: 20 }, (_, index) => gorev(`b${index}`, { created, finish: -280 }));
     const { forecast, finished, readiness } = flowOutlook({ tasks: [gorev('acik', { created: -350 }), ...bitenler], today: TODAY });
-    assert.deepEqual([finished, forecast, readiness.state, readiness.reasons.map(({ id }) => id)], [20, null, 'insufficient', ['weeks']]);
+    assert.deepEqual([finished, forecast, readiness.state, readiness.reasons.map(({ id }) => id)], [20, null, 'insufficient', ['inactive']]);
     assert.equal(reasonText(readiness.reasons[0]), 'Son 26 haftada günü bilinen gelen ya da biten iş yok; öngörü için en az 12 haftalık kayıt gerekir.');
   }
 });
@@ -741,6 +741,11 @@ test('pencere tatil günü başlasa da görülmeyen bitişler süreyi uzun göst
   const items = [...Array.from({ length: 6 }, (_, index) => cohort(HISTORY_START - 1 - index)).flat(), ...cohort(-30)];
   const [first] = workAging(items, [], count).curves.get(false).points;
   assert.deepEqual([first.atRisk, first.survival], [20, 0.5]);
+  // Pencere pazar açılınca cumartesi gelen işler pencereye kadar hiç iş günü beklememiştir; o hafta sonu bitenler yine görülmez.
+  const pazar = workdayCounter(new Date(2026, 11, 26), HOLIDAY_FREE);
+  assert.equal(pazar(HISTORY_START), pazar(HISTORY_START - 2), 'cumartesi de pazar da iş günü değildir');
+  const [gun] = workAging([...cohort(HISTORY_START - 1), ...cohort(-30)], [], pazar).curves.get(false).points;
+  assert.deepEqual([gun.atRisk, gun.survival], [20, 0.5]);
 });
 
 test('gelişi yazılmamış işin bitişi kayıtların başladığı haftadır; öngörü yine de uydurulmaz', () => {
