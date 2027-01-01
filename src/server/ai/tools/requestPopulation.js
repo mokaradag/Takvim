@@ -256,7 +256,7 @@ function entityProperty(request, metric) {
     .some((path) => metricEntry(tool.name, path.startsWith('data.') ? path.slice(5) : path)?.property));
 }
 
-export const carriesMetric = (tool, metric) => metricPaths(tool, metric).length > 0;
+const carriesMetric = (tool, metric) => metricPaths(tool, metric).length > 0;
 /** Ölçünün bu araçtaki korumalı serbest metin alanları (ör. açıklama). */
 const textLeaves = (tool, metric) => metricPaths(tool, metric).map((path) => path.split('.').findLast((part) => part !== '*')).filter((leaf) => EVIDENCE_TEXT_FIELDS.includes(leaf));
 

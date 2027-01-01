@@ -448,14 +448,15 @@ test('öngörüyü paylaşan bölümün varlık özelliği için yaptığı ek o
   const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
   const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
   const [bagli, adla] = [{ type: 'project', id: project.ProjectId }, { type: 'project', text: project.ProjectName }];
-  // Ad araması proje kodunu taşır, etiketlerini taşımaz: etiketler için bir okuma daha gerekir.
-  for (const [ad, varlik, ozellik, maxTotalCalls, expected] of [
-    ['bağlı proje', bagli, 'project.code', 2, ['clarification', 0]], ['bağlı proje', bagli, 'project.code', 3, ['stop', 3]],
-    ['adla kod', adla, 'project.code', 2, ['clarification', 0]], ['adla kod', adla, 'project.code', 3, ['stop', 3]],
-    ['adla etiket', adla, 'project.tags', 3, ['clarification', 0]], ['adla etiket', adla, 'project.tags', 4, ['stop', 4]]
+  // Ad araması proje kodunu taşır; kod yalnız öngörüsü önceki bölümde okunmuşsa yeniden okunmaz. Etiketler her durumda okunur.
+  for (const [ad, varlik, ilk, ikinci, maxTotalCalls, expected] of [
+    ['bağlı proje', bagli, [], ['project.code'], 2, ['clarification', 0]], ['bağlı proje', bagli, [], ['project.code'], 3, ['stop', 3]],
+    ['adla kod', adla, [], ['project.code'], 3, ['clarification', 0]], ['adla kod', adla, [], ['project.code'], 4, ['stop', 3]],
+    ['adla kod ilk bölümde', adla, ['project.code'], [], 3, ['clarification', 0]], ['adla kod ilk bölümde', adla, ['project.code'], [], 4, ['stop', 4]],
+    ['adla etiket', adla, [], ['project.tags'], 3, ['clarification', 0]], ['adla etiket', adla, [], ['project.tags'], 4, ['stop', 4]]
   ]) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
     const bolum = (metrics) => ({ operation: 'value', metrics, entities: [varlik], population: { tool: 'rota_work_forecast' } });
-    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now']), additionalRequests: [bolum(['forecast.measured', ozellik])] };
+    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now', ...ilk]), additionalRequests: [bolum(['forecast.measured', ...ikinci])] };
     inner.mock.timers.enable({ apis: ['Date'], now: NOW });
     createAiStack(inner, { sicil: projectLead, seed: decisionSupportSeed(TODAY) });
     const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {

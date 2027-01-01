@@ -26,7 +26,7 @@ import { searchText } from '../tools/rota/taskFacts.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, planningTools, unpackTypedPlan } from '../tools/executionSet.js';
 import { deadlineBucket } from '../tools/rota/taskTools.js';
-import { canonicalDimensions, carriesMetric, sortedBy, canonicalFacets, resolutionProject, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
+import { canonicalDimensions, sortedBy, canonicalFacets, resolutionProject, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
 import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from '../../../domain/ai/evidenceIntent.js';
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
@@ -1669,17 +1669,15 @@ function analysisFitsBudget(turn, requests) {
   let rounds = requests.length;
   for (const request of requests) {
     const bound = bindRequestEntities(request, turn.ledger.requestEntries(), turn.containment.boundSelection());
-    const searches = bound.some((entity) => !entity.bound && entity.text) ? derivedReads(request, bound, { today: turn.context.today }) : [];
-    if (searches.length) {
-      const fresh = searches.filter((call) => !lookups.has(readKey(call.name, call.args, turn.context.today)));
+    if (bound.some((entity) => !entity.bound && entity.text)) {
+      const fresh = derivedReads(request, bound, { today: turn.context.today }).filter((call) => !lookups.has(readKey(call.name, call.args, turn.context.today)));
       for (const call of fresh) lookups.add(readKey(call.name, call.args, turn.context.today));
       if (fresh.length) rounds += 1;
     }
     const key = sharedReadKey(request);
     // Öngörü ortaktır; aynı bölümün varlık özelliği için yapacağı ek okuma ortak olmayabilir. Okumalar tek tek sayılır;
-    // ad aramasının sonucunda zaten bulunan özellik (ör. proje kodu) ayrıca okunmaz.
-    const unread = (metric) => !searches.some(({ name }) => carriesMetric(name, metric));
-    const reads = key ? derivedReads({ ...request, metrics: request.metrics.filter(unread), fields: request.fields.filter((field) => unread(field.metric)) }, bound.map((entity) => (!entity.bound && entity.text ? { ...entity, bound: standIn(entity) } : entity)), { today: turn.context.today }) : [];
+    // ad aramasının bölüm sırasına göre karşılayabildiği özelliğin (ör. proje kodu) yeri de ayrılır.
+    const reads = key ? derivedReads(request, bound.map((entity) => (!entity.bound && entity.text ? { ...entity, bound: standIn(entity) } : entity)), { today: turn.context.today }) : [];
     if (reads.length) {
       const fresh = reads.map((call) => orderedReadKey(request, call.name, call.args, turn.context.today)).filter((read) => !shared.has(read));
       for (const read of fresh) shared.add(read);
