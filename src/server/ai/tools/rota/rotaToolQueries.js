@@ -1592,15 +1592,15 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   DROP TABLE #AiScopeProjects;`;
 
 /**
- * Toplanmış rapor kanıtının güncel görünürlüğü tek toplu işte: önce kapsamın açık projeleri, sonra görevler okunur, en son
- * dayanılan bütün projelerin hâlâ açık olduğu doğrulanır. Proje iki okumada da açıksa aradaki görev okuması sırasında da açıktı;
- * olumlu sonuç bu yüzden tek bir anı anlatır. Proje ve görev ayrı sorgularla, hangi sırayla okunursa okunsun bunu göstermez.
+ * Toplanmış rapor kanıtının görünürlüğü. Görevler ve dayanılan projeler birer kez okunur; sonuç yalnızca bu okumadan hesaplanır.
+ * Toplu iş tek an değildir: sonucun geçerli olduğu an, `Stamp` değeri aynı gelen iki ardışık okumayla kanıtlanır (bkz.
+ * `readReportVisibility`). `Stamp`, okunan satırların sayısı ve `RowVersion` toplamıdır; satır her yazıldığında sürümü büyür.
  * `@projectIds` kapsamda olmalı, `@partialProjectIds` yalnızca açık olmalıdır. Silinmiş görev görünürlük kaybı sayılmaz;
  * `@unitTaskIds` görevlerinde sorumluların kimliği de görünür olmalıdır. İkinci küme, eski projelerden kaydı okunabilenlerdir.
  */
 export const AI_TOOL_REPORT_VISIBILITY_SQL = `/* rota-ai-tool:report-visibility */
-${REPORT_SCOPE_PROJECTS_UNBOUNDED}
-  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiScopeTaskIds;
+  SET NOCOUNT ON;
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiReportProjectStates, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;
   CREATE TABLE #AiReportProjects(ProjectId uniqueidentifier NOT NULL, Kind varchar(8) NOT NULL, PRIMARY KEY (ProjectId, Kind));
   INSERT #AiReportProjects(ProjectId, Kind)
   SELECT DISTINCT TRY_CONVERT(uniqueidentifier, requested.value), requested.Kind
@@ -1610,44 +1610,51 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
     UNION ALL SELECT value, 'FORMER' FROM STRING_SPLIT(@formerProjectIds, ',')
   ) requested
   WHERE TRY_CONVERT(uniqueidentifier, requested.value) IS NOT NULL;
-  DECLARE @Visible bit = CASE WHEN EXISTS (
-    SELECT 1 FROM #AiReportProjects r WHERE r.Kind = 'SCOPED' AND NOT EXISTS (SELECT 1 FROM #AiScopeProjects v WHERE v.ProjectId = r.ProjectId)
-  ) THEN 0 ELSE 1 END;
-  IF @Visible = 1
-  BEGIN
-    CREATE TABLE #AiReportTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY, NeedsIdentity bit NOT NULL);
-    INSERT #AiReportTaskIds(TaskId, NeedsIdentity)
-    SELECT TRY_CONVERT(uniqueidentifier, requested.value), MAX(requested.NeedsIdentity)
-    FROM (SELECT value, 0 AS NeedsIdentity FROM STRING_SPLIT(@taskIds, ',') UNION ALL SELECT value, 1 FROM STRING_SPLIT(@unitTaskIds, ',')) requested
-    WHERE TRY_CONVERT(uniqueidentifier, requested.value) IS NOT NULL
-    GROUP BY TRY_CONVERT(uniqueidentifier, requested.value);
-    CREATE TABLE #AiScopeTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY);
-    INSERT #AiScopeTaskIds(TaskId)
-    SELECT DISTINCT TRY_CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@scopeTasks, ',')
-    WHERE @isAdmin = 0 AND TRY_CONVERT(uniqueidentifier, value) IS NOT NULL;
-    SELECT t.TaskId, t.ProjectId, t.CreatedBySicil, r.NeedsIdentity
-    INTO #AiReportTasks
-    FROM #AiReportTaskIds r JOIN dbo.MR_Tasks t ON t.TaskId = r.TaskId;
-    IF EXISTS (
+  CREATE TABLE #AiReportTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY, NeedsIdentity bit NOT NULL);
+  INSERT #AiReportTaskIds(TaskId, NeedsIdentity)
+  SELECT TRY_CONVERT(uniqueidentifier, requested.value), MAX(requested.NeedsIdentity)
+  FROM (SELECT value, 0 AS NeedsIdentity FROM STRING_SPLIT(@taskIds, ',') UNION ALL SELECT value, 1 FROM STRING_SPLIT(@unitTaskIds, ',')) requested
+  WHERE TRY_CONVERT(uniqueidentifier, requested.value) IS NOT NULL
+  GROUP BY TRY_CONVERT(uniqueidentifier, requested.value);
+  -- Oturumun yetkisi parametrelerle gelir; projenin açık olup olmadığı yalnızca aşağıdaki proje okumasından bilinir.
+  CREATE TABLE #AiReportGrants(ProjectId uniqueidentifier NOT NULL PRIMARY KEY, CanReadAll bit NOT NULL);
+  INSERT #AiReportGrants(ProjectId, CanReadAll)
+  SELECT TRY_CONVERT(uniqueidentifier, LEFT(value, 36)), MAX(CASE WHEN SUBSTRING(value, 38, 1) = 'F' OR SUBSTRING(value, 39, 1) = '1' THEN 1 ELSE 0 END)
+  FROM STRING_SPLIT(@scopeProjects, ',')
+  WHERE @isAdmin = 0 AND LEN(value) = 40 AND TRY_CONVERT(uniqueidentifier, LEFT(value, 36)) IS NOT NULL
+  GROUP BY TRY_CONVERT(uniqueidentifier, LEFT(value, 36));
+  CREATE TABLE #AiScopeTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY);
+  INSERT #AiScopeTaskIds(TaskId)
+  SELECT DISTINCT TRY_CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@scopeTasks, ',')
+  WHERE @isAdmin = 0 AND TRY_CONVERT(uniqueidentifier, value) IS NOT NULL;
+
+  SELECT t.TaskId, t.ProjectId, t.CreatedBySicil, r.NeedsIdentity, CONVERT(bigint, t.RowVersion) AS Version
+  INTO #AiReportTasks
+  FROM #AiReportTaskIds r JOIN dbo.MR_Tasks t ON t.TaskId = r.TaskId;
+  SELECT p.ProjectId, p.IsActive, CONVERT(bigint, p.RowVersion) AS Version
+  INTO #AiReportProjectStates
+  FROM (SELECT ProjectId FROM #AiReportProjects UNION SELECT ProjectId FROM #AiReportTasks) relied
+  JOIN dbo.MR_Projects p ON p.ProjectId = relied.ProjectId;
+  SELECT p.ProjectId, CASE WHEN @isAdmin = 1 OR g.CanReadAll = 1 THEN 1 ELSE 0 END AS CanReadAll
+  INTO #AiScopeProjects
+  FROM #AiReportProjectStates p LEFT JOIN #AiReportGrants g ON g.ProjectId = p.ProjectId
+  WHERE p.IsActive = 1 AND (@isAdmin = 1 OR g.ProjectId IS NOT NULL);
+
+  SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM #AiReportProjects r
+      LEFT JOIN #AiReportProjectStates p ON p.ProjectId = r.ProjectId
+      LEFT JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId
+      WHERE (r.Kind = 'SCOPED' AND v.ProjectId IS NULL) OR (r.Kind = 'OPEN' AND COALESCE(p.IsActive, 0) = 0)
+    ) OR EXISTS (
       SELECT 1 FROM #AiReportTasks t LEFT JOIN #AiScopeProjects v ON v.ProjectId = t.ProjectId
-      WHERE v.ProjectId IS NULL OR (v.AccessLevel <> 'FULL' AND v.HasReadGrant = 0
-        AND (NOT EXISTS (SELECT 1 FROM #AiScopeTaskIds s WHERE s.TaskId = t.TaskId)
-          OR (t.NeedsIdentity = 1 AND (t.CreatedBySicil IS NULL OR t.CreatedBySicil <> @sicil))))
-    ) SET @Visible = 0;
-    INSERT #AiReportProjects(ProjectId, Kind)
-    SELECT DISTINCT t.ProjectId, 'OPEN' FROM #AiReportTasks t
-    WHERE NOT EXISTS (SELECT 1 FROM #AiReportProjects r WHERE r.ProjectId = t.ProjectId AND r.Kind = 'OPEN');
-  END
-  SELECT CASE WHEN @Visible = 0 OR EXISTS (
-    SELECT 1 FROM #AiReportProjects r WHERE r.Kind <> 'FORMER'
-      AND NOT EXISTS (SELECT 1 FROM dbo.MR_Projects p WHERE p.ProjectId = r.ProjectId AND p.IsActive = 1)
-  ) THEN 0 ELSE 1 END AS Visible;
-  SELECT r.ProjectId
-  FROM #AiReportProjects r
-  JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId AND (v.AccessLevel = 'FULL' OR v.HasReadGrant = 1)
-  JOIN dbo.MR_Projects p ON p.ProjectId = r.ProjectId AND p.IsActive = 1
-  WHERE r.Kind = 'FORMER';
-  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiScopeTaskIds, #AiScopeProjects;`;
+      WHERE v.ProjectId IS NULL OR (v.CanReadAll = 0 AND (
+        NOT EXISTS (SELECT 1 FROM #AiScopeTaskIds own WHERE own.TaskId = t.TaskId)
+        OR (t.NeedsIdentity = 1 AND (t.CreatedBySicil IS NULL OR t.CreatedBySicil <> @sicil))))
+    ) THEN 0 ELSE 1 END AS Visible,
+    CONCAT((SELECT CONCAT(COUNT(*), ':', SUM(CONVERT(decimal(38, 0), Version))) FROM #AiReportTasks), '|',
+      (SELECT CONCAT(COUNT(*), ':', SUM(CONVERT(decimal(38, 0), Version))) FROM #AiReportProjectStates)) AS Stamp;
+  SELECT r.ProjectId FROM #AiReportProjects r JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId AND v.CanReadAll = 1 WHERE r.Kind = 'FORMER';
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportTasks, #AiReportProjectStates, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;`;
 
 /**
  * Aşama 4I-A — Çok projeli rapor seçicilerini (1–25 proje: GUID, kod veya ad) tek sorguda çözer.

@@ -627,7 +627,11 @@ function reportVisibility(db, params) {
   const tasks = db.tasks.filter(({ TaskId }) => requested.has(upper(TaskId))).map(({ TaskId }) => upper(TaskId));
   const gorunur = ids(params.projectIds).every((id) => projects.has(id)) && ids(params.partialProjectIds).every((id) => projectRow(db, id)?.IsActive)
     && tasks.every((id) => visible.has(id) && (!unit.has(id) || visible.get(id).IdentityBase));
-  return [[{ Visible: gorunur ? 1 : 0 }], ids(params.formerProjectIds).filter((id) => projects.get(id)?.AccessLevel === 'FULL' || projects.get(id)?.HasReadGrant).map((ProjectId) => ({ ProjectId }))];
+  // SQL'deki satır sürümlerinin karşılığı: dayanılan görev ve projelerin okunan içeriği.
+  const okunan = db.tasks.filter(({ TaskId }) => requested.has(upper(TaskId)));
+  const dayanilan = new Set([params.projectIds, params.partialProjectIds, params.formerProjectIds, okunan.map(({ ProjectId }) => ProjectId).join(',')].flatMap(ids));
+  const Stamp = JSON.stringify([okunan, [...dayanilan].map((id) => projectRow(db, id))]);
+  return [[{ Visible: gorunur ? 1 : 0, Stamp }], ids(params.formerProjectIds).filter((id) => projects.get(id)?.AccessLevel === 'FULL' || projects.get(id)?.HasReadGrant).map((ProjectId) => ({ ProjectId }))];
 }
 
 function taskDetail(db, params) {

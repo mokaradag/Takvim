@@ -1659,11 +1659,12 @@ function analysisFitsBudget(turn, requests) {
   const lookups = new Set();
   const shared = new Set();
   const plans = requests.map((request) => ({ request, bound: bindRequestEntities(request, turn.ledger.requestEntries(), turn.containment.boundSelection()) }));
-  // Adı henüz çözülmemiş varlık, okumaları sayılırken plandaki hiçbir kimlikle çakışmayan yer tutucu taşır; aynı ad aynı kimliği alır.
+  // Adı henüz çözülmemiş varlık, okumaları sayılırken plandaki hiçbir kimlikle çakışmayan yer tutucu taşır. Aynı adın
+  // kimliği ancak aynı aramayla çözülüyorsa aynıdır: projedeki kaydın adı, çözüldüğü projeyle birlikte ayırt edilir.
   const taken = new Set(plans.flatMap(({ bound }) => bound.map((entity) => String(entity.bound))));
   const standIns = new Map();
-  const standIn = ({ type, query, text }) => {
-    const name = `${type}:${query || text}`;
+  const standIn = ({ type, query, text }, project) => {
+    const name = `${type}:${project?.bound ?? ''}:${query || text}`;
     for (let order = 1; !standIns.has(name); order += 1) {
       const id = type === 'person' ? String(order) : `00000000-0000-4000-8000-${String(order).padStart(12, '0')}`;
       if (!taken.has(id)) standIns.set(name, id);
@@ -1674,13 +1675,23 @@ function analysisFitsBudget(turn, requests) {
   let calls = 0;
   let rounds = requests.length;
   for (const { request, bound } of plans) {
-    const searches = bound.some((entity) => !entity.bound && entity.text) ? derivedReads(request, bound, { today: turn.context.today }) : [];
-    const unsearched = searches.filter((call) => !lookups.has(readKey(call.name, call.args, turn.context.today)));
-    for (const call of unsearched) lookups.add(readKey(call.name, call.args, turn.context.today));
-    if (unsearched.length) rounds += 1;
+    // Ad çözümü yürütmedeki sırayla sayılır: önce bağımsız adlar aranır, projedeki kaydın adı proje bağlandıktan sonra ayrı bir turda.
+    const searches = [];
+    let named = bound;
+    while (named.some((entity) => !entity.bound && entity.text)) {
+      const step = named;
+      const found = derivedReads(request, step, { today: turn.context.today });
+      const unsearched = found.filter((call) => !lookups.has(readKey(call.name, call.args, turn.context.today)));
+      for (const call of unsearched) lookups.add(readKey(call.name, call.args, turn.context.today));
+      if (unsearched.length) rounds += 1;
+      searches.push(...found);
+      named = step.map((entity) => {
+        const project = resolutionProject(request, step, entity);
+        return !entity.bound && entity.text && (!project || project.bound || !project.text) ? { ...entity, bound: standIn(entity, project) } : entity;
+      });
+    }
     const key = sharedReadKey(request);
     // Öngörü ortaktır; aynı bölümün varlık özelliği için yapacağı ek okuma ortak olmayabilir. Okumalar tek tek sayılır.
-    const named = bound.map((entity) => (!entity.bound && entity.text ? { ...entity, bound: standIn(entity) } : entity));
     const readsOf = (part) => (key ? derivedReads(part, named, { today: turn.context.today }).map((call) => orderedReadKey(part, call.name, call.args, turn.context.today)) : []);
     const reads = readsOf(request);
     if (reads.length) {

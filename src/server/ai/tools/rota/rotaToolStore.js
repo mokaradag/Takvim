@@ -560,18 +560,29 @@ export async function readReportProjectOptions(executor, scope, { maxRows = 300 
   return { total, truncated: total > rows.length, rows };
 }
 
+/** Görünürlük sonucu için en çok okuma; kayıtlar bu kadar okumada durulmazsa sonuç verilmez. */
+const REPORT_VISIBILITY_READS = 5;
+
 /**
- * Rapor kanıtının görünürlüğü ve eski projelerden kaydı hâlâ okunabilenler, tek toplu işte (bkz. AI_TOOL_REPORT_VISIBILITY_SQL).
+ * Rapor kanıtının görünürlüğü ve eski projelerden kaydı hâlâ okunabilenler (bkz. AI_TOOL_REPORT_VISIBILITY_SQL). Okuma, damgası bir
+ * öncekiyle aynı gelene dek yinelenir: iki okumada sürümü değişmeyen kayıtlar aradaki her anda aynıydı, sonuç o an için doğrudur.
+ * Olumsuz sonuç da böyle kanıtlanır. Kayıtlar durulmazsa görünür ya da görünmez denmez; `BUSY` fırlatılır.
  */
 export async function readReportVisibility(executor, scope, { projectIds, partialProjectIds, formerProjectIds, taskIds, unitTaskIds }) {
-  const request = executor.request();
-  request.input('sicil', sql.Int, scope.sicil);
-  request.input('isAdmin', sql.Bit, scope.isAdmin ? 1 : 0);
-  request.input('scopeProjects', sql.NVarChar(sql.MAX), scope.projectTokens);
-  request.input('scopeTasks', sql.NVarChar(sql.MAX), scope.scopedTaskIds);
-  for (const [name, ids] of Object.entries({ projectIds, partialProjectIds, formerProjectIds, taskIds, unitTaskIds })) request.input(name, sql.NVarChar(sql.MAX), ids.join(','));
-  const [[result], open = []] = recordsets(await request.query(AI_TOOL_REPORT_VISIBILITY_SQL));
-  return { visible: Boolean(result.Visible), openFormerProjectIds: new Set(open.map((row) => canonicalActualId(row.ProjectId))) };
+  const ids = Object.entries({ projectIds, partialProjectIds, formerProjectIds, taskIds, unitTaskIds }).map(([name, list]) => [name, list.join(',')]);
+  let stamp = null;
+  for (let read = 0; read < REPORT_VISIBILITY_READS; read += 1) {
+    const request = executor.request();
+    request.input('sicil', sql.Int, scope.sicil);
+    request.input('isAdmin', sql.Bit, scope.isAdmin ? 1 : 0);
+    request.input('scopeProjects', sql.NVarChar(sql.MAX), scope.projectTokens);
+    request.input('scopeTasks', sql.NVarChar(sql.MAX), scope.scopedTaskIds);
+    for (const [name, value] of ids) request.input(name, sql.NVarChar(sql.MAX), value);
+    const [[result], open = []] = recordsets(await request.query(AI_TOOL_REPORT_VISIBILITY_SQL));
+    if (result.Stamp === stamp) return { visible: Boolean(result.Visible), openFormerProjectIds: new Set(open.map((row) => canonicalActualId(row.ProjectId))) };
+    stamp = result.Stamp;
+  }
+  throw new ToolError(TOOL_ERROR_CODES.BUSY);
 }
 
 /**

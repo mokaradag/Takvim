@@ -608,6 +608,34 @@ test('okuma bütçesi: kişi ve projeyi ayrı ölçülerle soran bölüm ile iki
   });
 });
 
+test('okuma bütçesi: iki projede de bulunan görev adı her projede ayrı aranır ve ayrı okunur; adla verilen projenin araması da sayılır', async (t) => {
+  const { runGroundedTurn } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const { buildGroundedContext } = await import('../src/server/ai/assistant/groundedPrompt.js');
+  const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
+  const { toolCatalogForModel } = await import('../src/server/ai/tools/toolRegistry.js');
+  const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
+  const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
+  const projeler = [project, SEED.projects.find((row) => row !== project)];
+  const gorev = 'Ortak Kabul Provası';
+  // Kendi işlerinin öngörüsüyle birlikte proje başına: görev araması, öngörü ve istenirse görev ayrıntısı; proje adla verildiyse proje araması da.
+  for (const [ad, adla, ayrinti, gereken] of [['bağlı proje', false, false, 5], ['adla proje', true, false, 7], ['bağlı proje, görev ayrıntısı', false, true, 7], ['adla proje, görev ayrıntısı', true, true, 9]])
+    for (const maxTotalCalls of [gereken - 1, gereken]) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
+      const seed = decisionSupportSeed(TODAY);
+      for (const { ProjectId } of projeler) seed.tasks.find((row) => row.ProjectId === ProjectId).Title = gorev;
+      const bolum = ({ ProjectId, ProjectName }) => ({ operation: 'value', metrics: ['forecast.now', 'task.title'], entities: [{ type: 'project', ...(adla ? { text: ProjectName } : { id: ProjectId }) }, { type: 'task', text: gorev }],
+        population: { tool: 'rota_work_forecast' }, bindings: [{ metric: 'forecast.now', entity: 0 }], ...(ayrinti ? { fields: [{ metric: 'task.title', tool: 'rota_task_detail', path: 'data.task.title' }] } : {}) });
+      const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(projeler[0]), additionalRequests: [bolum(projeler[1])] };
+      inner.mock.timers.enable({ apis: ['Date'], now: NOW });
+      createAiStack(inner, { sicil: lead, seed });
+      const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {
+        messages: buildGroundedContext({ userContent: `${projeler.map((row) => row.ProjectName).join(' ve ')} projelerinde ${gorev} nereye gidiyor?`, now: NOW }).messages,
+        previousAnalysis: adla ? null : normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: projeler.map(({ ProjectId }) => ({ type: 'project', id: ProjectId })) }),
+        catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: lead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
+      });
+      assert.deepEqual([result.finishReason, result.stats.attempted], maxTotalCalls < gereken ? ['clarification', 0] : ['stop', gereken], result.text);
+    });
+});
+
 test('adı çözülecek kişi, sicili 1 olan kişiyle bütçede aynı okuma sayılmaz', async (t) => {
   const { runGroundedTurn } = await import('../src/server/ai/assistant/groundedAnswer.js');
   const { buildGroundedContext } = await import('../src/server/ai/assistant/groundedPrompt.js');
