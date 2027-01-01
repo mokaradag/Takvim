@@ -524,7 +524,7 @@ test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçers
   const TaskId = REPORT_BENCH_TASKS.KZY_SAHA_TEST;
   const termin = [{ TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }];
   const durum = [{ Status: 'done' }, { Status: 'in-progress' }];
-  for (const [ad, kayitlar, bilesenler, kalir] of [
+  for (const [ad, kayitlar, bilesenler, kalir, CreatedAt] of [
     ['termini eski projede değişmiş', [['2026-11-06', PUSULA, termin]], true, false],
     ['eski projede yeniden açılmış', [['2026-11-03', PUSULA, durum.toReversed()], ['2026-11-06', PUSULA, durum]], true, false],
     ['dönemden önce eski projede kapanıp dönemde yeniden açılmış', [['2026-10-20', PUSULA, durum.toReversed()], ['2026-11-06', KUZEY, durum]], true, false],
@@ -532,9 +532,11 @@ test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçers
     ['eski projedeki kapanış ve açılıştan sonra kendi projesinde yeniden kapanıp açılmış', [['2026-11-02', PUSULA, durum.toReversed()], ['2026-11-03', PUSULA, durum], ['2026-11-04', KUZEY, durum.toReversed()], ['2026-11-06', KUZEY, durum]], true, true],
     ['dönemden önce değişmiş', [['2026-10-20', PUSULA, termin]], true, true],
     ['kendi projesinde değişmiş', [['2026-11-06', KUZEY, termin]], true, true],
+    ['oluşturulduğu gün eski projede değişmiş', [['2026-11-06', PUSULA, termin]], true, true, '2026-11-06T07:00:00.000Z'],
     ['grafiksiz rapor', [['2026-11-06', PUSULA, termin]], false, true]
   ]) {
     const seed = executiveReportBenchmarkSeed();
+    if (CreatedAt) seed.tasks.find((row) => row.TaskId === TaskId).CreatedAt = CreatedAt;
     for (const [gun, ProjectId, [once, sonra]] of kayitlar) {
       seed.auditLog.push({ ...seed.auditLog[0], AuditId: 900 + seed.auditLog.length, CorrelationId: `79000000-0000-4000-8000-${String(seed.auditLog.length).padStart(12, '0')}`, OccurredAt: `${gun}T09:00:00.000Z`,
         ActorSicil: YONETICI, EntityId: TaskId, ProjectId, BeforeJson: JSON.stringify(once), AfterJson: JSON.stringify(sonra) });

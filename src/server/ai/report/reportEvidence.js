@@ -1846,8 +1846,9 @@ export async function buildExecutiveReportEvidence({
       for (let day = baslangic; day <= days.at(-1); day = addDays(day, 1)) periodDays.push(day);
       // Termini bir kez gelen görev sonradan ertelense de gelmiş kalır; birikimli eğri geriye düşmez.
       const dueDays = visibleTasks.map((task) => periodDays.find((day) => {
+        if (task.createdDay > day) return false;
         const target = targetOn(task, day, dueSources);
-        return !(task.createdDay > day) && target >= baslangic && target <= day;
+        return target >= baslangic && target <= day;
       }));
       const [open, late] = stock(snapshotDay);
       // Bitiş günü bilinmeyen görev son değişikliğinden sonra bitmiş olamaz; ilk günden önce değiştiyse her günde kapalıdır.
