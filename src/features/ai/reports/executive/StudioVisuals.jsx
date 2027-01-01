@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
-import { HEPT_PATHS } from '../../../../components/ui';
+import { HEPT_PATHS, StatusIcon } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
@@ -658,6 +658,7 @@ export function OpenTaskChart({ chart, number = 1 }) {
 
 export function ProjectTable({ table, number = 1 }) {
   if (!table) return null;
+  if (table.gruplar) return <ComparisonTable table={table} number={number} />;
   return <ProtectedFrame title={`Tablo ${number}`}>
     <p className="ers-caption">Tablo {number}: {table.baslik}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={`Tablo ${number}`}>
@@ -673,12 +674,38 @@ export function ProjectTable({ table, number = 1 }) {
   </ProtectedFrame>;
 }
 
+/** Seçilen boyutların karşılaştırması (Word'deki Tablo 1 ile aynı satırlar); gecikme payı kapsamın üstündeki satır vurgulanır. */
+function ComparisonTable({ table, number }) {
+  const caption = `Tablo ${number}: ${table.baslik}`;
+  const row = ({ ad, hucreler, dikkat }, key) => <tr key={key}><th scope="row">{ad}</th>
+    {hucreler.map((cell, index) => <td key={index} className={`is-measure${dikkat && index === 1 ? ' is-late' : ''}`}>{cell}</td>)}</tr>;
+  return <ProtectedFrame title={`Tablo ${number}`}>
+    <p className="ers-caption">{caption}</p>
+    <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={`Tablo ${number}`}>
+      <table className="ers-table ers-table-compare" aria-label={caption}>
+        <thead><tr>{table.sutunlar.map((title, index) => <th key={title} scope="col" className={index ? 'is-measure' : undefined}>{title}</th>)}</tr></thead>
+        {table.gruplar.map((group, order) => <tbody key={order}>
+          {group.baslik && <tr className="ers-table-group"><th scope="rowgroup" colSpan={table.sutunlar.length}>{group.baslik}</th></tr>}
+          {group.satirlar.map(row)}
+        </tbody>)}
+        <tfoot>{row(table.toplam)}</tfoot>
+      </table>
+    </div>
+    {table.notlar.length > 0 && <p className="ers-caption">{table.notlar.join(' ')}</p>}
+  </ProtectedFrame>;
+}
+
 export function SourceNote({ text }) {
   if (!text) return null;
   return <ProtectedFrame title="Kaynak ve Yöntem Notu" reason="Kaldırılamaz bütünlük açıklaması: kanıt sınırlarını ve yapay zekâ desteğini bildirir.">
     <p className="ers-source-note"><strong>Kaynak ve Yöntem Notu:</strong> {text}</p>
   </ProtectedFrame>;
 }
+
+/** Ek görev tablosundaki durum simgeleri; Word tablosundaki simgelerle aynı durumu ayırır. */
+const APPENDIX_STATUS_ICONS = Object.freeze({
+  tamamlandi: 'done', devam_ediyor: 'in_progress', baslamadi: 'todo', beklemede: 'cancelled', engelli: 'rejected', acik: 'todo'
+});
 
 export function AppendixTable({ appendix }) {
   if (!appendix) return null;
@@ -697,7 +724,10 @@ export function AppendixTable({ appendix }) {
         {groups ? groups.map((group) => <tbody key={group.proje}>
           <tr className="ers-table-group"><th scope="rowgroup" colSpan={columns.length}>{group.proje}<span> · {group.sayi} görev</span></th></tr>
           {group.satirlar.map((row, rowIndex) => <tr key={rowIndex}>{row.hucreler.map((cell, index) => index === 0
-            ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cellClass(index, row.gecikmis)}>{cell}</td>)}</tr>)}
+            ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cellClass(index, row.gecikmis)}>
+              {index === 1 && APPENDIX_STATUS_ICONS[row.durum]
+                ? <span className="ers-table-status"><StatusIcon id={APPENDIX_STATUS_ICONS[row.durum]} size={12} />{cell}</span> : cell}
+            </td>)}</tr>)}
         </tbody>) : <tbody>
           {flatRows.map((row, rowIndex) => {
             const cells = Array.isArray(row) ? row : (row?.hucreler ?? []);

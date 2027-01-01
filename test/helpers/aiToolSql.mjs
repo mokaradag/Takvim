@@ -326,11 +326,13 @@ function taskFacts(db, params) {
   };
   const filtered = [...scope.visible.values()].filter(({ task, IdentityBase }) => {
     if (cutOffMs != null && task.CreatedAt && new Date(task.CreatedAt).getTime() > cutOffMs) return false;
+    if (params.createdAfterUtc && !(task.CreatedAt && new Date(task.CreatedAt).getTime() > new Date(params.createdAfterUtc).getTime())) return false;
     if (params.wbsId && !same(task.WbsId, params.wbsId)) return false;
     if (params.seriesId && !same(task.TaskId, params.seriesId) && !same(task.RecurrenceParentTaskId, params.seriesId)) return false;
     if (params.recurringOnly && !task.RecurrenceRule && !task.RecurrenceParentTaskId) return false;
     if (text && charindex(text, `${task.Title} ${task.Keyword || ''}`) === 0) return false;
     if (params.openOnly && canonicalStatus(task.Status) === 'done') return false;
+    if (params.completedSince && canonicalStatus(task.Status) === 'done' && day(task.ActualFinish) && day(task.ActualFinish) < day(params.completedSince)) return false;
     const target = day(task.TargetFinish);
     if (params.targetFrom && !(target && target >= day(params.targetFrom))) return false;
     if (params.targetTo && !(target && target <= day(params.targetTo))) return false;
@@ -570,7 +572,9 @@ function taskFacts(db, params) {
         LastReopenAt: null,
         LastReopenAuditId: null,
         LastTargetFinishChangeAt: null,
-        LastTargetFinishChangeAuditId: null
+        LastTargetFinishChangeAuditId: null,
+        targetFinishChanges: [],
+        records: []
       };
       const occurredDate = new Date(occurredMs);
       const auditId = Number(row.AuditId) || 0;
@@ -585,7 +589,10 @@ function taskFacts(db, params) {
           entry.LastReopenAuditId = auditId;
         }
       }
+      const current = db.tasks.find((task) => upper(task.TaskId) === upper(taskId));
+      entry.records.push({ occurredMs, auditId, formerProjectId: upper(row.ProjectId) === upper(current.ProjectId) ? '' : row.ProjectId, kinds: [isCompletion, isReopen, isTargetFinishChange].map(Number).join(''), before: btf.value ?? '' });
       if (isTargetFinishChange) {
+        entry.targetFinishChanges.push({ occurredMs, auditId, before: btf.value });
         if (!entry.LastTargetFinishChangeAt
           || occurredMs > entry.LastTargetFinishChangeAt.getTime()
           || (occurredMs === entry.LastTargetFinishChangeAt.getTime() && auditId > (entry.LastTargetFinishChangeAuditId ?? -1))) {
@@ -595,7 +602,13 @@ function taskFacts(db, params) {
       }
       transitionsByTask.set(taskId, entry);
     }
-    results.push([...transitionsByTask.values()]);
+    const inOrder = (a, b) => a.occurredMs - b.occurredMs || a.auditId - b.auditId;
+    const second = ({ occurredMs }) => `${new Date(occurredMs).toISOString().slice(0, 19)}Z`;
+    results.push([...transitionsByTask.values()].map(({ targetFinishChanges, records, ...entry }) => ({ ...entry,
+      MovedTaskHistory: records.some(({ formerProjectId }) => formerProjectId)
+        ? records.sort(inOrder).map((record) => [new Date(record.occurredMs).toISOString(), record.auditId, record.formerProjectId, record.kinds, record.before].join('=')).join(';') : null,
+      TargetFinishHistory: targetFinishChanges.sort(inOrder)
+        .map((change) => `${second(change)}=${change.before}`).join(';') || null })));
   }
   return results;
 }
@@ -603,6 +616,18 @@ function taskFacts(db, params) {
 function taskVisibility(db, params) {
   const scope = scopeOf(db, params);
   return [[...scope.visible.values()].map(({ task, AccessLevel, IdentityBase }) => ({ TaskId: upper(task.TaskId), ProjectId: upper(task.ProjectId), AccessLevel, IdentityBase }))];
+}
+
+function reportVisibility(db, params) {
+  const { sicil, isAdmin, scopeProjects, scopeTasks } = params;
+  const { projects, visible } = scopeOf(db, { sicil, isAdmin, scopeProjects, scopeTasks });
+  const ids = (value) => String(value).split(',').filter(isGuid).map(upper);
+  const unit = new Set(ids(params.unitTaskIds));
+  const requested = new Set([...ids(params.taskIds), ...unit]);
+  const tasks = db.tasks.filter(({ TaskId }) => requested.has(upper(TaskId))).map(({ TaskId }) => upper(TaskId));
+  const gorunur = ids(params.projectIds).every((id) => projects.has(id)) && ids(params.partialProjectIds).every((id) => projectRow(db, id)?.IsActive)
+    && tasks.every((id) => visible.has(id) && (!unit.has(id) || visible.get(id).IdentityBase));
+  return [[{ Visible: gorunur ? 1 : 0 }], ids(params.formerProjectIds).filter((id) => projects.get(id)?.AccessLevel === 'FULL' || projects.get(id)?.HasReadGrant).map((ProjectId) => ({ ProjectId }))];
 }
 
 function taskDetail(db, params) {
@@ -1511,6 +1536,7 @@ const HANDLERS = Object.freeze({
   // Görünür görevlerin kesilmiş açıklamaları (SQL: SC sıralamasıyla 401 kod noktası; boş açıklama satır döndürmez).
   'task-notes': (db, params) => [[...scopeOf(db, params).visible.values()].filter(({ task }) => String(task.Description ?? '').trim())
     .map(({ task }) => ({ TaskId: upper(task.TaskId), Description: Array.from(String(task.Description).replace(/^\s+/u, '')).slice(0, 401).join('') }))],
+  'report-visibility': reportVisibility,
   'report-task-notes': reportTaskNotes,
   'report-note-audit': reportNoteAudit,
   'report-scope-roster': reportScopeRoster,

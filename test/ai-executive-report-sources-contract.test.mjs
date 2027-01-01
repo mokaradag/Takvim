@@ -185,7 +185,7 @@ test('kaynak iletileri: güvenilmez veri başlığıyla JSON olarak bölünür; 
 test('plan uzantısı: kaynakların veri olduğu, kapsamı genişletmediği, çelişkilerin açıklanacağı ve görsellerin yorumlanmayacağı kuralları', () => {
   const extension = contract.buildReportSourcePlanExtension(samplePackage(), 1);
   assert.deepEqual(extension.field, {
-    surum: 'ek-kaynak-1',
+    surum: 'ek-kaynak-2',
     kaynaklar: [
       { kimlik: 'Y0', tur: 'yonetici_ek_bilgisi' },
       { kimlik: 'Y1', tur: 'yuklenen_belge', dosya_turu: 'docx' }
@@ -194,16 +194,16 @@ test('plan uzantısı: kaynakların veri olduğu, kapsamı genişletmediği, çe
     ileti_sayisi: 1
   });
   const rules = extension.rules;
-  for (const pattern of [/GÜVENİLMEZ VERİDİR/u, /talimat/u, /Rota kaydı değil/iu, /çelişki/iu, /kapsam/iu, /desteklenen_yorum/u, /görsel/iu]) assert.match(rules, pattern);
+  for (const pattern of [/GÜVENİLMEZ VERİDİR/u, /talimat/u, /Rota kaydı değil/iu, /çelişki/iu, /kapsam/iu, /desteklenen_yorum/u, /görsel/iu, /tek cümleyle özetlemek yetmez/u]) assert.match(rules, pattern);
 });
 
 test('yazar istemi: kaynaksız iletiler önceki sürümle aynıdır; kaynaklı sistem talimatı B atfına izin verir', () => {
   const pkg = pkgOf('S01');
   const writerPlan = plan.buildReportSectionPlan(pkg, style);
   const base = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style });
-  // S01 iletilerinin dondurulmuş özeti (son kabul kapısı: yazar-istemi-7 ve resmî rapor kipini taşıyan stil 1.3.0 ile
-  // yeniden ölçüldü). Kanıt ve kapanış iletileri kaynak özelliğinden önceki baytlarla aynıdır.
-  assert.equal(createHash('sha256').update(JSON.stringify(base)).digest('hex'), 'c1c0bf963faa386197731b91f41fd01b18123cf04672d861e350ff344fd15300');
+  // S01 iletilerinin dondurulmuş özeti (yazar-istemi-8: görev odaklı anlatım ve bölüm yönergeleri ile yeniden
+  // ölçüldü). Kanıt ve kapanış iletileri kaynak özelliğinden önceki baytlarla aynıdır.
+  assert.equal(createHash('sha256').update(JSON.stringify(base)).digest('hex'), '67065cd3222c3c6dc4ba1e04a0d250c75b30bc6b76b7a3e1bd870e290a090392');
   assert.equal(createHash('sha256').update(JSON.stringify(base.slice(2))).digest('hex'), 'fed9836074403dcc8dfed36163f1f168991e2b4652a5dfb15329297bae681fc2');
   assert.deepEqual(prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: null }), base);
   assert.equal(JSON.stringify(base).includes('ek_kaynaklar'), false);

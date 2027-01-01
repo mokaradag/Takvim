@@ -74,7 +74,7 @@ test('tek alt satırdaki İlk/Önceki/Sonraki/Son ve uç sayfa kilitleri', () =>
 
 test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnızca yöneticide görünür', () => {
   assert.deepEqual(navigationItems(navigationAccess()).map((item) => item.id), [
-    'ozet', 'veri', 'gantt', 'kanban', 'takvim', 'yapi', 'talepler', 'rapor', 'kisi', 'wbs', 'ayarlar', 'yardim'
+    'ozet', 'veri', 'gantt', 'kanban', 'takvim', 'yapi', 'talepler', 'rapor', 'karar', 'kisi', 'wbs', 'ayarlar', 'yardim'
   ]);
   assert.ok(navigationItems(navigationAccess({ isSystemAdmin: true })).some((item) => item.id === 'sistem'));
   const listeners = new Map();

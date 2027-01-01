@@ -3,6 +3,7 @@ import { chartFamily } from '../../../domain/ai/answerChart.js';
 import { NOTE_SAMPLE } from '../../../domain/ai/requestContract.js';
 import { PLANNER_LIMITS } from '../../../domain/ai/plannerOutcome.js';
 import { invalidArguments } from './toolErrors.js';
+import { requestRowOrder, stableArgs } from './requestPopulation.js';
 import { parseToolArguments } from './toolArguments.js';
 import { TOOL_ERROR_CODES } from './toolErrors.js';
 import { addDays } from './rota/taskFacts.js';
@@ -34,7 +35,11 @@ import { COMPARE_WINDOWS, defaultBucket, PAST_WINDOWS, previousWindow, resolveWi
 export const ANALYSIS_SCOPES = Object.freeze(['self', 'person', 'team', 'project', 'projects', 'all', 'previous', 'row']);
 export const ANALYSIS_LEVELS = Object.freeze(['unit', 'department', 'directorate']);
 export const ANALYSIS_FOCUS = Object.freeze(['overview', 'status', 'priority', 'deadlines', 'overdue', 'upcoming', 'workload', 'projects', 'schedule', 'critical', 'org', 'milestones',
-  'completed', 'created', 'activity', 'trend', 'horizons', 'notes']);
+  'completed', 'created', 'activity', 'trend', 'horizons', 'notes', 'forecast']);
+/** Öngörünün en uzun süresi (hafta); aracın kendi sınırıdır. Daha uzun ufuk bu süreyle okunur ve yanıt süreyi söyler. */
+const FORECAST_WEEKS = 12;
+/** Dönemi kendi okuması taşıyan yönler: bugünkü durumun ve termin süzgecinin ek okuması istenmez. */
+const OWN_READING = Object.freeze(['horizons', 'notes', 'forecast']);
 /**
  * Aşama H — NOT yönü (`notes`): yetkili serbest metin (kapsamdaki açık görevlerin açıklamaları).
  * Yalnızca kullanıcı BU iletide "Notlar ve iletiler" anahtarını açtıysa okunur: açılan istekler korunan metin alanlarını
@@ -114,7 +119,7 @@ export function analysisSchema() {
       names: { type: 'array', minItems: 1, maxItems: ANALYSIS_LIMITS.maxNames, items: { type: 'string', minLength: 2, maxLength: 120 }, description: 'person/project: kullanıcının yazdığı ad(lar).' },
       withSelf: { type: 'boolean', description: 'Kişi adı/tek kişi satırı ile kendini karşılaştır.' },
       focus: { type: 'array', minItems: 1, maxItems: ANALYSIS_LIMITS.maxFocus, uniqueItems: true, items: { type: 'string', enum: [...ANALYSIS_FOCUS] },
-        description: 'Önce sorunun grubu (kişiler workload, projeler projects, alt birim/bölümler org), sonra andığı her konu: overview genel sayılar, overdue gecikme, upcoming yakın teslim, critical kritik/yüksek öncelik, status durum ve tamamlanma, priority öncelik dağılımı, deadlines termin kovaları, schedule aylar, milestones kilometre taşı ve proje sağlığı. Geçmiş dönem: completed tamamlananlar, created oluşturulanlar, activity hareket ve değişiklikler, trend tamamlanma eğilimi; horizons 7/14/30 günlük teslim; notes notlardaki engel, karar, neden.' },
+        description: 'Önce sorunun grubu (kişiler workload, projeler projects, alt birim/bölümler org), sonra andığı her konu: overview genel sayılar, overdue gecikme, upcoming yakın teslim, critical kritik/yüksek öncelik, status durum ve tamamlanma, priority öncelik dağılımı, deadlines termin kovaları, schedule aylar, milestones kilometre taşı ve proje sağlığı. Geçmiş dönem: completed tamamlananlar, created oluşturulanlar, activity hareket ve değişiklikler, trend tamamlanma eğilimi; horizons 7/14/30 günlük teslim; notes notlardaki engel, karar, neden; forecast öngörü (iş birikir mi, hangi teslim gecikebilir).' },
       also: { type: 'array', minItems: 1, maxItems: ANALYSIS_LIMITS.maxLayers - 1, description: 'Aynı soruda ayrı kapsam(lar) (ör. kendi + ekip + bölüm); her biri ayrı okunur.',
         items: { type: 'object', additionalProperties: false, required: ['scope'], properties: { scope: { type: 'string', enum: [...LAYER_SCOPES] },
           level: { type: 'string', enum: [...ANALYSIS_LEVELS] }, names: { type: 'array', minItems: 1, maxItems: 1, items: { type: 'string', minLength: 2, maxLength: 120 } },
@@ -367,11 +372,14 @@ export function resolveAnalysisBrief(analysis, { previous = null, today = null }
   const inherited = priorNamed && today ? resolveWindow(priorNamed, anchor || today) : previous?.windowDefaulted ? null : previous;
   const inheritedHistoricalEnd = !ownWindow && !relativeWindow && !pinned && !inheritedDefault && previous?.historicalDateTo && focus.some((item) => TEMPORAL_FOCUS.includes(item))
     ? previous.historicalDateTo : null;
-  const window = relativeWindow ? { relativeWindow } : pinned ? { dateFrom: pinned.dateFrom, dateTo: pinned.dateTo }
+  let window = relativeWindow ? { relativeWindow } : pinned ? { dateFrom: pinned.dateFrom, dateTo: pinned.dateTo }
     : inheritedDefault ? (focus.some((item) => TEMPORAL_FOCUS.includes(item)) ? { ...inheritedDefault, windowDefaulted: true } : {})
       : { ...(inherited?.dateFrom ? { dateFrom: inherited.dateFrom } : {}), ...(inherited?.dateTo && !(analysis.dateFrom && focus.some((item) => TEMPORAL_FOCUS.includes(item))) ? { dateTo: inherited.dateTo } : {}),
         ...(inheritedHistoricalEnd && !focus.includes('upcoming') ? { dateTo: inheritedHistoricalEnd } : {}),
         ...(inheritedHistoricalEnd && focus.includes('upcoming') ? { historicalDateTo: inheritedHistoricalEnd } : {}) };
+  // Öngörü bugünden sonrasını okur: önceki sorunun bitmiş dönemi, yalnız öngörü isteyen takibe devredilmez.
+  const windowEnd = window.relativeWindow && today ? resolveWindow(window.relativeWindow, today)?.dateTo : window.dateTo;
+  if (!ownWindow && windowEnd <= today && focus.every((item) => item === 'forecast')) window = {};
   const windowRolling = !ownWindow && (Boolean(pinned && ROLLING.test(priorNamed))
     || Boolean(window.dateFrom && window.dateTo && (previous?.windowRolling || window.windowDefaulted)))
     ? { windowRolling: true } : {};
@@ -402,7 +410,7 @@ export function resolveAnalysisBrief(analysis, { previous = null, today = null }
   // Karşılaştırmanın reddedileceği yön kümesine (ör. yalnızca bugünden başlayan teslim ufukları) ya da çok özneli takibe karşılaştırma
   // devralınmaz; modelin açıkça yazdığı desteklenmeyen karşılaştırma reddedilmeye devam eder.
   const comparableFocus = focus.some((item) => COMPARABLE_FOCUS.includes(item))
-    || (!focus.some((item) => TEMPORAL_FOCUS.includes(item)) && focus.some((item) => item !== 'horizons'));
+    || (!focus.some((item) => TEMPORAL_FOCUS.includes(item)) && focus.some((item) => !['horizons', 'forecast'].includes(item)));
   const hasPrimaryPeriod = window.relativeWindow || (effective.dateFrom && effective.dateTo) || focus.some((item) => TEMPORAL_FOCUS.includes(item));
   const compare = !automaticHorizon && hasPrimaryPeriod && !ownCompare && !analysis.withSelf && !withSelf.withSelf && resolvedSubjects <= 1 && priorCompare && comparableFocus && analysis.relativeWindow !== 'all_time' && (!windowChanged || priorCompare.compare === 'previous') ? priorCompare : {};
   const bucket = !analysis.bucket && previous?.bucket && (focus.includes('trend') || focus.includes('activity') || focus.includes('completed')) ? { bucket: previous.bucket } : {};
@@ -469,6 +477,7 @@ export function analysisHints(problems) {
   if (has('$.analysis.within:conflict')) hints.push('Önceki kapsam zaten bir projeyle sınırlı: analysis.within verilmez (aynı projeyse within yazma; başka bir projeyse scope project ve names ile yeni analiz)');
   else if (has('$.analysis.within')) hints.push('analysis.within (tek proje adıyla daraltma) yalnızca scope self|team|all|previous ile');
   if (has('$.analysis.dateTo:past')) hints.push('upcoming bugünden başlar; geçmiş dönemle (dateTo bugünden önce ya da last_*/yesterday gibi geçmiş relativeWindow) yazılmaz: upcoming yönünü çıkar ya da dönem alanını kaldır; geçmiş terminler overdue yönüdür');
+  if (has('$.analysis.dateTo:futureWindow')) hints.push('forecast bugünden sonrasını okur: dateTo bugünden sonraki bir gün olmalı ya da dönem alanları (relativeWindow, dateFrom, dateTo) kaldırılmalı');
   if (has('$.analysis:request')) hints.push('analysis ile calls ya da başka araç çağrısı verilmez; ek liste gerekiyorsa analysis yanında request yaz');
   if (has('$.analysis.also')) hints.push('analysis.also: her öğe ayrı bir kapsam {"scope":"team","level":"department"}; aynı kapsam iki kez yazılmaz; also, withSelf/within/rows ve iki adlı karşılaştırmayla birlikte verilmez');
   return hints;
@@ -477,6 +486,8 @@ export function analysisHints(problems) {
 /* ── Belirlenimci açılım ───────────────────────────────────────────── */
 
 const peopleScopes = new Set(['team', 'all', 'project', 'projects']);
+/** Öngörüyle birlikte sorulduğunda da istenen dönemi terminine uygulayan yönler; ötekiler bugünkü durumun tamamıdır. */
+const DEADLINE_FOCUS = Object.freeze(['upcoming', 'schedule', 'critical', 'milestones']);
 /** Termin ufkunu (dateFrom/dateTo) okumasına uygulayan yönler. */
 const WINDOW_FOCUS = new Set(['upcoming', 'critical', 'schedule', 'status', 'milestones']);
 const DONE = Object.freeze(['done']);
@@ -628,7 +639,7 @@ const HISTORY_GROUP_FOCUS = Object.freeze(['projects', 'workload', 'org']);
 
 /** İkinci dönem okuması olmayan yönler hem tek hem çok kapsamlı yanıtta belirtilir. */
 function unsupportedComparisonFocus(focus, analysis, base, declared = focus) {
-  return focus.filter((item) => item === 'trend' || !TEMPORAL_FOCUS.includes(item) && item !== 'horizons'
+  return focus.filter((item) => item === 'trend' || !TEMPORAL_FOCUS.includes(item) && !['horizons', 'forecast'].includes(item)
     && !(HISTORY_GROUP_FOCUS.includes(item) && historyGroups(item, analysis, base, declared)));
 }
 
@@ -719,6 +730,8 @@ function scopeBase(analysis) {
 }
 
 const request = (fields) => ({ layout: 'auto', ...fields });
+/** Öngörünün sayıları: bugün, dönem sonu ve aralığı, haftalık akış, süre ve güven. */
+const FORECAST_METRICS = Object.freeze(['forecast.now', 'forecast.open', 'forecast.low', 'forecast.high', 'forecast.incoming', 'forecast.completed', 'forecast.weeks', 'forecast.readiness']);
 
 /**
  * Portföy özeti (rota_portfolio_summary) yalnızca bütün portföy için okunur: aracın proje ya da kişi seçicisi yoktur.
@@ -761,6 +774,7 @@ function comparisonFor(focus, analysis, base, window, today = null) {
     case 'status': return values(['tasks.todo', 'tasks.inProgress', 'tasks.done'], window || {});
     case 'milestones': return subjects.map((entity) => milestoneRead({ ...base, entities: [entity, ...common] }, analysis));
     case 'horizons': return subjects.map((entity) => focusRequest('horizons', analysis, { ...base, entities: [entity, ...common] }, today));
+    case 'forecast': return subjects.flatMap((entity) => focusRequest('forecast', analysis, { ...base, entities: [entity, ...common] }, today));
     // Notlar kayıt başına ayrı okunur (her kişinin/projenin kendi açık görev notları; rıza kapısı aynıdır).
     case 'notes': return subjects.map((entity) => focusRequest('notes', analysis, { ...base, entities: [entity, ...common] }, today));
     case 'org':
@@ -819,15 +833,23 @@ function ranked(base, analysis, { metrics, rank, filters }) {
     filters: { ...base.filters, ...filters } });
 }
 
+/** Öngörüyle birlikte sorulan dönemi yalnız terminine dönem isteyen yönün okumasına uygular. */
+function deadlineScoped(focus, analysis, base) {
+  const { deadlineRange, ...rest } = analysis;
+  return deadlineRange && DEADLINE_FOCUS.includes(focus)
+    ? { analysis: { ...rest, ...deadlineRange }, base: { ...base, filters: { ...base.filters, ...deadlineRange } } } : { analysis, base };
+}
+
 /**
  * Tek yönün isteği (ya da karşılaştırmada kayıt başına istekler); kapsamda anlamı yoksa `null` (yön düşer, diğerleri kalır).
  * `today`: yaklaşan işin alt sınırı — yalnızca üst sınırı verilen ufuk geçmiş (gecikmiş) terminleri kapsamaz.
  */
 function focusRequest(focus, analysis, base, today = null) {
   if (TEMPORAL_FOCUS.includes(focus)) return temporalRequest(focus, analysis, base);
+  ({ analysis, base } = deadlineScoped(focus, analysis, base));
   // Dönem karşılaştırmasında tarihsel karşılığı olmayan yön bugünün nüfusudur; karma soruda da terminle daraltılmaz.
   // Tarihsel grup okumaları bu yola gelmeden `historyGroups` tarafından kendi olay döneminde kurulmuştur.
-  if (analysis.compareRange) {
+  if (analysis.compareRange && focus !== 'forecast') {
     const { dateFrom: _from, dateTo: _to, ...current } = analysis;
     const { dateFrom: _baseFrom, dateTo: _baseTo, ...filters } = base.filters;
     analysis = current;
@@ -904,6 +926,19 @@ function focusRequest(focus, analysis, base, today = null) {
       return request({ operation: 'list', metrics: ['tasks.total'], population: { tool: 'rota_task_analytics', collection: 'groups', groupBy: 'due_horizon' },
         ...(base.entities.length ? { entities: base.entities } : {}), filters: { ...filters, status: [...OPEN], dateFrom: today, dateTo: addDays(today, 29) } });
     }
+    case 'forecast': {
+      // Öngörü her zaman bugünden başlar; dönemin yalnızca bitişi okunur ve aracın en uzun süresini aşmaz. Birikim, yakın teslimler
+      // ve gecikebilecek işler aynı araç çağrısının üç yüzüdür.
+      const { dateFrom: _from, dateTo: _to, dateField: _field, ...filters } = base.filters;
+      const last = analysis.forecastEnd ? [analysis.forecastEnd, addDays(today, FORECAST_WEEKS * 7)].sort()[0] : null;
+      const read = { ...(base.entities.length ? { entities: base.entities } : {}), filters: { ...filters, ...(last ? { dateTo: last } : {}) } };
+      return [
+        request({ operation: 'value', metrics: [...FORECAST_METRICS], population: { tool: 'rota_work_forecast' }, ...read }),
+        request({ operation: 'value', metrics: ['forecast.due14', 'forecast.measured', 'forecast.lateLow', 'forecast.lateHigh'], population: { tool: 'rota_work_forecast' }, ...read }),
+        request({ operation: 'rank', metrics: ['task.title', 'task.lateProbability', 'task.targetFinish', ...(rowContext(analysis, base).includes('task.project') ? ['task.project'] : [])],
+          rank: { metric: 'task.lateProbability', order: 'desc', limit: 5 }, population: { tool: 'rota_work_forecast', collection: 'atRisk' }, ...read })
+      ];
+    }
     case 'org': {
       const groupBy = organizationGroupBy(analysis);
       // Birim düzeyinin altı kişilerdir: kırılım iş yükü okumasıdır.
@@ -964,9 +999,15 @@ export function expandAnalysis(analysis, { previous = null, today = null, detail
   // ikinci dönemin durumu yeniden kurulamaz ve bugünkü durum dönem süzgeci olmadan okunur (yanıt sınırı adıyla söyler). Dönem bu
   // okumalara termin süzgeci olarak uygulanmaz: "geçen haftaya göre gecikmeler" sorusu bu haftanın terminlerini sormaz.
   const stateComparison = Boolean(windows.compare) && ![analysis, ...(analysis.also || [])].some((layer) => (layer.focus || []).some((focus) => TEMPORAL_FOCUS.includes(focus)));
+  // Öngörünün süresi istenen dönemin bitişidir ve öteki okumaların termin süzgecinden ayrı taşınır: bugünkü durumun okumalarını
+  // daraltmaz, yalnız terminine dönem isteyen yönlere (`DEADLINE_FOCUS`) uygulanır.
+  const asked = [analysis, ...(analysis.also || [])].flatMap((layer) => layer.focus || []);
+  const forecastEnd = asked.includes('forecast') && today && !windows.defaulted && !windows.inferredEnd ? windows.range?.dateTo : null;
+  if (forecastEnd && forecastEnd <= today && asked.every((focus) => focus === 'forecast')) throw invalidArguments(['$.analysis.dateTo:futureWindow']);
+  const forecastPeriod = forecastEnd > today && !asked.some((focus) => TEMPORAL_FOCUS.includes(focus));
   // Örtük geçmiş kapanışı yalnızca olay okumalarına uygulanır. Termin okumaları bildirilen uçları taşır.
-  const deadlineRange = stateComparison || windows.defaulted ? {} : windows.inferredEnd ? { dateFrom: windows.range.dateFrom } : windows.range;
-  analysis = { ...undated, charts: requestedCharts, ...deadlineRange, ...(windows.range ? { historyRange: windows.range } : {}), ...(windows.compare ? { compareRange: windows.compare } : {}), ...(stateComparison ? { stateComparison: true } : {}) };
+  const deadlineRange = stateComparison || forecastPeriod || windows.defaulted ? {} : windows.inferredEnd ? { dateFrom: windows.range.dateFrom } : windows.range;
+  analysis = { ...undated, charts: requestedCharts, ...deadlineRange, ...(forecastEnd > today ? { forecastEnd } : {}), ...(forecastPeriod && !stateComparison && asked.some((focus) => DEADLINE_FOCUS.includes(focus)) ? { deadlineRange: windows.range } : {}), ...(windows.range ? { historyRange: windows.range } : {}), ...(windows.compare ? { compareRange: windows.compare } : {}), ...(stateComparison ? { stateComparison: true } : {}) };
   // Takip: önceki öznenin kapsamı; yön, ufuk ve görselleştirme yeni sorunundur (model yeniden bildirir). `within` kapsamı
   // DARALTIR (kesişim): kapsam zaten bir projeyle sınırlıysa ikinci proje onun yerine geçmez, plan reddedilir.
   const narrowed = (base) => {
@@ -1036,7 +1077,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
   // durumun özet okuması eklenmez (soru dönemi sorar, okuma bütçesi dönem okumalarına kalır).
   // Özet okuması kapsam başına kararlaştırılır: yalnızca bugünkü durum ölçüsü isteyen kapsamın özeti okunur. Not örneği ve teslim
   // ufku kendi okumasıdır (tek kapsamlı özetteki `historical` kuralı); genel durum özeti için bütçe harcatmaz.
-  const stateFree = (layer) => layer.focus.every((focus) => TEMPORAL_FOCUS.includes(focus) || ['horizons', 'notes'].includes(focus)
+  const stateFree = (layer) => layer.focus.every((focus) => TEMPORAL_FOCUS.includes(focus) || OWN_READING.includes(focus)
     || HISTORY_GROUP_FOCUS.includes(focus) && Boolean(historyGroups(focus, { ...analysis, ...layer }, scopeBase(layer), layer.focus)));
   const summaries = layers.flatMap((layer, index) => {
     if (stateFree(layer)) return [];
@@ -1059,7 +1100,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
   // alır: önceki katmanın türetilen/isteğe bağlı okuması bütçeyi doldurup sonraki katmanın zorunlu okumasını reddettirmez.
   const mandatoryFocus = (layer, focus) => TEMPORAL_FOCUS.includes(focus)
     || (HISTORY_GROUP_FOCUS.includes(focus) && layer.focus.some((item) => ['completed', 'created', 'trend'].includes(item)))
-    || ['horizons', 'notes'].includes(focus);
+    || OWN_READING.includes(focus);
   const pass = (tier) => layers.forEach((layer, index) => {
     const layerAnalysis = layerAnalysisOf(layer);
     const based = basedOf(layer);
@@ -1077,7 +1118,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
       }
       const items = (Array.isArray(produced) ? produced : [produced]).filter((item) => !seen.has(JSON.stringify(item)));
       if (!items.length) continue;
-      if (parts.length + items.length > budget) {
+      if (plannedReads([...parts, ...items]) > budget) {
         if (mandatory) throw invalidArguments(budgetDetails(analysis));
         omitted.push(Object.freeze({ layer: index, focus })); continue;
       }
@@ -1105,7 +1146,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
         if (!items.length) continue;
         // Karşılaştırmanın ikinci dönem okuması zorunludur: yer yoksa önce zorunlu olmayan (isteğe bağlı dağılım/iş yükü) okumalar
         // sondan çıkarılır ve mevcut atlanan yön bildirimiyle söylenir; zorunlu tarihsel okumalar korunur ve hiçbir katman okumasız bırakılmaz.
-        while (parts.length + items.length > budget) {
+        while (plannedReads([...parts, ...items]) > budget) {
           const evictable = parts.findLastIndex((part) => {
             const owner = owners.get(part);
             return owner?.focus && !owner.required && parts.filter((other) => owners.get(other)?.layer === owner.layer).length > 1;
@@ -1129,7 +1170,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
     let produced = null;
     try { produced = activitySeries(basedOf(layer), layerAnalysis, trendBucket(layerAnalysis, range)); } catch (error) { produced = optionalRead(error); }
     const items = [].concat(produced || []).filter((item) => !seen.has(JSON.stringify(item)));
-    if (items.length && parts.length + items.length <= budget && optionalFits([...parts, ...items])) add(items, { layer: index, focus: 'activity', required: false, optional: true });
+    if (items.length && plannedReads([...parts, ...items]) <= budget && optionalFits([...parts, ...items])) add(items, { layer: index, focus: 'activity', required: false, optional: true });
   });
   // Adı verilen grafik türünün okuması birincil kapsamdan (tek nüfus; kapsamlar birleştirilmez), yalnızca yer kaldıysa; yoksa
   // grafik notu türün neden çizilemediğini söyler.
@@ -1154,7 +1195,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
     const donutBase = primaryAnalysis.compareRange ? { ...based, filters: Object.fromEntries(Object.entries(based.filters).filter(([key]) => !['dateFrom', 'dateTo'].includes(key))) } : based;
     // Çizginin dizisi sorulan ölçününkidir (bkz. `chartFocus`): oluşturulma, yalnızca teslim ufku ya da yalnızca not için termin dizisi kurulmaz.
     const lineFocus = primary.focus.includes('completed') || primary.focus.includes('trend') ? 'trend'
-      : primary.focus.some((focus) => TEMPORAL_FOCUS.includes(focus)) || primary.focus.every((focus) => ['horizons', 'notes'].includes(focus)) ? null : 'schedule';
+      : primary.focus.some((focus) => TEMPORAL_FOCUS.includes(focus)) || primary.focus.every((focus) => OWN_READING.includes(focus)) ? null : 'schedule';
     const focus = { donut: 'status', stacked: people ? 'workload' : 'projects', line: lineFocus, timeline: !future && declared.includes('overdue') ? 'overdue' : declared.includes('critical') ? 'critical' : 'upcoming' }[type];
     let produced = null;
     try {
@@ -1164,7 +1205,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
     } catch (error) { produced = optionalRead(error); }
     const items = (Array.isArray(produced) ? produced : [produced]).filter(Boolean).filter((item) => !seen.has(JSON.stringify(item)));
     if (!items.length) continue;
-    if (parts.length + items.length > budget || !optionalFits([...parts, ...items])) { omitted.push(Object.freeze({ layer: 0, focus })); continue; }
+    if (plannedReads([...parts, ...items]) > budget || !optionalFits([...parts, ...items])) { omitted.push(Object.freeze({ layer: 0, focus })); continue; }
     add(items, { layer: 0, focus, required: false, optional: true });
   }
   // Bölüm ya da direktörlük düzeyindeki ekip kapsamının doğal kırılımı alt örgüt birimleridir (tek kapsamlı özetteki kuralın aynısı):
@@ -1179,7 +1220,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
     let produced = null;
     try { produced = focusRequest('org', layerAnalysis, basedOf(layer), today); } catch (error) { produced = optionalRead(error); }
     const items = (Array.isArray(produced) ? produced : [produced]).filter(Boolean).filter((item) => !seen.has(JSON.stringify(item)));
-    if (items.length && parts.length + items.length <= budget && optionalFits([...parts, ...items])) add(items, { layer: index, focus: 'org', required: false, optional: true });
+    if (items.length && plannedReads([...parts, ...items]) <= budget && optionalFits([...parts, ...items])) add(items, { layer: index, focus: 'org', required: false, optional: true });
   });
   // Bütçe önce bütün kapsamların özetine ayrılır; yanıt sırası ise kapsam kapsamdır (özet ve o kapsamın dağılımları ardışık).
   const ordered = parts.map((part, position) => ({ part, position, layer: owners.get(part).layer })).sort((a, b) => a.layer - b.layer || a.position - b.position).map((item) => item.part);
@@ -1219,7 +1260,7 @@ export function chartFocus(analysis, focus, chart) {
   // yerine geçmez (ölçü değişirdi); çizgi kurulamaz ve sunum notu söyler.
   if (chart === 'line' && focus.some((item) => TEMPORAL_FOCUS.includes(item))) return focus.includes('completed') && !activityOnly(focus) ? 'trend' : null;
   // Yalnızca teslim ufukları ya da notlar soruluyorsa sınırsız termin dizisi bunların yerine geçmez.
-  if (chart === 'line' && focus.length && focus.every((item) => ['horizons', 'notes'].includes(item))) return null;
+  if (chart === 'line' && focus.length && focus.every((item) => OWN_READING.includes(item))) return null;
   return rule[1];
 }
 
@@ -1239,11 +1280,11 @@ export function effectiveFocus(analysis, today = null) {
   // Geçmiş dönem yönü dönemi kendisi taşır: ayrıca termin yönü eklenmez.
   // Yalnızca teslim ufku soruluyorsa dönem ufuk okumasına uygulanmaz: ayrıca termin okuması eklenmez.
   const window = (analysis.dateFrom || analysis.dateTo) && !focus.some((item) => WINDOW_FOCUS.has(item) || TEMPORAL_FOCUS.includes(item) || item === 'notes')
-    && !focus.every((item) => item === 'horizons');
+    && !focus.every((item) => ['horizons', 'forecast'].includes(item));
   const implicit = today && analysis.dateTo && analysis.dateTo < today ? 'schedule' : 'upcoming';
   const required = [...(window ? [analysis.focus.find((item) => WINDOW_FOCUS.has(item)) || implicit] : []),
     // Yalnızca geçmiş dönem yönleri sorulan portföyde bugünkü proje tablosu zorunlu okuma değildir.
-    ...(analysis.scope === 'projects' && !focus.includes('projects') && !focus.every((item) => TEMPORAL_FOCUS.includes(item) || ['horizons', 'notes'].includes(item)) ? ['projects'] : [])];
+    ...(analysis.scope === 'projects' && !focus.includes('projects') && !focus.every((item) => TEMPORAL_FOCUS.includes(item) || OWN_READING.includes(item)) ? ['projects'] : [])];
   focus = [...new Set([...focus, ...required])];
   return focus;
 }
@@ -1253,6 +1294,7 @@ export function effectiveFocus(analysis, today = null) {
  * oturumdur (`assignee: me`); model kimlik yazmaz. Ortak proje daraltması iki okumaya da uygulanır.
  */
 function selfComparison(focus, analysis, base, today, chart) {
+  ({ analysis, base } = deadlineScoped(focus, analysis, base));
   const projects = base.entities.filter((entity) => entity.type === 'project');
   const self = { entities: projects, filters: { ...base.filters, assignee: 'me' } };
   const metrics = { overview: ['tasks.total', 'tasks.open', 'tasks.overdue', 'tasks.dueNext7Days', 'tasks.done'],
@@ -1297,6 +1339,15 @@ function budgetDetails(analysis) {
   return ['$.analysis.focus:requestBudget'];
 }
 
+/** Bölümün okuma kimliği: öngörünün aynı kapsamdaki bölümleri tek okumadır; satırları başka sırada isteyen ayrıca okunur. Öteki bölümde `null`. */
+export const sharedReadKey = (part) => (part.population?.tool === 'rota_work_forecast'
+  ? stableArgs([part.entities ?? [], part.filters ?? {}, requestRowOrder(part, 'rota_work_forecast', {})]) : null);
+
+/** Bölümlerin okuma bütçesinde tuttuğu yer. */
+export function plannedReads(parts) {
+  return new Set(parts.map((part, index) => sharedReadKey(part) ?? index)).size;
+}
+
 function expandWith(analysis, base, today = null, detail = null, chart = null, charts = null, reserve = 0, original = false, optionalFits = () => true) {
   // İsteğe bağlı okumalar (grafik, bütünleyici, alt birim kırılımı) açık istekler için ayrılan yeri kullanmaz; bildirilen yönler
   // eskisi gibi `maxParts` içinde kalmalıdır (toplam bütçe ayrıca denetlenir).
@@ -1314,12 +1365,12 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
   const parts = [];
   const seen = new Set();
   // Yalnızca geçmiş dönem (ve ufuk) yönleri soruluyorsa bugünkü durumun bütünleyici okumaları eklenmez: soru dönemi sorar.
-  const historical = declared.every((focus) => TEMPORAL_FOCUS.includes(focus) || ['horizons', 'notes'].includes(focus) || (HISTORY_GROUP_FOCUS.includes(focus) && Boolean(historyGroups(focus, analysis, base, declared))));
+  const historical = declared.every((focus) => TEMPORAL_FOCUS.includes(focus) || OWN_READING.includes(focus) || (HISTORY_GROUP_FOCUS.includes(focus) && Boolean(historyGroups(focus, analysis, base, declared))));
   let omitted = null;
   for (const focus of declared) {
     // Yalnız örtük döküm ertelenir. Ek isteklerin yerini koru.
     if (focus === 'projects' && !analysis.focus.includes(focus) && !analysis.compareRange
-      && parts.length >= optionalBudget) {
+      && plannedReads(parts) >= optionalBudget) {
       omitted = Object.freeze([Object.freeze({ layer: 0, focus })]);
       continue;
     }
@@ -1331,7 +1382,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
     // Aşama F: bildirilen yönlerin ve sunucunun zorunlu eklediği okumaların (portföy satırları, ufuk yönü) toplamı mevcut
     // fiziksel üst sınırdır (`maxParts`). Sığmayan plan kısmen okunmaz; kullanıcıdan öncelik istenir.
     const next = mergeValueReads([...parts, ...items]);
-    if (next.length > ANALYSIS_LIMITS.maxParts) throw invalidArguments(budgetDetails(analysis));
+    if (plannedReads(next) > ANALYSIS_LIMITS.maxParts) throw invalidArguments(budgetDetails(analysis));
     for (const item of items) seen.add(JSON.stringify(item));
     parts.splice(0, parts.length, ...next);
   }
@@ -1349,7 +1400,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
       const produced = HISTORY_GROUP_FOCUS.includes(focus) ? historyGroups(focus, compared, base, declared) : temporalRequest(focus, compared, base, { range: analysis.compareRange });
       const items = [].concat(produced || []).filter((item) => !seen.has(JSON.stringify(item)));
       const next = [...parts, ...items];
-      if (next.length > ANALYSIS_LIMITS.maxParts) throw invalidArguments(budgetDetails(analysis));
+      if (plannedReads(next) > ANALYSIS_LIMITS.maxParts) throw invalidArguments(budgetDetails(analysis));
       for (const item of items) seen.add(JSON.stringify(item));
       parts.push(...items);
     }
@@ -1369,7 +1420,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
     let produced = null;
     try { produced = build(); } catch (error) { produced = optionalRead(error); }
     const items = [].concat(produced || []).filter(Boolean).filter((item) => !seen.has(JSON.stringify(item)));
-    if (items.length && parts.length + items.length <= budget && optionalFits([...parts, ...items])) {
+    if (items.length && plannedReads([...parts, ...items]) <= budget && optionalFits([...parts, ...items])) {
       for (const item of items) {
         seen.add(JSON.stringify(item));
         if (track) optionalParts.push(parts.length);
@@ -1398,7 +1449,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
   // model genel durumu (`overview`) isteyip `milestones` yönünü yazmadıysa okuma sunucuca eklenir (alt birim kırılımı gibi; kullanıcı
   // cümlesi yorumlanmaz, yalnızca türlü kapsam ve yön). Gerçek Haiku planlarında proje sağlığı ve yönetici özeti sorularında bu yön
   // sıkça atlanıyordu. İsteğe bağlı okumadır: yer yoksa eklenmez, bildirilen hiçbir yön düşmez, yeni yetki ya da araç açılmaz.
-  if (analysis.scope === 'project' && declared.includes('overview') && !declared.includes('milestones') && !analysis.withSelf && !analysis.dateFrom && !analysis.dateTo) {
+  if (analysis.scope === 'project' && declared.includes('overview') && !declared.includes('milestones') && !analysis.withSelf && !analysis.dateFrom && !analysis.dateTo && !analysis.deadlineRange) {
     addOptional(() => produce('milestones'), optionalBudget, false);
   }
   return unsupportedHistory || optionalParts.length || omitted
@@ -1417,7 +1468,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
     // Yalnızca ekip süzgecinin üye kümesi iş yükü tablosuyla ortaktır. Tüm görünür işlerde
     // kişi kimlikleri ve sıralama başı bu kırılımla aynı nüfusu garanti etmez.
     if (chart === 'stacked' && peopleOnly && base.filters.assignee === 'team' && declared.includes('status')
-      && !analysis.compareRange && !analysis.dateFrom && !analysis.dateTo && parts.length < optionalBudget) {
+      && !analysis.compareRange && !analysis.dateFrom && !analysis.dateTo && plannedReads(parts) < optionalBudget) {
       addOptional(() => groups(base, 'assignee', { split: true }));
     }
     const splitMissing = chart === 'stacked' && !peopleOnly && !parts.some(hasStatusRows)
@@ -1429,7 +1480,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
         : analysis.withSelf ? [base, { filters: { ...base.filters, assignee: 'me' }, entities: common }] : [base];
       const undatedSide = (side) => (analysis.compareRange ? { ...side, filters: Object.fromEntries(Object.entries(side.filters).filter(([key]) => !['dateFrom', 'dateTo'].includes(key))) } : side);
       const splits = bases.map((side) => groups(undatedSide(side), 'project', { split: true, future: futureWindow(analysis, today) })).filter((split) => !seen.has(JSON.stringify(split)));
-      if (parts.length + splits.length <= optionalBudget && optionalFits([...parts, ...splits])) {
+      if (plannedReads([...parts, ...splits]) <= optionalBudget && optionalFits([...parts, ...splits])) {
         for (const split of splits) { seen.add(JSON.stringify(split)); optionalParts.push(parts.length); parts.push(split); }
       }
     }
@@ -1457,7 +1508,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
         } else produced = analysis.withSelf ? selfComparison(needed, analysis, base, today, chart) : produce(needed);
       } catch (error) { produced = optionalRead(error); }
       const items = (Array.isArray(produced) ? produced : [produced]).filter(Boolean).filter((item) => !seen.has(JSON.stringify(item)));
-      if (items.length && parts.length + items.length <= optionalBudget && optionalFits([...parts, ...items])) {
+      if (items.length && plannedReads([...parts, ...items]) <= optionalBudget && optionalFits([...parts, ...items])) {
         for (const item of items) {
           seen.add(JSON.stringify(item));
           optionalParts.push(parts.length);

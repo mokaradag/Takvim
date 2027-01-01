@@ -487,6 +487,27 @@ export function componentChartLinks(parts) {
 }
 
 /** Yerel grafiğin düzenlenebilir kaynağını, formüllerini ve önbelleğini aynı kanıtlı seriyle karşılaştırır. */
+/**
+ * Word'de çizilen seriler: dilimde ad, sayı ve pay; %100 yığında ad ve toplam; zaman grafiğinde kısa gün; çizelgede
+ * kilometre taşı işareti ve hedef günün seri numarası. Diğer türlerde etiket olduğu gibidir.
+ */
+export function drawnChartSeries(composition, chart, { olcu = null, kanitTuru }) {
+  const shape = composition.REPORT_CHART_SHAPES[chart.cizim];
+  const shares = shape.dilim || shape.yigin === 'yuzde' ? composition.reportChartShares(chart) : null;
+  const axis = shape.zaman ? composition.reportTimeAxisLabels(olcu ? { ...chart, yerlesim: { olcu } } : chart) : null;
+  const count = (value) => composition.formatReportMeasure({ tur: 'deger', deger: value, birim: 'adet' });
+  const serial = (day) => (Date.parse(day) - Date.UTC(1899, 11, 30)) / 86400000;
+  return chart.seriler.map((series) => ({ ...series, noktalar: series.noktalar.map((point, i) => {
+    if (shape.cizelge) {
+      const milestone = kanitTuru(point.olcu.kanitlar[0]) === 'kilometre_tasina_kalan_gun';
+      return { etiket: `${milestone ? '◆ ' : ''}${point.etiket}`, olcu: { ...point.olcu, deger: serial(point.olcu.donem.bitis) } };
+    }
+    if (shape.dilim) return { ...point, etiket: `${point.etiket}: ${count(shares[0].parcalar[i].deger)} (${composition.formatReportShare(shares[0].parcalar[i])})` };
+    if (shares) return { ...point, etiket: `${point.etiket} (${count(shares[i].toplam)})` };
+    return { ...point, etiket: axis?.[i] ?? point.etiket };
+  }) }));
+}
+
 export function checkChartWorkbook(doc, workbook, series) {
   const parse = (name) => parseDocxXml(workbook.get(name).toString('utf8'), name);
   const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -502,7 +523,8 @@ export function checkChartWorkbook(doc, workbook, series) {
   assert.equal(relation?.type, namespaces.r + '/worksheet');
   const sheet = assertRoot(parse(relation.target), ns, 'worksheet', relation.target);
   const cells = new Map([...sheet.getElementsByTagNameNS('*', 'c')].map((cell) => [cell.getAttribute('r'), cell]));
-  const label = (cell) => cell.textContent.replace(/_x([0-9a-f]{4})_/giu, (_, code) => String.fromCharCode(Number.parseInt(code, 16)));
+  // Formüllü etikette görünen metin saklanan sonuçtur.
+  const label = (cell) => (cell.getElementsByTagNameNS(ns, 'f').length ? cell.getElementsByTagNameNS(ns, 'v')[0] : cell).textContent.replace(/_x([0-9a-f]{4})_/giu, (_, code) => String.fromCharCode(Number.parseInt(code, 16)));
   const exported = all(doc, 'c:ser');
   assert.equal(exported.length, series.length);
   for (const [i, { ad, noktalar }] of series.entries()) {

@@ -62,6 +62,9 @@ pencerededir; başka bir pencereye geçilmez. Kayıt `saveTaskDraft` yolundan ge
 - Ayrıntılı görünümün düzeni Ayarlar · Görev ve takvim'den seçilir (`composerLayout`): **Geniş pencere** (varsayılan; özellikler
   solda, not ve plan sağda), **İki bölüm**, **Açılır bölümler**. Üçünde de alanlar, doğrulama ve kayıt aynıdır; dar ekranda hepsi
   tek sütuna iner.
+- Projede iş paketleri varken görev kök düzeyde açılacaksa kayıttan önce sorulur: **İDA Seç** Ayrıntılı görünümde iş paketi
+  alanına götürür, **Bu Şekilde Kaydet** görevi kökte açar. İletide yeni iş paketinin Proje Sorumlusundan isteneceği, kurumsal
+  projede önce SAP'ye eklenip sonraki eşitlemede geleceği yazar.
 - **Not** düz metindir. Madde ve numara düğmeleri satır başına yalnız karakter yazar; Enter listeyi sürdürür, boş maddede bitirir.
 - Tarih şeridinde çubuk sürüklenir ya da ok tuşlarıyla taşınır. Sürüklerken Esc eski tarihe döner, pencereyi kapatmaz.
 - Pencerede proje oluşturma yoktur; projeler Projeler sayfasında tanımlanır.
@@ -87,7 +90,7 @@ bileşenleri ve raporlar ondan etkilenmez.
 Ana sayfa bir durum cümlesi ve bileşen panosudur. Varsayılan düzen durum sayıları, zaman şeridi ve yaklaşan
 teslimlerle başlar; sıradaki bileşenler odağa göre değişir.
 
-**Bileşen kataloğu** (`src/features/dashboard/homeLayout.js`) beş grupta 26 bileşen taşır. Her odağın üç hazır düzeni
+**Bileşen kataloğu** (`src/features/dashboard/homeLayout.js`) altı grupta 28 bileşen taşır. Her odağın üç hazır düzeni
 vardır: Sade, Varsayılan ve Ayrıntılı. **Düzenle** ile bileşen eklenir, kaldırılır, sürüklenir, boyu
 değiştirilir; tutamak ok tuşlarıyla da çalışır. Düzen odak başına, yalnızca bu tarayıcıdaki görünüm tercihlerinde
 saklanır ve okunurken katalogla doğrulanır. Bileşen eklemek yeni veri istemez.
@@ -255,7 +258,8 @@ kayıt davranışı değişmez.
 
 | Yüzey | Varsayılan | Öteki seçenekler |
 | --- | --- | --- |
-| Ana sayfa bileşenleri | Levha | Karo, Sayfa |
+| Sayfa bileşenleri (Ana sayfa, Raporlar, Karar Destek) | Levha | Karo, Sayfa |
+| Karar Destek | Ufuk | Soru defteri, Pano |
 | Görev penceresi | Yan sayfa | Ortada pencere, Bölünmüş (Plan sayfalarında, geniş ekranda) |
 | Gantt ve Proje Yapısı | Çizelge | Cetvel, Odak |
 | Kanban | Pano | Akış, Renkli |
@@ -287,8 +291,10 @@ yalnızca sayfayı ve ince bir şeridi bırakan odak görünümü ya da ikisi bi
   pencere, menü ve yazı alanı `Esc`'i önce kullanır.
 - Durum tarayıcının olayından okunur; `F11` ya da `Esc` ile çıkılınca düğmeler doğru kalır.
 - Tarayıcı izin vermezse sayfa değişmez, odak görünümü önerilir. Desteklemeyen tarayıcıda odak görünümü açılır.
-- Tarayıcılar tam ekranı kendiliğinden başlatmaz. **Açılışta tam ekran** ilk tıklamayı ya da tuşu bekler, her sayfa
-  yüklemesinde bir kez dener. Yalnız odak görünümü seçiliyse veya tam ekran desteklenmiyorsa kabuk hazır olduğunda odak görünümü açılır.
+- **Açılışta tam ekran** kabuk hazır olunca hemen istenir. Tarayıcı bunu yalnızca girişteki tıklama hâlâ geçerliyse ya da
+  siteye izin verilmişse kabul eder; reddederse ilk tıklama ya da tuş beklenir. Her sayfa yüklemesinde bir kez açılır.
+  Hiç tıklamadan açılması için kurum, Edge ve Chrome'da `AutomaticFullscreenAllowedForUrls` ilkesine sitenin adresini ekler.
+- Yalnız odak görünümü seçiliyse veya tam ekran desteklenmiyorsa kabuk hazır olduğunda odak görünümü açılır.
 
 ## Kullanım Rehberi
 
@@ -882,6 +888,14 @@ Liste tablosunda **Başlangıç** = `actualStart || plannedStart`, **Bitiş** = 
 
 Tablonun altındaki tek satırda solda **✓ Gerçekleşen tarih · İşaretsiz tarih planlanandır**, sağda **İlk / Önceki / Sayfa n / N / Sonraki / Son** bulunur. İlk sayfada İlk/Önceki, son sayfada Sonraki/Son devre dışıdır. Tek sayfada da konum anlaşılır kalır; dar ekranlarda satır gerektiğinde sarılır.
 
+## Karar Destek
+
+**İzle** grubundadır ve herkese açıktır; Dengeleme yalnız atama yetkisi olan kişiye görünür. Üst şeritteki kapsam (İşlerim, Ekibim,
+Tümü), kurumsal süzgeç ve öngörü süresi bütün sayfaya birlikte uygulanır. Üç düzen aynı soruları ve sayıları gösterir; düzen Ayarlar →
+Düzen'den, Ufuk'un katmanları sayfanın içinden seçilir. Öteki sayfalardan gelen bağlantılar kapsamı ve soruyu taşır. Senaryolar yalnız
+açık sayfada yaşar. **Devret**, tek bir işi var olan görev güncelleme yolundan aktarır. Yöntemler ve sınırlar
+[Karar Destek](KARAR-DESTEK.md) belgesindedir.
+
 ## Yazarken imleç ve taslak eşitleme
 
 Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yerine üst görev düzenleyicisinin aynı taslağından doğrudan çizilir. Her tuştan sonra etkiyle eski kontrollü değeri geri yazma yoktur; ortada yazma, seçim değiştirme, silme ve Türkçe karakterler normal alan davranışını izler. Taslak halen yalnızca **Kaydet** ile kalıcılaşır. Dışarıdan gelen görev, dokunulmayan alanları yeniler; yerel yamalar korunur ve başladıkları sürümle kaydedilir. Gerçek dış sürüm çakışması reddedilir.
@@ -889,7 +903,8 @@ Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yeri
 ### Raporlar
 
 Raporlar iki sekmedir: **Çözümleme** ve **Görev Hareketleri**. Sekmelerin süzgeçleri bağımsızdır; sekme değiştirmek
-seçimleri silmez. Süzgeçler sekmelerle aynı yapışkan şerittedir.
+seçimleri silmez. Süzgeçler sekmelerle aynı yapışkan şerittedir; Çözümleme'nin sayfa seçimi, hazır düzenleri ve
+**Düzenle** düğmesi de bu sabit alandadır.
 
 **Çözümleme**, Ana sayfa ile aynı bileşen motorunu kullanır (`WidgetPage`, `createWidgetCatalog`). Genel, Teslim, Risk
 ve Projeler sayfalarının her biri için Sade, Varsayılan ve Ayrıntılı hazır düzen vardır. 24 bileşenlik katalog
@@ -937,6 +952,12 @@ Ayarlar · Düzen'den seçilir.
   ve kaynak notu bunu yazar. Süren hafta karşılaştırılmaz; bugünü içeren başka dönem seçilemez.
 - **Oluşturma**: belge, sunucudan gelen gerçek evrelerle büyür. Yüzde ve kalan süre yazılmaz. Hata yapılandırmayı ve
   kaynakları korur.
+- **Yazım modeli**: Hızlı, Dengeli (varsayılan) ya da Güçlü; ne kazandırdığı altında yazar, model adı yazmaz. Yalnız kurulumda
+  açık olanlar görünür. Taslağın düzeltmeleri de aynı modelle yapılır.
+- **Kayıtlar sonradan değişirse** taslak kapanmaz; yazım sürerken değişse de rapor tamamlanır. Belgenin üstünde ve yöntem
+  notunun önünde, Word belgesinde de, verilerin hangi ana ait olduğu altı çizili yazar. Düzenleme, onay ve indirme sürer;
+  **Yeniden oluştur** güncel verilerle yazar. Taslak yalnızca içindeki bir görev ya da proje kullanıcıya kapandığında, yönetim
+  kadrosu değiştiğinde, ek kaynağı kalktığında ya da süresi dolduğunda silinir.
 - **Süre**: üretimi modelin sessizliği (240 saniye) ve toplam sınır (`report.writer.timeoutMs`, varsayılan 15 dakika) keser. İptal model
   isteğini de kapatır; önceki taslak yerinde kalır.
 - **Bölüm onayı**: metin ve kanıtı yan yana okunur (`studioReview`). Bir bölüm değişince yalnız onun incelemesi ve raporun onayı düşer;
@@ -958,7 +979,7 @@ Aşama, taslak ve güven sınırının sözleşmesi: [Yönetici Raporu Mimarisi]
 
 Durum, gerçekleşen tarihler ve ilerleme aynı işlemde tutarlı hâle gelir. Devam ediyor seçimi eksik gerçek başlangıcı; Tamamlandı seçimi eksik gerçek bitişi Rota takviminin bugünüyle doldurur. Tamamlanmada ilerleme %100 olur; başlangıç bilinmiyorsa bitiş günü kullanılır. Gerçek başlangıç Yapılacak görevini başlatır; gerçek bitiş tamamlar. Plan tarihleri gerçekleşen tarih olarak kullanılmaz. İlerleme %100 tek başına tamamlamaz; tamamlanmış görevde sürgü kapalıdır. Yeniden açma bitişi temizler, başlangıcı ve ilerlemeyi korur. Yapılacak durumuna dönüş, gerçekleşen tarihleri boşaltır ve ilerlemeyi %0 yapar; silinecek gerçekleşen tarih varsa önce onay istenir. Kural `normalizeTaskLifecycle` (`src/domain/taskLifecycle.js`) içindedir: bütün istemci yazmaları ve SQL yazma sınırı aynı işlevden geçer. Görev penceresinde Yapılacak seçilince ilerleme %0'a iner ve sürgü kapanır. Daha önce farklı kaydedilmiş görevler kendiliğinden yeniden yazılmaz.
 
-Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Raporlar'ın sekme ve süzgeç şeridi içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Görev Hareketleri'nin Defter düzeninde sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Defter aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
+Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Raporlar'ın sekme ve süzgeç şeridi içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Ana sayfa'nın süzgeçleri ile sayfa seçimi ve Karar Destek'in ölçütleri ile görünüm anahtarı da sayfa kayarken üstte kalır. Sabit alan ikinci bir kaydırma çubuğu açmaz; alçak pencerede içeriğe yer bırakmıyorsa sayfayla birlikte kayar. Görev Hareketleri'nin Defter düzeninde sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Defter aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
 
 ## Özet ayrıntı süzgeçleri ve kart sınırları
 

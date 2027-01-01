@@ -30,7 +30,7 @@ test("aynı kök sözleşmesi boş değer UUID harfi ve metin boşluğunu normal
 
 test("bütün araçlar kökünü korur; ortak analitik kök açık ayrıntı incelemesine izin verir", () => {
   const catalog = toolCatalogForModel();
-  assert.equal(catalog.length, 19);
+  assert.equal(catalog.length, 20);
   for (const tool of catalog) assert.ok(toolsForInitialCalls([{ name: tool.name }], catalog).has(tool.name));
   const graph = {
     rota_task_analytics: 'rota_task_search', rota_project_detail: 'rota_wbs_inspect',

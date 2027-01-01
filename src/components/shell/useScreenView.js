@@ -12,11 +12,14 @@ let openedAtStart = false;
 /**
  * Tam ekran: tarayıcının tam ekranı, yalnızca sayfayı bırakan odak görünümü ya da ikisi birlikte.
  *
- * Tam ekran yalnızca kullanıcının tıklaması ya da tuşuyla başlar; tarayıcı bunu kendiliğinden başlatmaya izin vermez.
+ * Açılışta tam ekran önce hemen istenir: girişteki tıklama hâlâ geçerliyse ya da kurum siteye izin verdiyse tarayıcı kabul
+ * eder. Reddederse ilk tıklama ya da tuş beklenir; tarayıcılar bunun dışında kendiliğinden başlatmaya izin vermez.
  * Tarayıcı tam ekranı açamıyorsa odak görünümü açılır. Çıkış her zaman ekrandaki düğmeden ve Esc ile yapılır.
  */
 export function useScreenView({ preference, openAtStart, ready, headingRef }) {
   const mode = resolveScreenView(preference);
+  const latestMode = useRef(mode);
+  useEffect(() => { latestMode.current = mode; }, [mode]);
   const fullscreen = useBrowserFullscreen();
   const [focused, setFocused] = useState(false);
   const [refused, setRefused] = useState(false);
@@ -95,12 +98,19 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
       // Sayfanın kendi ürettiği tıklama (dosya indirme gibi) kullanıcı eylemi sayılmaz; tarayıcı onu reddeder.
       if (event && navigator.userActivation?.isActive === false) return;
       setStarting(false);
-      enter();
+      if (!document.fullscreenElement) enter();
     };
     if (mode === 'odak' || !canUseFullscreen()) {
       start();
       return undefined;
     }
+    // Hemen yapılan bu denemenin reddi kullanıcıya bildirilmez; aşağıdaki dinleyiciler bekler. Etki bu sırada yeniden
+    // kurulsa da başarı geçerlidir: tarayıcı aynı tıklamayla ikinci isteği kabul etmez.
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => {
+      if (!document.fullscreenElement) return;
+      setStarting(false);
+      if (latestMode.current === 'ikisi') setFocused(true);
+    }, () => {});
     // Pencere sürükleme tıklamasını bastırdıktan sonra, iç denetimlerden önce yakala.
     document.addEventListener('click', start, true);
     window.addEventListener('keydown', start, true);

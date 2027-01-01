@@ -351,18 +351,23 @@ test('dönüşüm: önceki düzeltme eylemlerinin model iletileri dönüşüm ek
     // Özetler 4I-E4A birleştirme işlemesinde (196370b) aynı sentetik girdiyle ölçülmüştür. Stil 1.3.0 tonu resmî rapor
     // kipini ekledi ve sistem iletisi bu tonu "Dilin:" satırında taşır; düzeltme şablonu değişmedi. Ton önceki değeriyle
     // yer değiştirince iletiler 196370b baytlarına birebir döner, yani tondan başka hiçbir bayt değişmemiştir.
+    // Bölüm rehberi sonradan işleri adlarıyla anlatmaya yöneltildi; o da önceki değeriyle yer değiştirir.
     const { style } = await loadStudioAssets();
+    const planMessage = gateway.calls[0].messages[1].content;
+    const entryPlan = JSON.parse(planMessage.slice(planMessage.indexOf('\n{') + 1));
     const calls = gateway.calls.slice(1);
     assert.ok(calls.every((call) => call.messages[0].content.includes(`Dilin: ${style.anlati.ton}`)));
     const withPriorTone = calls.map((call) => call.messages.map((message, index) => (index === 0
       ? { ...message, content: message.content.replace(style.anlati.ton, PRIOR_STYLE_TONE) }
-      : message)));
+      : { ...message, content: message.content.replace(entryPlan.bolumler[0].yonerge, PRIOR_SUMMARY_GUIDANCE) })));
     assert.deepEqual(withPriorTone.map(sha256), PRIOR_REFINEMENT_DIGESTS);
   });
 });
 
 /** Stil 1.2.0 tonu (resmî rapor kipi eklenmeden önce). */
 const PRIOR_STYLE_TONE = 'Yetkin bir yönetici analistinin dili: açık, ölçülü, somut, yargıda bulunurken kanıta dayalı.';
+/** Yönetici Değerlendirmesi bölümünün önceki rehberi. */
+const PRIOR_SUMMARY_GUIDANCE = 'Raporun özetidir: dönemin ana sonucunu ve yönetimin bilmesi gereken en önemli iki üç konuyu anlamlarıyla, kısa ve bütünlüklü biçimde değerlendir. Ayrıntıları burada sıralama; ayrıntılı anlatım ilgili bölümdedir.';
 
 test('dönüşüm: blok aralığı değişince bileşen konumları aralıktan sonra kayar, aralığın içi aralığın başına gelir', () => {
   const paragraphs = (count) => Array.from({ length: count }, (_, index) => ({ tur: 'paragraf', parcalar: [{ metin: `P${index}` }] }));

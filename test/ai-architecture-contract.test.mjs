@@ -253,6 +253,8 @@ test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve ge
     ['src/scheduling/metrics/taskCompletionRate.js', ['taskCompletionRate']],
     ['src/scheduling/recurrence/index.js', ['describeRecurrenceRule']],
     ['src/scheduling/calendars/index.js', ['countWorkingDays']],
+    ['src/scheduling/flow/outlook.js', ['RISK_DAYS', 'flowOutlook', 'reasonText']],
+    ['src/scheduling/flow/pressure.js', ['flowPressure']],
     ['src/features/dashboard/planHealth.js', ['PLAN_HYGIENE_CHECKS']],
     ['src/features/notifications/notificationCenterItems.js', ['SCHEDULE_STATUS_LABELS']]
   ]);
@@ -834,6 +836,10 @@ test('araç SQL metinleri sabit, parametreli, salt okunur ve yetki kapsamına ba
   }
   // Kişi süzgeci yalnızca kimliği kullanıcıya açık sorumluluklarla eşleşir.
   assert.match(queries.AI_TOOL_TASK_FACTS_SQL, /person\.Sicil = @personSicil\s+AND \(visible\.IdentityBase = 1 OR person\.Sicil = @sicil OR EXISTS \(/);
+  // Rapor görünürlüğü tek bir anı anlatır: kalıcı tablolar tek deyimde okunur ve satırlar deyim bitene kadar tutulur.
+  const okumalar = queries.AI_TOOL_REPORT_VISIBILITY_SQL.split(';').filter((deyim) => deyim.includes('dbo.'));
+  assert.equal(okumalar.length, 1, 'görünürlük okuması deyimlere bölünmez');
+  for (const tablo of okumalar[0].split('dbo.').slice(1)) assert.ok(tablo.split(' ON ')[0].includes('WITH (HOLDLOCK'), tablo.split(' ')[0]);
   // Bağımlılık ve baz plan yalnızca FULL projede.
   assert.match(queries.AI_TOOL_DEPENDENCIES_SQL, /v\.AccessLevel = 'FULL'/);
   assert.match(queries.AI_TOOL_BASELINE_SQL, /v\.AccessLevel = 'FULL'/);

@@ -9,13 +9,15 @@
 const TASK_RECORDS = Object.freeze(['görevden', 'görev', 'tasks']);
 const PROJECT_RECORDS = Object.freeze(['projeden', 'proje', 'projects']);
 const RECORDS = Object.freeze({
-  tasks: TASK_RECORDS, mostSlipped: TASK_RECORDS, mostConnected: TASK_RECORDS, projects: PROJECT_RECORDS, matches: PROJECT_RECORDS,
+  tasks: TASK_RECORDS, atRisk: TASK_RECORDS, mostSlipped: TASK_RECORDS, mostConnected: TASK_RECORDS, projects: PROJECT_RECORDS, matches: PROJECT_RECORDS,
   people: Object.freeze(['kişiden', 'kişi', 'people']), groups: Object.freeze(['gruptan', 'grup', 'groups'])
 });
 const OTHER_RECORDS = Object.freeze(['kayıttan', 'kayıt', 'records']);
 
 /** Ölçü ve yön → sıranın başındaki kaydın adı: Türkçe yalın biçimi, ayrılma eki ve İngilizcesi. */
 const LEADERS = Object.freeze({
+  'task.lateProbability|desc': ['gecikme olasılığı en yüksek olan', 'dan', 'the highest probability of being late'],
+  'task.lateProbability|asc': ['gecikme olasılığı en düşük olan', 'dan', 'the lowest probability of being late'],
   'task.overdueDays|desc': ['en uzun süredir geciken', 'den', 'the longest overdue'],
   'task.targetFinish|asc': ['en erken terminli', 'den', 'the earliest deadline'],
   'task.targetFinish|desc': ['en geç terminli', 'den', 'the latest deadline'],

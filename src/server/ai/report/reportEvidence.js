@@ -6,6 +6,11 @@ import {
   isReportTaskRiskFloor,
   matchesReportTaskSelection,
   normalizeReportNow,
+  REPORT_TREND_MAX_DAYS,
+  REPORT_TREND_MEASURES,
+  REPORT_TIMELINE_MEASURES,
+  REPORT_TIMELINE_ROWS,
+  REPORT_EVIDENCE_CEILINGS,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_TIMEOUT_MS,
   REPORT_EXACT_DIRECTORATE_PREFIX,
@@ -29,6 +34,7 @@ import { getTrustedCurrentSicil } from '../../identity/currentUserProvider.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { createAiDeadline, raceWithAbort } from '../aiDeadline.js';
 import { AiError } from '../aiErrors.js';
+import { authorizationFingerprint, PROJECT_ACCESS_RANK } from '../tools/evidenceAuthorization.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
@@ -37,19 +43,24 @@ import {
   readReportActivitySummary,
   readReportDependencies,
   readReportProjectsBySelectors,
+  readReportVisibility,
   readReportScopeRoster,
   readTaskFacts,
   readVisibleTasks
 } from '../tools/rota/rotaToolStore.js';
 import { dataText, projectIndex } from '../tools/rota/rotaToolSupport.js';
 import {
+  addDays,
+  daysBetween,
   foldText,
   isDueWithin,
   isOverdue,
   overdueDays,
   TEAM_LEVELS
 } from '../tools/rota/taskFacts.js';
+import { reportComparisons } from './reportComparisons.js';
 import { collectReportNotes, detectNoteDuplicatesAndContradictions } from './reportNotes.js';
+import { formerProjectRecords, reportTaskHistory } from './reportTaskHistory.js';
 
 /**
  * Bilgin Aşama 4I-A — Yetkili yönetici kanıt paketi toplayıcısı (`4i-kanit-1`).
@@ -92,6 +103,8 @@ export const REPORT_SCOPE_ROSTER_LIMIT_REASON = 'REPORT_SCOPE_ROSTER_LIMIT';
 const REPORT_ROSTER_MIN_ROWS = 50;
 const REPORT_DEPENDENCIES_MAX_ROWS = 1000;
 const SQL_INT_MAX = 2147483647;
+/** Görünürlük sorgusunun tek seferde aldığı en çok görev kimliği. */
+const VISIBILITY_CHUNK = 2000;
 
 function compareAscii(left, right) {
   const a = String(left ?? '');
@@ -207,20 +220,10 @@ function clampModelSafeLabel(raw, maxLen = REPORT_REQUEST_LIMITS.maxIdentifierLe
 
 /** Bütçe geçersizleştirmelerini şema tavanlarına kelepçeler. */
 function clampReportLimits(rawLimits = {}) {
-  const clamp = (value, ceiling) => {
-    if (value === undefined) return ceiling;
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric)) return ceiling;
-    return Math.min(ceiling, Math.max(0, Math.trunc(numeric)));
-  };
-  return {
-    maxEvidenceItems: clamp(rawLimits.maxEvidenceItems, REPORT_EVIDENCE_LIMITS.maxEvidenceItems),
-    maxPackageChars: clamp(rawLimits.maxPackageChars, REPORT_EVIDENCE_LIMITS.maxPackageChars),
-    maxNoteChars: clamp(rawLimits.maxNoteChars, REPORT_EVIDENCE_LIMITS.maxNoteChars),
-    maxNoteAuditEvents: clamp(rawLimits.maxNoteAuditEvents, REPORT_EVIDENCE_LIMITS.maxNoteAuditEvents),
-    maxSelectedTasks: clamp(rawLimits.maxSelectedTasks, REPORT_EVIDENCE_LIMITS.maxSelectedTasks),
-    maxSelectedNotes: clamp(rawLimits.maxSelectedNotes, REPORT_EVIDENCE_LIMITS.maxSelectedNotes)
-  };
+  return Object.fromEntries(Object.entries(REPORT_EVIDENCE_LIMITS).map(([name, fallback]) => {
+    const value = Number(rawLimits[name] ?? fallback);
+    return [name, Number.isFinite(value) ? Math.min(REPORT_EVIDENCE_CEILINGS[name], Math.max(0, Math.trunc(value))) : fallback];
+  }));
 }
 
 /** Yetkili kadroda eş adları, belgeye sicil taşımadan ayırır. */
@@ -606,6 +609,32 @@ function prioritizeTasks({
   return scored.map((task, index) => ({ ...task, _priorityRank: index }));
 }
 
+/** Zaman grafiğinin günleri: dönemin yaşanmış bölümünde son günden geriye eşit aralıklı en çok on gün; dörtten azı eğri değildir. */
+function reportTrendDays({ baslangic, bitis }, snapshotDay) {
+  const last = bitis < snapshotDay ? bitis : snapshotDay;
+  if (last < baslangic) return [];
+  const step = Math.ceil((daysBetween(baslangic, last) + 1) / REPORT_TREND_MAX_DAYS);
+  const days = [];
+  for (let day = last; day >= baslangic; day = addDays(day, -step)) days.unshift(day);
+  return days.length >= 4 ? days : [];
+}
+
+/** Zaman çizelgesinin ileriye baktığı gün sayısı. */
+const TIMELINE_DAYS = 35;
+
+/** Çizelgenin görevleri: yaklaşan açık görevlerden önce kilometre taşları ve yüksek öncelikliler seçilir, tarihe göre dizilir. */
+function reportTimelineTasks(tasks, snapshotDay) {
+  const horizon = addDays(snapshotDay, TIMELINE_DAYS);
+  const importance = (task) => PRIORITY_IMPORTANCE[task.priority] ?? 0;
+  const upcoming = tasks.filter((task) => !task._postCutoffModified && task.status !== 'done' && dataText(task.title, 160).trim()
+    && task.targetFinish > snapshotDay && task.targetFinish <= horizon)
+    .sort((left, right) => Number(right.milestone) - Number(left.milestone) || importance(right) - importance(left)
+      || compareAscii(left.targetFinish, right.targetFinish) || compareAscii(left.id, right.id))
+    .slice(0, REPORT_TIMELINE_ROWS.enCok);
+  if (upcoming.length < REPORT_TIMELINE_ROWS.enAz) return [];
+  return upcoming.sort((left, right) => compareAscii(left.targetFinish, right.targetFinish) || compareAscii(left.id, right.id));
+}
+
 /**
  * Kanıt kimliklerini (`E#`), türetilmiş bulguları (`F#`), çelişkileri ve serileştirilmiş
  * paket boyut sınırlarını (`maxEvidenceItems`, `maxPackageChars`) tutarlı biçimde uygular.
@@ -618,6 +647,8 @@ function finalizeBoundedPackage({
   secondaryMetrics,
   trailingMetrics = [],
   breakdownMetrics = [],
+  breakdownDetails = [],
+  chartMetrics = [],
   activitySummaryItem,
   taskCandidates,
   noteCandidates,
@@ -780,6 +811,7 @@ function finalizeBoundedPackage({
       veri_ani: baseMeta.veri_ani,
       kanitlar: publicItems,
       turetilmis: derived,
+      ...(baseMeta.karsilastirmalar ? { karsilastirmalar: baseMeta.karsilastirmalar } : {}),
       tamlik: {
         kapsam_gorunurlugu: scopeSummary.completeProjectView && factsComplete && snapshotConsistent ? 'complete' : 'partial',
         projeler: {
@@ -838,7 +870,7 @@ function finalizeBoundedPackage({
     if (pkg.tamlik.karakter_sayisi !== serialized.length) {
       throw new ServerPersistenceError('MUTATION_FAILED', 'Kanıt paketi serileştirilmiş karakter sayısı tutarlılaştırılamadı.');
     }
-    return { pkg, serializedLength: serialized.length };
+    return { pkg, notes: internalNotes, serializedLength: serialized.length };
   };
 
   const buildForPrefix = (keepCount, extra = []) => assemble(
@@ -876,11 +908,15 @@ function finalizeBoundedPackage({
   }
 
   const extra = [];
+  let fitted = [];
   for (const metrics of [trailingMetrics, breakdownMetrics]) {
     if (!metrics.length) continue;
     extra.push(...metrics);
     const extended = buildForPrefix(kept, extra);
-    if (extended.pkg.kanitlar.length <= maxItems && extended.serializedLength <= maxChars) built = extended;
+    if (extended.pkg.kanitlar.length <= maxItems && extended.serializedLength <= maxChars) {
+      built = extended;
+      fitted = [...extra];
+    }
   }
 
   if (built.pkg.kanitlar.length > maxItems || built.serializedLength > maxChars) {
@@ -889,7 +925,17 @@ function finalizeBoundedPackage({
     });
   }
 
-  return built.pkg;
+  // Sunucu grafiklerinin ölçüleri yazara gitmez; kanıt sayısı sınırından pay almaz. Karakter sınırına sığmayan grafiğin
+  // ölçüleri bütün olarak dışarıda kalır, ötekiler eklenir. Proje kırılımının ayrıntısı yalnızca kırılımla birlikte anlamlıdır.
+  for (const metrics of [fitted.includes(breakdownMetrics[0]) ? breakdownDetails : [], ...chartMetrics]) {
+    if (!metrics.length) continue;
+    const extended = buildForPrefix(kept, [...fitted, ...metrics]);
+    if (extended.serializedLength > maxChars) continue;
+    built = extended;
+    fitted = [...fitted, ...metrics];
+  }
+
+  return { evidencePackage: built.pkg, notes: built.notes };
 }
 
 /**
@@ -911,6 +957,8 @@ export async function buildExecutiveReportEvidence({
   limits = REPORT_EVIDENCE_LIMITS,
   studioTeamSelectors = false,
   componentMeasures = false,
+  comparisons = [],
+  detectAdditions = false,
   toolLimits = {},
   getPool,
   loadAuthorization,
@@ -980,18 +1028,21 @@ export async function buildExecutiveReportEvidence({
     effectiveSignal.throwIfAborted();
 
     // 4. Kapsamdaki yetkili görev olgularını seçili sorumlu kümesi ve oluşturma kesiti SQL sınırından ÖNCE uygulanarak oku.
-    const needsAssignees = resolvedScope.allowedAssigneeSicils != null || ['kisi', 'ekip', 'birim', 'mudurluk', 'direktorluk'].includes(resolvedScope.tur);
+    const needsAssignees = comparisons.includes('birim') || resolvedScope.allowedAssigneeSicils != null || ['kisi', 'ekip', 'birim', 'mudurluk', 'direktorluk'].includes(resolvedScope.tur);
     const selectedAssigneeList = resolvedScope.allowedAssigneeSicils ? [...resolvedScope.allowedAssigneeSicils] : [];
     const teamRosterLimit = resolvedScope.assigneeMode === 'team'
       ? Math.min(REPORT_SCOPE_ROSTER_MAX_ROWS, Math.max(REPORT_ROSTER_MIN_ROWS, selectedAssigneeList.length + 1))
       : 0;
-    taskFactsResult = await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
+    const taskScope = {
       projectId: resolvedScope.projectIds.length === 1 ? resolvedScope.projectIds[0] : null,
       projectIds: resolvedScope.projectIds.length > 1 ? resolvedScope.projectIds : [],
       assigneeMode: resolvedScope.assigneeMode,
       personSicil: resolvedScope.personSicil,
       teamLevel: resolvedScope.teamLevel,
-      assigneeSicils: selectedAssigneeList,
+      assigneeSicils: selectedAssigneeList
+    };
+    taskFactsResult = await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
+      ...taskScope,
       // `notlar: haric` iken MR_Tasks.Description üzerinde PATINDEX taraması çalıştırılmaz.
       includeHasDescription: consentAtStart === 'dahil',
       withAssignees: needsAssignees,
@@ -1035,7 +1086,8 @@ export async function buildExecutiveReportEvidence({
         });
       }
     }
-    const visibleTasks = [...dedupedTasks.values()];
+    // Kanıt özeti satırların geliş sırasına bağlı kalamaz: aynı veri her okumada bayt düzeyinde aynı paketi verir.
+    const visibleTasks = [...dedupedTasks.values()].sort((left, right) => compareAscii(left.id, right.id));
     const taskById = new Map(visibleTasks.map((task) => [task.id, task]));
 
     // Açık proje seçiminde görevsiz yetkili projeler de korunur; proje dışı kapsamlarda yalnızca görev projeleri alınır.
@@ -1053,6 +1105,13 @@ export async function buildExecutiveReportEvidence({
     const effectiveScopeSummary = resolvedScope.scopeSummary
       || describeTaskScope(relevantProjectRows, { emptyComplete: scope.isAdmin || [...scope.projects.values()].every((entry) => entry.accessLevel === 'FULL' || entry.readGrant) });
     const requestedProjectIdSet = new Set(resolvedScope.projectIds);
+
+    // Yeniden doğrulama: raporun kapsamına veri anından sonra yeni görev açıldı mı? Kişi, birim ve tümü raporlarının
+    // kapsamı projelerle sınırlı değildir; raporda henüz geçmeyen projedeki görev de sayılır. Kanıt bundan etkilenmez.
+    const hasAdditions = detectAdditions
+      && (await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
+        ...taskScope, createdAfterUtc: cutOffDate, includeHasDescription: false, today: snapshotDay, maxRows: 1
+      }))).facts.length > 0;
 
     // 5. Dönem hareket özetini tek sınırlı toplu sorguyla oku (ham not/JSON metni dönmez; silinen görevler dâhil tekilleştirilir).
     const periodActivityAgg = await turn.sql(effectiveSignal, (executor) => readReportActivitySummary(
@@ -1579,9 +1638,9 @@ export async function buildExecutiveReportEvidence({
 
     // Karşılaştırma dönemi istendiyse karşılaştırma dönemi tamamlanma ölçüsünü aynı yetkili nüfus ve tekilleştirme kuralıyla hesapla.
     let comparisonCompletedCount = null;
+    const comparisonCompletedIds = new Set();
     if (normalizedRequest.karsilastirma !== 'yok' && normalizedRequest.karsilastirma_donemi) {
       const comp = normalizedRequest.karsilastirma_donemi;
-      const comparisonCompletedIds = new Set();
       for (const task of visibleTasks) {
         const doneByActualFinish = !task._postCutoffModified
           && !hasCompletionAuditByTaskId.has(task.id)
@@ -1683,6 +1742,8 @@ export async function buildExecutiveReportEvidence({
     // kırılım bütünü temsil etmez ve hiç eklenmez. Proje kırılımı toplamla aynı ölçü adını taşır; kapsamı tek proje
     // kodudur.
     const breakdownMetrics = [];
+    // Yaklaşan ve diğer açık görevlerin proje satırları yalnızca sunucunun kurduğu grafiği dayandırır, yazara gitmez.
+    const breakdownDetails = [];
     const snapshotProjects = [...projects.values()].sort((a, b) => compareAscii(a.projectId, b.projectId));
     const projectIds = new Set(snapshotProjects.map((project) => project.projectId));
     if (componentMeasures && snapshotProjects.length > 1 && snapshotProjects.length <= REPORT_SNAPSHOT_BREAKDOWN_MAX_PROJECTS
@@ -1697,8 +1758,11 @@ export async function buildExecutiveReportEvidence({
       for (const project of snapshotProjects) {
         const kapsam = [projectLabelOf(project.projectId)];
         const inProject = (task) => task.projectId === project.projectId;
-        for (const [key, olcu, list] of [['project_open', 'acik', openTasks], ['project_overdue', 'geciken', overdueTasks]]) {
-          breakdownMetrics.push({
+        for (const [target, key, olcu, list] of [
+          [breakdownMetrics, 'project_open', 'acik', openTasks], [breakdownMetrics, 'project_overdue', 'geciken', overdueTasks],
+          [breakdownDetails, 'project_due_7', 'yaklasan_7_gun', dueSoonTasks], [breakdownDetails, 'project_open_other', 'acik_diger', otherOpenTasks]
+        ]) {
+          target.push({
             _metricKey: `${key}:${project.projectId}`,
             tur: 'olcu',
             kaynak: 'rota_task_analytics',
@@ -1712,6 +1776,95 @@ export async function buildExecutiveReportEvidence({
         }
       }
     }
+
+    const completedDay = (task) => (auditCompletedInPeriodIds.has(task.id) ? auditCompletedDayByTaskId.get(task.id) : task.actualFinish);
+
+    // Zaman grafikleri: yeni sorgu yoktur, günler yukarıdaki görevlerin oluşturma, hedef ve tamamlanma günlerinden okunur.
+    // Hedefi değişen görev her günde o gün geçerli olan hedefiyle sayılır. Ne zaman bittiği bilinmeyen görev varsa ya da
+    // hesap veri anındaki açık ve geciken sayısını, dönem toplamını vermiyorsa (ör. silinmiş görev) o grafiğin ölçüleri eklenmez.
+    const chartMetrics = []; // Her grafiğin ölçüleri ayrı listededir.
+    const transitions = new Map((taskFactsResult.taskAuditTransitions || []).map((entry) => [entry.taskId, entry]));
+    const days = reportTrendDays(normalizedRequest.donem, snapshotDay);
+    if (componentMeasures && snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete') {
+      const { historyOf, stateOn, finishKnown, dueDay } = reportTaskHistory({ baslangic: normalizedRequest.donem.baslangic, days, snapshotDay });
+      const histories = visibleTasks.map((task) => [task, historyOf(task, completedDay(task), transitions.get(task.id))]);
+      const stock = (day) => histories.reduce(([open, late], [task, history]) => {
+        const state = stateOn(task, history, day);
+        return [open + state[0], late + state[1]];
+      }, [0, 0]);
+      const completions = [
+        ...completedInPeriodTasks.map(completedDay),
+        ...(periodActivityAgg.liveTasks || []).filter((ref) => movedOutCompletedInPeriod.has(ref.taskId) || cappedOutCompletedInPeriod.has(ref.taskId))
+          .map((ref) => ref.completedInPeriodDay)
+      ];
+      const { baslangic } = normalizedRequest.donem;
+      const until = (list, day) => list.filter((value) => value && value >= baslangic && value <= day).length;
+      const series = (olcu, scope, start, value) => days.map((day) => ({
+        _metricKey: `${olcu}:${day}`, tur: 'olcu', kaynak: 'rota_task_analytics', olcu, deger: value(day), ...scope,
+        donem: { baslangic: start ?? day, bitis: day }, tamlik: 'complete'
+      }));
+      const dueDays = histories.map(([task, history]) => dueDay(task, history));
+      const [open, late] = stock(snapshotDay);
+      if (histories.every(([task, history]) => finishKnown(task, history)) && late === overdueTasks.length && open === openTasks.length) {
+        const stocks = new Map(days.map((day) => [day, stock(day)]));
+        chartMetrics.push([
+          ...series(REPORT_TREND_MEASURES.acik, commonScopeFields, null, (day) => stocks.get(day)[0]),
+          ...series(REPORT_TREND_MEASURES.geciken, commonScopeFields, null, (day) => stocks.get(day)[1])
+        ]);
+      }
+      if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {
+        chartMetrics.push([
+          ...series(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => until(dueDays, day)),
+          ...series(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day))
+        ]);
+      }
+    }
+
+    if (componentMeasures) {
+      chartMetrics.push(reportTimelineTasks(prioritizedTasks, snapshotDay).map((task) => ({
+        _metricKey: `timeline:${task.id}`, tur: 'olcu', kaynak: 'rota_task_analytics',
+        olcu: task.milestone ? REPORT_TIMELINE_MEASURES.kilometreTasi : REPORT_TIMELINE_MEASURES.gorev,
+        baslik: dataText(task.title, 160), deger: daysBetween(snapshotDay, task.targetFinish), ...commonScopeFields, kapsam: [projectLabelOf(task.projectId)],
+        donem: { baslangic: snapshotDay, bitis: task.targetFinish }, tamlik: snapshotCompleteness
+      })));
+    }
+
+    // Yönetici istediyse karşılaştırma tablosunun sayımları; yeni görev okuması yoktur, yalnızca birim boyutu sorumluları ister.
+    const comparisonRefs = compActivityAgg?.liveTasks || [];
+    const comparedProject = new Map(comparisonRefs.map((ref) => [ref.taskId, ref.completedProjectId]));
+    const deletedCompletions = (projectRows = []) => projectRows.flatMap((row) => Array(Number(row?.deletedCompleted || 0)).fill(row.projectId));
+    const comparedTasks = comparisonCompletedCount === null ? null : visibleTasks.filter((task) => comparisonCompletedIds.has(task.id));
+    // Görünür karakteri kalmayan birim adı boş sayılır.
+    const unitPeople = (task) => (taskFactsResult.assignees.get(task.id) || [])
+      .filter(({ sicil }) => !resolvedScope.allowedAssigneeSicils || (sicil != null && resolvedScope.allowedAssigneeSicils.has(Number(sicil))))
+      .map(({ sicil, unit, department, directorate }) => ({ sicil, path: [directorate, department, unit].map((name) => (name ? dataText(name.normalize('NFC'), 160).trim() : null)) }))
+      .filter(({ path }) => path.at(-1));
+    const managed = new Set([trustedSicil, ...(auth.scopeIdentities || [])].map(Number));
+    // Birimi, kullanıcının kendi ya da yönettiği kişiler dışından, yalnızca görevin projesi açık olduğu için bilinen görevler.
+    const projectUnitTaskIds = comparisons.includes('birim')
+      ? [...new Set([...openTasks, ...completedInPeriodTasks, ...(comparedTasks ?? [])])].filter((task) => unitPeople(task).some(({ sicil }) => !managed.has(Number(sicil)))).map((task) => task.id) : [];
+    const karsilastirmalar = comparisons.length ? reportComparisons({
+      boyutlar: comparisons,
+      acik: openTasks,
+      tamamlanan: completedInPeriodTasks,
+      onceki: comparedTasks,
+      kayitDisi: [...movedOutCompletedInPeriod.values(), ...cappedOutCompletedInPeriod.values(), ...deletedCompletions(periodActivityAgg.contributingProjects)],
+      oncekiKayitDisi: [
+        ...comparisonRefs.filter((ref) => movedOutCompletedInComparison.has(ref.taskId) || cappedOutCompletedInComparison.has(ref.taskId)).map((ref) => ref.completedProjectId),
+        ...deletedCompletions(compActivityAgg?.contributingProjects)
+      ],
+      gecikmeGunu: (task) => (isOverdue(task, snapshotDay) ? overdueDays(task, snapshotDay) : 0),
+      tamamlanmaGunu: (task) => task.actualFinish ?? completedDay(task),
+      projesi: (task, measure) => (measure === 'acik' ? task.projectId
+        : (measure === 'onceki' ? comparedProject : auditCompletedProjectByTaskId).get(task.id) || task.projectId),
+      projeAdi: projectLabelOf,
+      seciliProjeler: resolvedScope.projectIds,
+      birimleri: (task) => [...new Map(unitPeople(task)
+        .map(({ path }) => [path.map((name) => name ?? '').join(ORGANIZATION_PATH_SEPARATOR), path]))]
+        .map(([anahtar, [directorate, department, ad]]) => ({ anahtar, ad, ustler: [department, directorate] })),
+      tam: snapshotCompleteness === 'complete' && reportPeriodCompleteness === 'complete'
+        && (comparisonCompletedCount === null || comparisonPeriodCompleteness === 'complete')
+    }) : null;
 
     const activitySummaryItem = periodActivitySummary.events > 0
       ? {
@@ -1933,7 +2086,7 @@ export async function buildExecutiveReportEvidence({
           : resolvedScope.explicitTeam ? [resolvedScope.teamLabel] : [...normalizedRequest.kapsam.kimlikler];
 
     // 13. Kanonik paketi sınırlar içinde oluştur.
-    const evidencePackage = finalizeBoundedPackage({
+    const { evidencePackage, notes } = finalizeBoundedPackage({
       baseMeta: {
         istek: {
           rapor_turu: normalizedRequest.rapor_turu,
@@ -1962,7 +2115,8 @@ export async function buildExecutiveReportEvidence({
             : {}),
           ...(taskSelection ? { gorev_secimi: { oncelik: taskSelection.oncelik, odaklar: [...taskSelection.odaklar] } } : {})
         },
-        veri_ani: veriAni
+        veri_ani: veriAni,
+        karsilastirmalar
       },
       taskSelectionSummary,
       riskFloorCount: floorTasks.length,
@@ -1970,6 +2124,8 @@ export async function buildExecutiveReportEvidence({
       secondaryMetrics,
       trailingMetrics,
       breakdownMetrics,
+      breakdownDetails,
+      chartMetrics,
       activitySummaryItem,
       taskCandidates,
       noteCandidates,
@@ -2049,10 +2205,9 @@ export async function buildExecutiveReportEvidence({
       const allRevalidateTaskIds = [...expectedTaskProjects.keys()];
       if (allRevalidateTaskIds.length === 0) return;
       const currentVisible = new Map();
-      const chunkSize = 2000;
-      for (let offset = 0; offset < allRevalidateTaskIds.length; offset += chunkSize) {
+      for (let offset = 0; offset < allRevalidateTaskIds.length; offset += VISIBILITY_CHUNK) {
         effectiveSignal.throwIfAborted();
-        const chunk = allRevalidateTaskIds.slice(offset, offset + chunkSize);
+        const chunk = allRevalidateTaskIds.slice(offset, offset + VISIBILITY_CHUNK);
         const found = await turn.sql(effectiveSignal, (executor) => readVisibleTasks(executor, activeScope, chunk));
         for (const [taskId, info] of found.entries()) {
           currentVisible.set(taskId, info);
@@ -2084,6 +2239,21 @@ export async function buildExecutiveReportEvidence({
       }
     }
 
+    // Görevlerin başka projedeyken yazılmış kayıtları: taslak okunurken o proje kapanmışsa rapora giren sonuç onlarsız yeniden hesaplanır.
+    const windows = [[normalizedRequest.donem, auditCompletedInPeriodIds], ...(comparisonCompletedCount === null ? [] : [[normalizedRequest.karsilastirma_donemi, auditCompletedInComparisonIds]])];
+    const taskEvidenceIds = new Map(evidencePackage.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ gorev, id }) => [gorev, id]));
+    const drawn = new Set(evidencePackage.kanitlar.map(({ olcu }) => olcu));
+    const formerProjects = formerProjectRecords({
+      tasks: visibleTasks.filter(({ id }) => transitions.get(id)?.records.length).map((task) => ({
+        task, completed: completedDay(task), records: transitions.get(task.id).records,
+        counted: windows.map(([{ baslangic, bitis }, audited]) => !audited.has(task.id) && !task._postCutoffModified
+          && task.status === 'done' && task.actualFinish >= baslangic && task.actualFinish <= bitis),
+        notes: notes.filter(({ _taskId }) => _taskId === task.id), evidenceId: taskEvidenceIds.get(task.id)
+      })),
+      charts: { stock: drawn.has(REPORT_TREND_MEASURES.acik), due: drawn.has(REPORT_TREND_MEASURES.termin) },
+      baslangic: normalizedRequest.donem.baslangic, days, snapshotDay, period: normalizedRequest.donem
+    });
+
     const renderedProjectCodes = new Set(scopeCodes);
     for (const item of evidencePackage.kanitlar) {
       if (item.tur === 'olcu') for (const code of item.kapsam ?? []) renderedProjectCodes.add(code);
@@ -2094,9 +2264,10 @@ export async function buildExecutiveReportEvidence({
       sicil: trustedSicil,
       authorizationEpoch: initialEpoch,
       consent: consentAtStart,
+      ...(detectAdditions ? { hasAdditions } : {}),
       ...(resolvedScope.personScopeOrdinal ? { personScopeOrdinal: resolvedScope.personScopeOrdinal } : {}),
       projectAccessLevels: Object.freeze(
-        [...projects.values()].map((project) => Object.freeze({
+        [...projects.values()].sort((left, right) => compareAscii(left.projectId, right.projectId)).map((project) => Object.freeze({
           projectId: project.projectId,
           level: project.accessLevel === 'FULL' ? 'FULL' : (project.readGrant ? 'READ' : 'PARTIAL')
         }))
@@ -2104,6 +2275,14 @@ export async function buildExecutiveReportEvidence({
       projectLabels: Object.freeze(Object.fromEntries([...allPackageProjects.values()]
         .map((project) => [projectLabelOf(project.projectId), project.name])
         .filter(([code, name]) => name && renderedProjectCodes.has(code)))),
+      disclosure: Object.freeze({
+        people: peopleFingerprint(auth, scope),
+        projects: Object.freeze([...allPackageProjects.keys()].map((projectId) => Object.freeze({ projectId, rank: projectRank(scope, projectId) }))),
+        formerProjects,
+        selectedProjectIds: Object.freeze([...resolvedScope.projectIds]),
+        taskIds: Object.freeze([...expectedTaskProjects.keys()]),
+        ...(projectUnitTaskIds.length && karsilastirmalar?.gruplar.some(({ boyut }) => boyut === 'birim') ? { projectUnitTaskIds: Object.freeze(projectUnitTaskIds) } : {})
+      }),
       stats: Object.freeze(turn.stats())
     });
 
@@ -2129,6 +2308,71 @@ export async function buildExecutiveReportEvidence({
   } finally {
     taskFactsResult = null;
     noteCollection = null;
+    deadline.dispose();
+  }
+}
+
+/** Kimlik, yönetici rolleri ve yönetim kadrosu; proje ve görev hakları ayrı denetlenir. */
+function peopleFingerprint(auth, scope) {
+  return authorizationFingerprint(auth, scope, { projectIds: [], taskIds: [] });
+}
+
+function projectRank(scope, projectId) {
+  const access = projectAccess(scope, projectId);
+  if (!access) return 0;
+  if (access.accessLevel === 'FULL') return PROJECT_ACCESS_RANK.FULL;
+  return access.readGrant ? PROJECT_ACCESS_RANK.READ : PROJECT_ACCESS_RANK.PARTIAL;
+}
+
+/**
+ * Daha önce toplanmış kanıtın tamamı güncel yetkiyle hâlâ görülebilir mi? Kayıtların değişmesi ya da silinmesi ve
+ * yetkinin genişlemesi yanıtı etkilemez. Yönetim kadrosu değiştiyse, kanıttaki bir projenin erişim düzeyi düştüyse,
+ * bir proje kapandıysa ya da kanıttaki bir görev artık görünmüyorsa `false` döner. Kısmi erişim yalnızca görünen
+ * görevlerden doğar ve silinmiş görevin projesi hiç açık olmayabilir: bu projelerde kararı görevlerin görünürlüğü verir.
+ * Birim karşılaştırması, kullanıcının yönetmediği sorumluların birimini de yazar: görev bu kimlikleri artık göstermeyen
+ * bir projeye taşındıysa kanıt görünür sayılmaz.
+ *
+ * @param {object} input
+ * @param {object} input.disclosure - `buildExecutiveReportEvidence` sunucu bağlamındaki `disclosure`.
+ * @returns {Promise<boolean>}
+ */
+export async function isReportEvidenceVisible({
+  disclosure, sicil, now = new Date(), signal = null, toolLimits = {}, getPool, loadAuthorization, gate, clock = () => performance.now()
+}) {
+  const limits = { ...TOOL_LIMITS, maxToolPhaseMs: REPORT_EVIDENCE_TIMEOUT_MS, ...toolLimits };
+  const deadline = createAiDeadline({ timeoutMs: limits.maxToolPhaseMs, parentSignal: signal, now: clock });
+  try {
+    const turn = createToolTurnContext({
+      sicil, now, limits, clock,
+      ...(getPool ? { getPool } : {}),
+      ...(loadAuthorization ? { loadAuthorization } : {}),
+      ...(gate ? { gate } : {})
+    });
+    const visible = async ({ auth, scope }) => {
+      if (peopleFingerprint(auth, scope) !== disclosure.people
+        || disclosure.projects.some(({ projectId, rank }) => rank > PROJECT_ACCESS_RANK.PARTIAL && projectRank(scope, projectId) < rank)) return false;
+      const partial = new Set(disclosure.projects.filter(({ rank }) => rank <= PROJECT_ACCESS_RANK.PARTIAL).map(({ projectId }) => projectId));
+      const required = new Set([...disclosure.selectedProjectIds, ...disclosure.projects.map(({ projectId }) => projectId)].filter((projectId) => !partial.has(projectId)));
+      const { projectIds: former, dependsOn } = disclosure.formerProjects;
+      const result = await turn.sql(deadline.signal, (executor) => readReportVisibility(executor, scope, {
+        projectIds: [...required], partialProjectIds: [...partial], formerProjectIds: former, taskIds: disclosure.taskIds, unitTaskIds: disclosure.projectUnitTaskIds ?? []
+      }));
+      if (!result.visible) return false;
+      // Eski projenin denetim kayıtları okuma erişimiyle okunur; kapananların kayıtları olmadan sonuç değişiyorsa taslak kapanır.
+      const closed = new Set(former.filter((projectId) => !result.openFormerProjectIds.has(projectId)));
+      return !closed.size || !dependsOn(closed);
+    };
+    // Yetki okuma sırasında değişirse olumlu da olumsuz da sonuç geçersizdir: denetim yeni yetkiyle bir kez yinelenir,
+    // yine değişirse kapalı reddedilir.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const authorization = await turn.revalidateAuthorization(deadline.signal);
+      const epoch = turn.authorizationEpoch();
+      const result = await visible(authorization);
+      await turn.revalidateAuthorization(deadline.signal);
+      if (turn.authorizationEpoch() === epoch) return result;
+    }
+    return false;
+  } finally {
     deadline.dispose();
   }
 }

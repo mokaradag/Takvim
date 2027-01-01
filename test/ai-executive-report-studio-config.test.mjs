@@ -36,7 +36,7 @@ test('yapılandırma: varsayılanlar kanonik dört katmana çevrilir ve geçen h
   const result = validateStudioConfig(base(), { now: NOW });
   assert.equal(result.sema, '4i-studyo-1');
   assert.deepEqual(result.istek.donem, { baslangic: '2026-11-23', bitis: '2026-11-29', ad: 'geçen hafta', gun_sayisi: 7 });
-  assert.deepEqual(result.yazim, { kapali_bolumler: [], editoryal: { hedef_kitle: 'ust_yonetim', uslup: 'analitik' }, model: 'otomatik' });
+  assert.deepEqual(result.yazim, { kapali_bolumler: [], editoryal: { hedef_kitle: 'ust_yonetim', uslup: 'analitik' }, model: 'dengeli' });
   assert.deepEqual(result.sunum, { gorseller: 'temel', kapak: 'koyu', ekler: true });
   assert.deepEqual(result.kunye, {});
   assert.ok(Object.isFrozen(result) && Object.isFrozen(result.yazim) && Object.isFrozen(result.sunum));
@@ -91,10 +91,13 @@ test('yapılandırma: yalnızca isteğe bağlı bölümler kapatılabilir; zorun
 });
 
 test('yapılandırma: kapak, sunum ve model seçimi yalnızca kapalı listeden alınır', () => {
-  const result = validateStudioConfig(base({ sunum: { gorseller: 'ayrintili', kapak: 'acik', ekler: false }, yazim: { model: 'otomatik' } }), { now: NOW });
+  const result = validateStudioConfig(base({ sunum: { gorseller: 'ayrintili', kapak: 'acik', ekler: false }, yazim: { model: 'guclu' } }), { now: NOW });
   assert.deepEqual(result.sunum, { gorseller: 'ayrintili', kapak: 'acik', ekler: false });
-  assert.equal(result.yazim.model, 'otomatik');
-  assert.throws(() => validateStudioConfig(base({ yazim: { model: 'yuksek_kalite' } }), { now: NOW }), StudioConfigError);
+  assert.equal(result.yazim.model, 'guclu');
+  assert.equal(validateStudioConfig(base({ yazim: { model: 'otomatik' } }), { now: NOW }).yazim.model, 'guclu');
+  for (const model of ['report.writer', 'chat.tools', '']) {
+    assert.throws(() => validateStudioConfig(base({ yazim: { model } }), { now: NOW }), StudioConfigError);
+  }
   for (const sunum of [{ kapak: 'turuncu' }, { gorseller: 'tam' }, { ekler: 'evet' }]) {
     assert.throws(() => validateStudioConfig(base({ sunum }), { now: NOW }), StudioConfigError);
   }
@@ -198,7 +201,7 @@ test('istemci ön denetimi: kapsamsız yapılandırma üretilemez; aynı yapıla
   assert.equal(missing.ok, false);
   const ready = { ...defaultStudioConfig(), istek: { ...defaultStudioConfig().istek, kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
   assert.equal(preflightStudioConfig(ready, { now: NOW }).ok, true);
-  const reordered = { kunye: {}, sunum: { kapak: 'koyu', ekler: true, gorseller: 'temel' }, yazim: ready.yazim, istek: ready.istek, sema: ready.sema };
+  const reordered = { kunye: {}, sunum: { karsilastirma_tablosu: ['proje'], kapak: 'koyu', ekler: true, grafik_olcusu: 'uyarlanir', gorseller: 'temel' }, yazim: ready.yazim, istek: ready.istek, sema: ready.sema };
   assert.equal(sameStudioConfig(ready, reordered), true);
   const withClosedSections = { ...ready, yazim: { ...ready.yazim, kapali_bolumler: ['riskler', 'oncelikler'] } };
   assert.equal(sameStudioConfig(withClosedSections, { ...withClosedSections, yazim: { ...withClosedSections.yazim, kapali_bolumler: ['oncelikler', 'riskler'] } }), true);

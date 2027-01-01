@@ -2,7 +2,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useAppState } from '../../state/AppStateProvider';
 import { useTaskActions } from '../../state/hooks';
-import { resolveTaskMutationAccess } from '../../state/projectWritePolicy.js';
+import { indexedTaskAccess, resolveTaskMutationAccess } from '../../state/projectWritePolicy.js';
 import { taskEditorPatch } from '../../state/taskEditorCommit.js';
 import { taskPersonnelScope } from '../../state/taskPersonnelScope.js';
 import { assigneeCandidates } from '../task-detail/assigneeSearch.js';
@@ -28,11 +28,12 @@ export function useQuickAssign() {
     () => ({ tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars }),
     [tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars]
   );
+  const lookup = useMemo(() => indexedTaskAccess(access), [access]);
   const canAssign = useCallback((task) => {
-    const result = resolveTaskMutationAccess(access, task.id, {});
+    const result = lookup(task.id);
     return Boolean(result.ok && result.canManageAssignees
       && ((task.assigneeIds || []).length || (!task.assigneeCount && !task.sorumlu?.length)));
-  }, [access]);
+  }, [lookup]);
 
   // Aday kümesi yalnızca kapsamlı ve kapsamsız iki türdür; her satır için yeniden kurulmaz.
   const scopeFor = useCallback((task) => {
@@ -62,19 +63,20 @@ export function useQuickAssign() {
     return canAssign(task) && (!scope || (ids.length > 0 && ids.every((id) => scope.has(id))))
       && resolveTaskMutationAccess(access, task.id, { assigneeIds: ids }).ok;
   };
+  /** Kayıt gerçekten yapıldıysa `true`, yapılmadıysa `false`, yapılıp yapılmadığı bilinmiyorsa `null` döner. */
   const save = async (taskId, expected, assigneeIds, message, allowUndo = false) => {
     const task = tasks.find((item) => item.id === taskId);
-    if (running.current) return;
+    if (running.current) return false;
     const current = (task?.assigneeIds || []).map(String);
     if (!task || current.length !== expected.length || !current.every((id) => expected.includes(id))
       || !permitted(task, assigneeIds)) {
       setNotice({ text: 'Sorumlular veya atama yetkisi değişti. Güncel görevi kontrol edin.', failed: true });
-      return;
+      return false;
     }
     const patch = taskEditorPatch(task, taskAssigneeMutationPatch(task, people, assigneeIds));
     if (!patch.assigneeIds) {
       setNotice({ text: 'Sorumlu değişikliği doğrulanamadı.', failed: true });
-      return;
+      return false;
     }
     running.current = true;
     setBusy(true);
@@ -84,6 +86,7 @@ export function useQuickAssign() {
       setNotice(result?.ok
         ? { text: message, taskId, expected: assigneeIds, previous: allowUndo ? current : null }
         : { text: result?.error?.message || 'Sorumlu değişikliği kaydedilemedi.', failed: true });
+      return result?.error?.code === 'DATABASE_UNAVAILABLE' ? null : Boolean(result?.ok);
     } finally {
       running.current = false;
       setBusy(false);
@@ -99,9 +102,10 @@ export function useQuickAssign() {
   const assign = (task, personId, fromId = null) => {
     const current = (task.assigneeIds || []).map(String);
     const next = fromId == null ? [...current, String(personId)] : current.map((id) => (id === String(fromId) ? String(personId) : id));
-    const name = people.find((person) => String(person.id) === String(personId))?.name || personId;
+    const label = people.find((person) => String(person.id) === String(personId))?.name || personId;
+    const name = people.filter((person) => person.name === label).length > 1 ? `${label} (${personId})` : label;
     return save(task.id, current, next, `“${task.task}” ${name} üzerine ${fromId == null ? 'atandı' : 'devredildi'}.`, true);
   };
 
-  return { canAssign, optionsFor, assign, busy, notice: notice && { ...notice, undo }, dismiss: () => setNotice(null) };
+  return { canAssign, optionsFor, candidatesFor: candidateOptions, assign, busy, notice: notice && { ...notice, undo }, dismiss: () => setNotice(null) };
 }

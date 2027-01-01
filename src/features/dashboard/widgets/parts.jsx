@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TaskTablePagination, useTaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
 import { Icons } from '../../../components/icons.jsx';
 import { HoverListCard } from '../../../components/ui-extras.jsx';
@@ -142,7 +142,7 @@ export function TaskMark({ title, items, find, summary, label, className = '', s
       summary={summary}
       hideListHead
       emptyText="Bu kümede görev yok."
-      onViewAll={(opener) => openDetail(title, items, opener, find)}
+      onViewAll={(opener, shown) => openDetail(title, shown, opener, find)}
       renderItem={(task, index, close) => <TaskLine key={task.id} task={task} onActivate={close} />}
     >
       <button type="button" aria-label={label} tabIndex={tabIndex} style={buttonStyle}>{children}</button>
@@ -197,4 +197,31 @@ export function rowSegment(rows, row, segmentsOf, id) {
   if (!current) return [];
   const segment = segmentsOf(current).find((item) => item.id === id);
   return segment ? { title: `${current.name ?? current.label}: ${segment.label}`, items: segment.items } : [];
+}
+
+/** Açıklamanın öğeleri: `[işaret, ad, koşul?]`. Çizimde bulunmayan işaret yazılmaz; hiçbiri yoksa `null`. */
+export function drawnLegend(items, model) {
+  const drawn = items?.filter(([, , applies]) => !applies || applies(model));
+  return drawn?.length ? drawn : null;
+}
+
+const sameDrawn = (left, right) => left === right || (Array.isArray(left) && left.length === right?.length && left.every((item, index) => item === right[index]));
+
+/** Görünüm, modelinin gerçekten çizdiği bölümünü (ör. sığan satırlar, gösterilen hafta sayısı) buradan bildirir. */
+export const DrawnPartContext = createContext(null);
+export function useDrawnPart(name, value) {
+  const report = useContext(DrawnPartContext);
+  useLayoutEffect(() => {
+    report?.((current) => (current && sameDrawn(current[name], value) ? current : { [name]: value }));
+  }, [report, name, value]);
+}
+
+/** Açıklama, görünüm çizdiği bölümü bildirdiyse modelin bütününe değil o bölüme bakar: `[açıklama, bildiren işlev]`. */
+export function useDrawnLegend(items, model) {
+  const [part, report] = useState(null);
+  return [useMemo(() => drawnLegend(items, part ? { ...model, ...part } : model), [items, model, part]), report];
+}
+
+export function Legend({ items }) {
+  return <ul className="widget-legend">{items.map(([key, label]) => <li key={key}><i className={`viz-key ${key}`} aria-hidden="true" />{label}</li>)}</ul>;
 }

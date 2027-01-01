@@ -43,7 +43,8 @@ export const EVIDENCE_KINDS = Object.freeze({
   recurrence: 'Tekrar serisi',
   calendar: 'Çalışma takvimi',
   outlook: 'Outlook teslim durumu',
-  'data-quality': 'Plan veri kalitesi'
+  'data-quality': 'Plan veri kalitesi',
+  forecast: 'Akış öngörüsü'
 });
 
 const ENTITY_TYPES = new Set(['task', 'project', 'person', 'portfolio', 'user']);

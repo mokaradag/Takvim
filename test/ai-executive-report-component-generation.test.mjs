@@ -220,7 +220,9 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     assert.match(messages.at(-1).content, /Grafikte bu ölçüleri ancak yeni bir değer/u);
     assert.match(messages[0].content, /Yönetici değerlendirmesinde yalnızca o bölümde izinli.*Önceliklerde yalnızca o bölümde izinli/u);
     assert.match(messages.at(-1).content, /Paralel ve kısa öğeleri madde ile ver/u);
-    for (const kind of composition.REPORT_CHART_KINDS) assert.ok(messages.at(-1).content.includes(`"${kind}"`), kind);
+    // Yığılmış alan ve zaman çizelgesi yazara önerilmez.
+    assert.deepEqual(composition.REPORT_SERVER_CHART_KINDS, ['yigilmis_alan', 'zaman_cizelgesi']);
+    for (const kind of composition.REPORT_CHART_KINDS) assert.equal(messages.at(-1).content.includes(`"${kind}"`), !composition.REPORT_SERVER_CHART_KINDS.includes(kind), kind);
     assert.match(messages.at(-1).content, /toplam en çok 12 bileşen/u);
     assert.ok(messages.at(-1).content.includes('[a-z][a-z0-9_]{0,23}'));
     const blocks = freeBlocks(view);
@@ -318,9 +320,9 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
     assert.deepEqual(numbers('Tablo'), expected('Tablo'), 'tablo numaraları Stüdyo ile aynı');
     assert.deepEqual(numbers('Şekil'), expected('Şekil'), 'şekil numaraları Stüdyo ile aynı');
     // Kanonik stilde kartlar açık görev dağılımını gösterdiğinden sunucu Şekil 1'i çizmez; proje tablosunu yineleyen
-    // grafik düştüğünden tek bileşen şekli Şekil 1 olur.
+    // grafik düştüğünden geriye modelin sütun grafiği ile sunucunun zaman çizelgesi kalır.
     assert.equal(view.sunum.sekil1, null);
-    assert.deepEqual(expected('Şekil'), [1], 'bileşen şekli numaralanır');
+    assert.deepEqual(expected('Şekil'), [1, 2], 'bileşen şekilleri numaralanır');
     assert.deepEqual(expected('Şekil'), expected('Şekil').map((_, index) => index + 1), 'numaralar kesintisiz');
     assert.ok(texts.some((text) => text.startsWith('Tablo') && text.includes('Proje bazında dönemde tamamlanan görevler')));
     assert.ok(texts.some((text) => /yalnızca yetkili görünür görevleri yansıtır/u.test(text)), 'kısmi görünürlük notu');
@@ -338,8 +340,9 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
     const charts = [...document.entries.keys()].filter((name) => /^word\/charts\/chart-bilesen\d+\.xml$/u.test(name));
     assert.equal(charts.length, freeBlocks(view).filter((block) => block.tur === 'grafik').length);
     const chartKinds = charts.map((name) => document.entries.get(name).toString('utf8'));
-    // Az veriye çizgi grafik ve Tablo 1'i yineleyen yatay çubuk eklenmez: belgede yalnızca sütun grafik vardır.
-    assert.deepEqual(chartKinds.map((xml) => /<c:barDir val="(\w+)"\/>/u.exec(xml)?.[1] ?? (xml.includes('<c:lineChart>') ? 'cizgi' : '?')), ['col'], 'yalnızca sütun grafik');
+    // Az veriye çizgi grafik ve Tablo 1'i yineleyen yatay çubuk eklenmez: belgede sütun grafik ve zaman çizelgesi vardır.
+    assert.deepEqual(freeBlocks(view).filter((block) => block.tur === 'grafik').map((block) => block.veri.cizim), ['cubuk', 'zaman_cizelgesi']);
+    assert.deepEqual(chartKinds.map((xml) => /<c:barDir val="(\w+)"\/>/u.exec(xml)?.[1] ?? (xml.includes('<c:lineChart>') ? 'cizgi' : '?')), ['col', 'bar']);
     const body = paragraphs(document.xml).map((paragraph) => paragraph.text).join('\n');
     for (const secret of ['GİZLİ-BAŞLIK-GRAFİK', 'GİZLİ-METİN-VURGU', 'GİZLİ-BAŞLIK-TABLO', 'GİZLİ-BAŞLIK-BOS']) assert.equal(body.includes(secret), false, secret);
     assert.ok(body.includes('Karar ihtiyacı'), 'vurgu kutusu etiketi');
@@ -745,7 +748,7 @@ test('Word yalnızca taslağın bileşenlerini ve planın görsel sunumunu kabul
     const aliased = writeOoxmlPackage([...alias]);
     validateExecutiveReportTemplate(aliased, style);
     const aliasedXml = readZipEntries(render({ template: aliased }).buffer).get('word/document.xml').toString('utf8');
-    assert.match(aliasedXml, /<b:pPr><w:pStyle w:val="Caption"\/><w:keepNext\/><w:ind w:left="2031" w:right="2031"\/><\/b:pPr>/u);
+    assert.match(aliasedXml, /<b:pPr><w:pStyle w:val="Caption"\/><w:keepNext\/><w:ind w:left="2031" w:right="2031"\/><w:contextualSpacing\/><\/b:pPr>/u);
     const custom = structuredClone(style);
     custom.sablon.belge_ozellikleri.bilginbilesensayisi = 'Örnek';
     const props = parts.get('docProps/custom.xml').toString('utf8');
@@ -902,7 +905,8 @@ test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıc�
     assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg)), true);
     assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari)), true, 'tek grafikte yinelenen gönderge');
     assert.equal(composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari).has(olcu.kanitlar.join('/')), false);
-    legacy.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [component];
+    // Sunucunun tamamladığı grafikler çıkarılır; belgede yalnızca kayıtlı grafik kalır.
+    for (const section of legacy.bolumler) section.bilesenler = section.kimlik === 'faaliyetler' ? [component] : [];
     entry.draft = bindReportDraft(legacy, entry.plan, pkg);
     delete entry.duzenKimlikleri;
     const opened = await svc.readStudioDraft({ deps, draftId: view.kimlik });
@@ -1275,7 +1279,7 @@ test('model ters sırada yazsa bile yinelenen kart planın ilk bölümünde kal�
   await withStudioStack({ gateway }, async ({ deps }) => {
     const view = await generate(deps, config());
     assert.deepEqual(componentIssues(view).map(({ kod }) => kod), ['TEKRAR']);
-    assert.deepEqual(freeBlocks(view).map(({ kimlik }) => kimlik), ['one_cikan_gelismeler:gosterge_karti.1']);
+    assert.deepEqual(freeBlocks(view).map(({ kimlik }) => kimlik), ['one_cikan_gelismeler:gosterge_karti.1', 'oncelikler:grafik.1'], 'ikinci öğe sunucunun zaman çizelgesidir');
   });
 });
 

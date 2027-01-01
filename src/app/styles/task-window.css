@@ -130,6 +130,9 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
 }
 
 .task-window-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 0 10px;
   border: 0;
   background: none;

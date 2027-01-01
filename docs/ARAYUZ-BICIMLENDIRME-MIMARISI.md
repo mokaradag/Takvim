@@ -51,7 +51,7 @@ Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosya
 | Görev penceresi | `src/app/styles/task-window.css` |
 | Ayarlar (`.settings*`, `.set-row*`, `.layout-options`) | `src/app/styles/settings.css` |
 | Sistem Yönetimi konsolu (`.sysadmin-*`) | `src/app/styles/system-admin.css` |
-| Yapışkan çalışma alanı şeritleri (`.workspace-sticky`) | `src/app/styles/features.css` |
+| Yapışkan çalışma alanı şeritleri (`.workspace-sticky`, `.page-top`) | `src/app/styles/features.css` |
 | Yeni görev penceresi (`.task-composer`, `.composer-*`) | `src/app/styles/task-editor.css` |
 | Karşılama, veri kaynağı seçimi, günün özeti (`.stage*`, `.brief-*`) | `src/app/styles/stage.css` |
 | Ortak bileşen çerçeveleri | `src/app/styles/components.css` |
@@ -112,6 +112,8 @@ Tablonun ana öğe olduğu sayfalar olağan yükseklikte `.content` öğesini do
 **Tek dikey kaydırma.** Her sayfada ana içerik tek bir yüzeyde dikey kayar. Rehber konu listesi, makaleden bağımsız gezilebilir. İki yüzey kardeştir ve belgenin kendisi kaymaz. Kaydıran yüzey `position: relative` taşır: taşımazsa içindeki mutlak öğeler (ekran okuyucu metni, gizli girdi) yüzeyin dışından konum alır, kırpılmaz ve belgeyi uzatarak ikinci bir kaydırma çubuğu doğurur. Çözüm sayfaya `overflow: hidden` vermek değildir. Kural bütün sayfa ve yerleşimlerde `node scripts/kurumsal-arayuz-kabul.mjs <çıktı> kaydirma` ile ölçülür.
 
 Raporlar ve Talepler ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar'ın sekmeleri ile süzgeçleri tek yapışkan şerittedir (`.report-bar`); dar ekranda şerit sarılır ve çalışma alanında okumaya yetecek yer bırakmıyorsa normal akışa döner.
+
+Ana sayfa, Raporlar'ın Çözümleme sekmesi ve Karar Destek üst alanlarını `StickyTop` (`src/components/StickyTop.jsx`) ile sabitler. Bileşen yeni bir kaydırma alanı açmaz; sayfanın tek kaydırıcısı `.content` olarak kalır. Ölçülen yükseklik `.content` öğesine `--page-top-height` olarak yazılır: `scroll-padding-top` ile klavye odağı, yandaki bileşen paneli ise yapışma sınırı olarak bu değeri kullanır. Alan sayfanın yarısından fazlasını kaplıyorsa `data-fits="false"` olur ve sayfayla birlikte kayar.
 
 Sistem Yönetimi her sekmede dikey kaydırmayı `.sysadmin-panel` öğesine devreder. Sağlık şeridi ve sekme listesi bu kaydırma alanının dışında, küçülmeyen kardeş öğeler olarak kalır. Panel odaklanabilir ve sekme değişiminde yeniden kurulur; önceki sekmenin kaydırma konumu yeni sekmenin başlığını gizlemez.
 

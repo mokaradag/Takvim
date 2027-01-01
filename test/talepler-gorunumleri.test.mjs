@@ -9,9 +9,11 @@ function RequestsWithBell(props) {
   return createElement(Fragment, null, createElement(ScheduleRequestsView, props), createElement(ScheduleRequestCenter));
 }
 const { ScheduleRequestsView } = await import('../src/features/schedule-change/ScheduleRequestsView.jsx');
-const { resolveRequestsView } = await import('../src/features/schedule-change/requestsViews.js');
+const { AssignmentCoordinationView } = await import('../src/features/assignment-coordination/AssignmentCoordinationView.jsx');
+const { resolveRequestGrouping, resolveRequestsView } = await import('../src/features/schedule-change/requestsViews.js');
 const { scheduleImpact } = await import('../src/features/schedule-change/requestImpact.js');
-const { requestInboxRow, requestTime } = await import('../src/features/schedule-change/requestInboxPresentation.js');
+const { RequestList } = await import('../src/features/schedule-change/RequestList.jsx');
+const { groupRequestRows, requestInboxRow, requestTime } = await import('../src/features/schedule-change/requestInboxPresentation.js');
 const { datePresetRange, dateMatchesFilter } = await import('../src/components/dateMatchesFilter.js');
 
 const response = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -513,4 +515,81 @@ test('okundu yinelemesi başarılı olunca yalnız ilgili satırın işareti kal
   click(button('Okundu işaretini yinele', view.host));
   await loaded();
   assert.deepEqual(view.rows().map((row) => row.hasAttribute('data-unread')), [false, true]);
+});
+
+/* ── Atama koordinasyonu: gelen kutusunun grupları ───────────── */
+
+const GRUP_BUGUN = new Date('2026-10-15T15:00:00+03:00');
+const GRUP_KAYITLARI = [
+  coordination('eski', { createdAt: '2026-10-05T09:00:00+03:00', requesterName: 'Çiğdem Işık', requesterSicil: '201' }),
+  coordination('yeni', { createdAt: '2026-10-15T09:00:00+03:00', requesterName: 'Ömer Şahin', requesterSicil: '202', actionable: false, status: 'APPROVED' }),
+  coordination('dun', { createdAt: '2026-10-14T23:30:00+03:00', requesterName: 'Çiğdem Işık', requesterSicil: '201', actionable: false, status: 'APPROVED' }),
+  coordination('giden', { createdAt: '2026-10-14T08:00:00+03:00', isRequester: true, requesterName: 'Ben', requesterSicil: '1', assigneeName: 'Ömer Şahin', assigneeSicil: '202', actionable: false }),
+  coordination('gunsuz', { createdAt: null, requesterName: '', requesterSicil: '', actionable: false })
+];
+
+test('kayıtlar güne göre en yeni günden, kişiye göre talebin öteki ucuna göre gruplanır', () => {
+  const rows = GRUP_KAYITLARI.map(requestInboxRow);
+  const shape = (grouping) => groupRequestRows(rows, grouping, GRUP_BUGUN).map((group) => [group.label, group.rows.map((row) => row.item.id)]);
+  assert.deepEqual(shape('gun'), [['Kararınızı bekliyor', ['eski']], ['Bugün', ['yeni']], ['Dün', ['dun', 'giden']], ['Tarihi bilinmeyen', ['gunsuz']]]);
+  assert.deepEqual(shape('kisi'), [['Ömer Şahin', ['yeni', 'giden']], ['Çiğdem Işık', ['eski', 'dun']], ['Adı bilinmeyen kişi', ['gunsuz']]]);
+  assert.deepEqual(['gun', 'kisi', 'yok', 'baska', undefined].map(resolveRequestGrouping), ['gun', 'kisi', 'yok', 'gun', 'gun']);
+});
+
+test('sonuçlanan kayıt karar gününde durur; aynı adlı kişilerin grupları sicille ayrılır', () => {
+  const rows = [
+    coordination('eski-karar', { createdAt: '2026-10-01T09:00:00+03:00', decidedAt: '2026-10-15T10:20:00+03:00', status: 'APPROVED', actionable: false, requesterName: 'Ayşe Yılmaz', requesterSicil: '301' }),
+    coordination('dunku', { createdAt: '2026-10-14T09:00:00+03:00', decidedAt: '2026-10-14T11:00:00+03:00', status: 'APPROVED', actionable: false, requesterName: 'Ayşe Yılmaz', requesterSicil: '302' }),
+    coordination('tek', { createdAt: '2026-10-13T09:00:00+03:00', status: 'APPROVED', actionable: false, requesterName: 'Ömer Şahin', requesterSicil: '202' })
+  ].map(requestInboxRow);
+  const shape = (grouping) => groupRequestRows(rows, grouping, GRUP_BUGUN).map((group) => [group.label, group.rows.map((row) => row.item.id)]);
+  assert.deepEqual(shape('gun').slice(0, 2), [['Bugün', ['eski-karar']], ['Dün', ['dunku']]]);
+  assert.deepEqual(shape('kisi'), [['Ayşe Yılmaz (301)', ['eski-karar']], ['Ayşe Yılmaz (302)', ['dunku']], ['Ömer Şahin', ['tek']]]);
+});
+
+test('koordinasyon gelen kutusu gruplanır, grup kapanır; önizleme ekrandaki ilk kaydı açar', async (t) => {
+  window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  t.mock.method(globalThis, 'fetch', async (address) => {
+    const id = new URL(String(address), 'http://localhost').searchParams.get('coordinationId');
+    return response(id ? { record: GRUP_KAYITLARI.find((item) => item.id === id) } : { items: GRUP_KAYITLARI, total: 5, page: 0, pageSize: 25, counts: { all: 5 } });
+  });
+  const chosen = [];
+  const view = mountDom(AssignmentCoordinationView, { view: 'kutu', grouping: 'kisi', onGroupingChange: (value) => chosen.push(value) }, {
+    projects: [], people: [], tasks: [], calendars: [], assignmentCoordinations: [], workspace: { tasks: [], projects: [], wbs: [] }, session: { dataMode: 'actual' },
+    dataLifecycle: {}, actions: { markNotifications: async () => ({ ok: true }) }
+  });
+  t.after(() => { view.unmount(); delete window.matchMedia; });
+  await loaded();
+  const heads = () => [...view.host.querySelectorAll('.request-list h3 > button')];
+  const visible = () => [...view.host.querySelectorAll('.request-list ul:not([hidden]) .request-row')].length;
+  assert.deepEqual(heads().map((node) => node.querySelector('span').textContent), ['Ömer Şahin', 'Çiğdem Işık', 'Adı bilinmeyen kişi']);
+  assert.equal(heads()[1].querySelector('small').textContent, '2 kayıt, 1 karar bekliyor');
+  assert.match(view.host.querySelector('.request-pane').textContent, /Görev yeni/);
+  assert.equal(visible(), 5);
+  click(heads()[1]);
+  assert.equal(heads()[1].getAttribute('aria-expanded'), 'false');
+  assert.equal(visible(), 3);
+  click(heads()[1]);
+  assert.equal(visible(), 5);
+  click(button('Gün', view.host.querySelector('[aria-label="Gruplama"]')));
+  assert.deepEqual(chosen, ['gun']);
+  // Kendiliğinden açılan kayıt gruplama değişince yerinde kalır, kapalı gruba tıklanmadan geçilince grup açılır.
+  view.render({ view: 'kutu', grouping: 'gun', onGroupingChange() {} });
+  await loaded();
+  assert.match(view.host.querySelector('.request-pane').textContent, /Görev yeni/);
+  assert.equal(heads()[0].querySelector('span').textContent, 'Kararınızı bekliyor');
+});
+
+test('sıradaki talep kapalı gruptaysa grup açılır', async (t) => {
+  const items = [dateRequest('1', { requesterName: 'Çiğdem Işık', requesterSicil: '201' }), dateRequest('2', { requesterName: 'Ömer Şahin', requesterSicil: '202' })];
+  const rows = items.map(requestInboxRow);
+  const list = (openKey) => ({ rows, openKey, grouping: 'kisi', label: 'Talepler', onOpen() {} });
+  const view = mountDom(RequestList, list(rows[0].key));
+  t.after(() => view.unmount());
+  const states = () => [...view.host.querySelectorAll('h3 > button')].map((node) => node.getAttribute('aria-expanded'));
+  const second = [...view.host.querySelectorAll('h3 > button')].findIndex((node) => node.textContent.includes('Ömer'));
+  click(view.host.querySelectorAll('h3 > button')[second]);
+  assert.equal(states()[second], 'false');
+  view.render(list(rows[1].key));
+  assert.deepEqual(states(), ['true', 'true']);
 });

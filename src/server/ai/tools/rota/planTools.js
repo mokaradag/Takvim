@@ -19,7 +19,8 @@ import {
   referenceScope,
   requireFullProject,
   requireVisibleProject,
-  visibleProjectName
+  visibleProjectName,
+  workingCalendar
 } from './rotaToolSupport.js';
 import {
   addDays,
@@ -534,17 +535,8 @@ const calendarInspect = {
     const result = await call.sql((executor) => readCalendar(executor, scope, { projectId: args.projectId ?? null, from, to }));
     if (args.projectId && !result.projectVisible) throw notFound();
     if (!result.calendar) throw new ToolError(TOOL_ERROR_CODES.UNSUPPORTED, { message: 'Etkin bir çalışma takvimi tanımlı değil.' });
-    const holidays = result.holidays.map((row) => ({ date: sqlDay(row.HolidayDate), name: dataText(row.Name, 120), short: dataText(row.ShortName || row.Name, 120) }));
-    const workingDays = Array.isArray(result.workingDays) && result.workingDays.length
-      ? result.workingDays
-      : [1, 2, 3, 4, 5];
-    const calendar = {
-      id: canonicalActualId(result.calendar.CalendarId),
-      name: String(result.calendar.Name || ''),
-      timezone: String(result.calendar.TimeZone || 'Europe/Istanbul'),
-      workingDays,
-      holidays: holidays.map((holiday) => ({ date: holiday.date, name: holiday.name, short: holiday.short }))
-    };
+    const calendar = workingCalendar(result);
+    const { holidays } = calendar;
     const projectName = args.projectId ? await visibleProjectName(call, scope, args.projectId) : null;
     const workingDayCount = countWorkingDays(from, to, calendar);
     return {

@@ -10,7 +10,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTodayKey } from '../../hooks/useTodayKey';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { parseDate } from '../../scheduling/dates';
-import { useAllProjects, useCalendars, useCurrentUser, usePeople, useTaskActions, useTasks } from '../../state/hooks';
+import { useAllPeople, useAssignmentScopeSicils, useAllProjects, useCalendars, useCurrentUser, usePeople, useTaskActions, useTasks } from '../../state/hooks';
 import { TaskListHost } from '../dashboard/TaskListHost.jsx';
 import { LoadMap } from './LoadMap.jsx';
 import { PeopleTable } from './PeopleTable.jsx';
@@ -36,9 +36,11 @@ const distinct = (rows, field) => [...new Set(rows.flatMap((row) => row[field]))
  * yok. Üç görünüm aynı kişileri ve aynı süzgeçleri kullanır; sayılar yalnızca
  * kullanıcının yetkili olduğu görevlerden hesaplanır.
  */
-export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
+export function TeamView({ view: viewPreference = 'harita', onViewChange, onBalance = null }) {
   const tasks = useTasks();
   const people = usePeople();
+  const everyone = useAllPeople();
+  const managed = new Set(Array.from(useAssignmentScopeSicils(), String));
   const projects = useAllProjects();
   const calendars = useCalendars();
   const currentUser = useCurrentUser();
@@ -147,6 +149,9 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           onSelectLevel={selectOrgLevel}
           view={view}
           onView={(next) => { setOpenPersonId(null); onViewChange(next); }}
+          onBalance={onBalance && everyone.filter((person) => managed.has(String(person.id)) && matchesOrgFilter(person, orgFilter)).length >= 2
+            ? () => onBalance(orgFilter) : null}
+          onClear={narrowed || table.active > 0 || directory.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); directory.clear(); } : null}
         />
 
         <TeamFacts
@@ -156,7 +161,6 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           uncertain={uncertain}
           clashes={showDirectory ? null : { items: team.clashes, count: clashes.length }}
           peopleCount={showDirectory ? directory.rows.reduce((total, row) => total + row.people, 0) : listed.length}
-          onClear={narrowed || table.active > 0 || directory.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); directory.clear(); } : null}
         />
 
         <ActionNotice notice={quickAssign.notice} onDismiss={quickAssign.dismiss} />

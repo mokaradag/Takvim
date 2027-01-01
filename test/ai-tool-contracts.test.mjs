@@ -147,9 +147,9 @@ test('kayıt defteri kimlik, SQL ya da sınırsız alan taşıyan araç tanımı
   assert.ok(registry.validateToolDefinitions([{ ...base, name: 'execute_sql' }]).some((problem) => problem.includes('geçersiz ad')));
   assert.ok(registry.validateToolDefinitions([{ ...base, evidenceKind: 'raw-sql' }]).some((problem) => problem.includes('kanıt türü')));
   assert.ok(registry.validateToolDefinitions([{ ...base, topic: 'sql' }]).some((problem) => problem.includes('konusu')));
-  // Gerçek kayıt geçerlidir ve 19 araç tanımlar; tanımlar modele şema olarak gider.
+  // Gerçek kayıt geçerlidir ve 20 araç tanımlar; tanımlar modele şema olarak gider.
   assert.deepEqual(registry.toolRegistryProblems(), []);
-  assert.equal(registry.rotaToolNames().length, 19);
+  assert.equal(registry.rotaToolNames().length, 20);
   assert.equal(registry.getRotaTool('execute_sql'), null);
   for (const tool of registry.toolCatalogForModel()) assert.deepEqual(Object.keys(tool).sort(), ['description', 'name', 'parameters']);
 });

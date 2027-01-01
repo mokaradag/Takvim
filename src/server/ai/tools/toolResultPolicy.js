@@ -19,6 +19,7 @@ const POLICIES = Object.freeze({
   rota_assignment_requests: { rows: ['items'], trim: ['items'] },
   rota_notifications: { rows: ['scheduleRequests.latest', 'assignmentCoordination.latest', 'taskEvents.latest'], trim: ['scheduleRequests.latest', 'assignmentCoordination.latest', 'taskEvents.latest'] },
   rota_outlook_status: { rows: ['items'], trim: ['items'] },
+  rota_work_forecast: { rows: ['atRisk'], trim: ['atRisk'] },
   rota_data_quality: { trim: ['checks.*.examples', 'completedWithoutActualFinish.examples'] }
 });
 

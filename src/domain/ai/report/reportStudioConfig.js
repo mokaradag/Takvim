@@ -1,9 +1,10 @@
 import { isIsoDay } from '../isoDay.js';
 import { monthEnd, resolveWindow, shiftDay } from '../temporalWindow.js';
 import {
+  REPORT_COMPARISON_DIMENSIONS,
   REPORT_COMPARISON_MODES,
   REPORT_DETAIL_LEVELS,
-  REPORT_EVIDENCE_LIMITS,
+  REPORT_EVIDENCE_CEILINGS,
   REPORT_FOCUS_OPTIONS,
   REPORT_NOTE_CONSENT,
   REPORT_PERIOD_TYPES,
@@ -22,6 +23,7 @@ import {
   REPORT_PROSE_STYLES,
   validateReportEditorial
 } from './reportEditorial.js';
+import { REPORT_CHART_SCALES } from './reportComponents.js';
 import { ReportSectionPresentationError, validateSectionPresentation } from './reportSectionPresentation.js';
 import { ReportStructureError, resolveReportStructure, validateReportStructure } from './reportStructure.js';
 
@@ -47,7 +49,9 @@ export const STUDIO_DRAFT_VIEW_SCHEMA = '4i-studyo-taslak-1';
 export const STUDIO_OPTIONAL_SECTIONS = Object.freeze(['riskler', 'oncelikler']);
 export const STUDIO_VISUAL_PREFERENCES = Object.freeze(['duzyazi_agirlikli', 'temel', 'ayrintili']);
 export const STUDIO_COVER_VARIANTS = Object.freeze(['koyu', 'acik']);
-export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik']);
+/** Rapor yazarının kullanıcıya gösterilen seçenekleri; teknik model adı taşımaz. */
+export const STUDIO_MODEL_CHOICES = Object.freeze(['hizli', 'dengeli', 'guclu']);
+export const STUDIO_DEFAULT_MODEL = 'dengeli';
 /** Kaynak ve Yöntem Notu'nun inceleme ve onay durumuna bağlı cümleleri. */
 export function reportApprovalNote(approved, editedCount = 0, components = false, arranged = false) {
   const source = arranged
@@ -58,6 +62,12 @@ export function reportApprovalNote(approved, editedCount = 0, components = false
   if (!approved) return source + ' bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.';
   const edited = editedCount ? ' ve ' + editedCount.toLocaleString('tr-TR') + ' bölümü yönetici tarafından düzenlenmiştir' : '';
   return source + 'tır' + edited + '. Rapor, hazırlayan yetkili yönetici tarafından incelenerek onaylanmıştır; onay, anlatıdaki her ifadenin bağımsız olarak doğrulandığı anlamına gelmez.';
+}
+
+/** Kayıtlar veri anından sonra değiştiğinde raporda ve Word belgesinde altı çizili yazılan not. */
+export function reportRecordsChangedNote(dataTime, changed = true) {
+  if (changed === null) return `Bu rapor ${dataTime} verileriyle yazılmıştır. Güncel kayıtlarla karşılaştırma tamamlanamadı.`;
+  return `Bu rapor ${dataTime} verileriyle yazılmıştır. Kapsamdaki kayıtlar bu andan sonra değişmiştir.`;
 }
 
 export const STUDIO_TITLE_MAX_CHARS = 160;
@@ -79,7 +89,10 @@ export function studioPersonScopeName(name, ordinal) {
 export const STUDIO_DETAIL_EVIDENCE_LIMITS = Object.freeze({
   kisa: Object.freeze({ maxSelectedTasks: 24, maxSelectedNotes: 16 }),
   standart: Object.freeze({ maxSelectedTasks: 45, maxSelectedNotes: 30 }),
-  kapsamli: Object.freeze({ maxSelectedTasks: REPORT_EVIDENCE_LIMITS.maxSelectedTasks, maxSelectedNotes: REPORT_EVIDENCE_LIMITS.maxSelectedNotes })
+  kapsamli: Object.freeze({
+    maxEvidenceItems: REPORT_EVIDENCE_CEILINGS.maxEvidenceItems, maxSelectedTasks: REPORT_EVIDENCE_CEILINGS.maxSelectedTasks,
+    maxSelectedNotes: REPORT_EVIDENCE_CEILINGS.maxSelectedNotes
+  })
 });
 
 export const STUDIO_LABELS = Object.freeze({
@@ -91,7 +104,7 @@ export const STUDIO_LABELS = Object.freeze({
   ayrintiAciklama: Object.freeze({
     kisa: 'Sonuç ve karar gerektiren konular; 1–2 sayfa.',
     standart: 'Bütün zorunlu bölümler; 2–3 sayfa.',
-    kapsamli: 'Derin proje ve risk anlatısı. Kapak ve ekler hariç yaklaşık 3–5 sayfa.'
+    kapsamli: 'Derin proje, iş ve risk anlatısı. Kapak ve ekler hariç yaklaşık 5–10 sayfa.'
   }),
   odak: Object.freeze({
     dengeli: 'Dengeli', basarilar: 'Başarı odaklı', riskler: 'Risk odaklı', stratejik_oncelikler: 'Stratejik öncelik odaklı'
@@ -100,16 +113,28 @@ export const STUDIO_LABELS = Object.freeze({
   gorseller: Object.freeze({ duzyazi_agirlikli: 'Anlatı odaklı', temel: 'Dengeli', ayrintili: 'Veri zengin' }),
   gorsellerAciklama: Object.freeze({
     duzyazi_agirlikli: 'Gösterge kartı, tablo ve grafik yok; anlatı ve kaynak notu kalır.',
-    temel: 'Gösterge kartları; veri uygunsa proje tablosu ve termin grafiği.',
-    ayrintili: 'Dengeli görsellere ek olarak Ekler’de görev tablosu.'
+    temel: 'Gösterge kartları; veri uygunsa karşılaştırma tablosu ve en az bir grafik.',
+    ayrintili: 'Gösterge kartları; veri uygunsa karşılaştırma tablosu ve en az dört grafik. Ekler’de görev tablosu.'
   }),
+  grafikOlcusu: Object.freeze({ uyarlanir: 'Uyarlanır', normal: 'Normal', kompakt: 'Kompakt' }),
+  grafikOlcusuAciklama: Object.freeze({
+    uyarlanir: 'Az bilgi taşıyan grafik alçalır; uygun iki grafik yan yana gelir.',
+    normal: 'Her grafik kendi satırında ve olağan boyutundadır.',
+    kompakt: 'Grafikler daha dar ve alçaktır; uygun ikisi yan yana gelir.'
+  }),
+  karsilastirmaTablosu: Object.freeze({ proje: 'Projeler', birim: 'Birimler', oncelik: 'Öncelikler' }),
   kapak: Object.freeze({ koyu: 'Lacivert kapak', acik: 'Beyaz kapak' }),
   oncelik: Object.freeze({ tum: 'Tüm öncelikler', orta_ve_uzeri: 'Orta ve üzeri', yuksek_ve_uzeri: 'Yüksek ve üzeri', kritik: 'Yalnızca kritik' }),
   odaklar: Object.freeze({
     tamamlanan: 'Dönemde tamamlananlar', suren: 'Süren işler', geciken: 'Gecikenler', yaklasan: '7 gün içinde terminli', kilometre_tasi: 'Kilometre taşları'
   }),
   bolumler: Object.freeze({ riskler: 'Riskler, Engeller ve Bağımlılıklar', oncelikler: 'Önümüzdeki Dönem Öncelikleri' }),
-  model: Object.freeze({ otomatik: 'Otomatik' }),
+  model: Object.freeze({ hizli: 'Hızlı', dengeli: 'Dengeli', guclu: 'Güçlü' }),
+  modelAciklama: Object.freeze({
+    hizli: 'Kısa sürede yazmaya öncelik verir.',
+    dengeli: 'Süre ile derinliği dengeler.',
+    guclu: 'Rapor yazımına ayrılan en güçlü model. Yazım uzun sürebilir.'
+  }),
   hedefKitle: REPORT_AUDIENCE_LABELS,
   uslup: REPORT_PROSE_STYLE_LABELS
 });
@@ -180,15 +205,22 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
   if (!editorial.ok) {
     throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Editoryal tercih geçersiz.', [`$.yazim.${editorial.reason}:invalid`]);
   }
-  const model = enumValue(yazimRaw.model, STUDIO_MODEL_CHOICES, 'otomatik', '$.yazim.model');
+  const model = enumValue(yazimRaw.model === 'otomatik' ? 'guclu' : yazimRaw.model, STUDIO_MODEL_CHOICES, STUDIO_DEFAULT_MODEL, '$.yazim.model');
 
   const sunumRaw = input.sunum ?? {};
   if (!isPlainObject(sunumRaw)) throw new StudioConfigError('STUDIO_INVALID', 'Sunum tercihleri bir nesne olmalıdır.', ['$.sunum:object_required']);
-  rejectUnknown(sunumRaw, ['gorseller', 'ekler', 'kapak', 'bilesenler'], '$.sunum');
+  rejectUnknown(sunumRaw, ['gorseller', 'ekler', 'kapak', 'bilesenler', 'grafik_olcusu', 'karsilastirma_tablosu'], '$.sunum');
   const gorseller = enumValue(sunumRaw.gorseller, STUDIO_VISUAL_PREFERENCES, 'temel', '$.sunum.gorseller');
   const kapak = enumValue(sunumRaw.kapak, STUDIO_COVER_VARIANTS, 'koyu', '$.sunum.kapak');
   if (sunumRaw.ekler !== undefined && typeof sunumRaw.ekler !== 'boolean') {
     throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Ekler tercihi açık/kapalı olmalıdır.', ['$.sunum.ekler:invalid']);
+  }
+  // Belge ölçeğindeki grafik ve tablo tercihleri. Yoklukları, bu seçenekler eklenmeden önce hazırlanan taslakların görünümünü korur.
+  const scale = sunumRaw.grafik_olcusu === undefined ? null : enumValue(sunumRaw.grafik_olcusu, REPORT_CHART_SCALES, null, '$.sunum.grafik_olcusu');
+  const compared = sunumRaw.karsilastirma_tablosu;
+  if (compared !== undefined && (!Array.isArray(compared) || new Set(compared).size !== compared.length
+    || Array.from(compared).some((key) => !REPORT_COMPARISON_DIMENSIONS.includes(key)))) {
+    throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Karşılaştırma tablosu seçimi geçersiz.', ['$.sunum.karsilastirma_tablosu:invalid']);
   }
 
   const kunyeRaw = input.kunye ?? {};
@@ -230,7 +262,10 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
     istekGirdisi: Object.freeze(istekGirdisi),
     istek,
     yazim: Object.freeze({ kapali_bolumler: Object.freeze([...closed]), editoryal: editorial.value, model }),
-    sunum: Object.freeze({ gorseller, kapak, ekler: sunumRaw.ekler !== false, ...(components ? { bilesenler: components } : {}) }),
+    sunum: Object.freeze({
+      gorseller, kapak, ekler: sunumRaw.ekler !== false, ...(components ? { bilesenler: components } : {}), ...(scale ? { grafik_olcusu: scale } : {}),
+      ...(compared ? { karsilastirma_tablosu: Object.freeze(REPORT_COMPARISON_DIMENSIONS.filter((key) => compared.includes(key))) } : {})
+    }),
     kunye: Object.freeze({ ...(title.value ? { baslik: title.value } : {}), ...(subtitle.value ? { alt_baslik: subtitle.value } : {}) }),
     yapi
   });
@@ -244,13 +279,13 @@ export function describeStudioConfigError(error) {
   return 'Rapor yapılandırması doğrulanamadı.';
 }
 
-/** Varsayılan Stüdyo isteği: geçen hafta, standart ayrıntı, dengeli odak, notlar hariç, lacivert kapak. */
+/** Varsayılan Stüdyo isteği: bu hafta, standart ayrıntı, dengeli odak ve model, notlar hariç, uyarlanır grafikler, proje karşılaştırması, lacivert kapak. */
 export function defaultStudioConfig() {
   return {
     sema: STUDIO_CONFIG_SCHEMA,
     istek: { rapor_turu: 'haftalik', donem: 'this_week', kapsam: null, ayrinti: 'standart', odak: 'dengeli', notlar: 'haric', karsilastirma: 'yok' },
-    yazim: { kapali_bolumler: [], hedef_kitle: REPORT_EDITORIAL_DEFAULTS.hedef_kitle, uslup: REPORT_EDITORIAL_DEFAULTS.uslup, model: 'otomatik' },
-    sunum: { gorseller: 'temel', ekler: true, kapak: 'koyu' },
+    yazim: { kapali_bolumler: [], hedef_kitle: REPORT_EDITORIAL_DEFAULTS.hedef_kitle, uslup: REPORT_EDITORIAL_DEFAULTS.uslup, model: STUDIO_DEFAULT_MODEL },
+    sunum: { gorseller: 'temel', ekler: true, kapak: 'koyu', grafik_olcusu: 'uyarlanir', karsilastirma_tablosu: ['proje'] },
     kunye: {}
   };
 }
@@ -387,6 +422,8 @@ export const STUDIO_OPTIONS = Object.freeze({
   hedefKitleler: REPORT_AUDIENCES,
   usluplar: REPORT_PROSE_STYLES,
   gorseller: STUDIO_VISUAL_PREFERENCES,
+  grafikOlculeri: REPORT_CHART_SCALES,
+  karsilastirmaBoyutlari: REPORT_COMPARISON_DIMENSIONS,
   kapaklar: STUDIO_COVER_VARIANTS,
   bolumler: STUDIO_OPTIONAL_SECTIONS
 });

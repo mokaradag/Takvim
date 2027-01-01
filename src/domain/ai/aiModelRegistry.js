@@ -34,11 +34,13 @@ export const AI_PROFILES = Object.freeze({
 });
 
 /**
- * Yönetici raporu yazar profili (Aşama 4I-B). Sohbet profillerinden bilinçli olarak ayrıdır: sohbet
- * uçları bunu kullanmaz, rapor yazarı sohbet profillerini kullanmaz. Eşleme tek başına kıyas sonucu sayılmaz.
- * Dış kayıtta eşlenmemiş profil `PROFILE_NOT_CONFIGURED` ile kullanılamaz kalır.
+ * Yönetici raporu yazar profilleri. Sohbet profillerinden bilinçli olarak ayrıdır: sohbet uçları bunları kullanmaz.
+ * `WRITER` kayıtta açıkça eşlenir; eşlenmemiş profil `PROFILE_NOT_CONFIGURED` ile kullanılamaz kalır. `FAST` ve
+ * `BALANCED` açıkça eşlenmezse, `WRITER` eşlenmiş olduğu sürece Bilgin'in standart ve Derin düşünme modellerini izler.
  */
 export const AI_REPORT_PROFILES = Object.freeze({
+  FAST: 'report.writer.fast',
+  BALANCED: 'report.writer.balanced',
   WRITER: 'report.writer'
 });
 
@@ -61,8 +63,21 @@ const PROFILE_DEFINITIONS = Object.freeze({
   [AI_PROFILES.TEXT_TO_SPEECH_FAST]: { label: 'Metinden konuşmaya (hızlı)', requires: [AI_CAPABILITIES.TEXT_TO_SPEECH] },
   [AI_PROFILES.TEXT_TO_SPEECH_QUALITY]: { label: 'Metinden konuşmaya (yüksek kalite)', requires: [AI_CAPABILITIES.TEXT_TO_SPEECH] },
   [AI_PROFILES.IMAGE_GENERATION]: { label: 'Görsel üretimi', requires: [AI_CAPABILITIES.IMAGE_GENERATION] },
-  [AI_REPORT_PROFILES.WRITER]: { label: 'Yönetici raporu yazarı', requires: [AI_CAPABILITIES.CHAT] }
+  [AI_REPORT_PROFILES.FAST]: { label: 'Yönetici raporu yazarı (hızlı)', requires: [AI_CAPABILITIES.CHAT] },
+  [AI_REPORT_PROFILES.BALANCED]: { label: 'Yönetici raporu yazarı (dengeli)', requires: [AI_CAPABILITIES.CHAT] },
+  [AI_REPORT_PROFILES.WRITER]: { label: 'Yönetici raporu yazarı (güçlü)', requires: [AI_CAPABILITIES.CHAT] }
 });
+
+/** Kayıtta açıkça eşlenmeyen yazar profilinin izlediği sohbet profili. */
+const FOLLOWED_CHAT_PROFILES = Object.freeze({
+  [AI_REPORT_PROFILES.FAST]: AI_PROFILES.CHAT_TOOLS,
+  [AI_REPORT_PROFILES.BALANCED]: AI_PROFILES.CHAT_TOOLS_REASONING
+});
+const REPORT_PROFILE_IDS = new Set(Object.values(AI_REPORT_PROFILES));
+
+export function isReportWriterProfile(profileId) {
+  return REPORT_PROFILE_IDS.has(profileId);
+}
 
 const KNOWN_CAPABILITIES = new Set(Object.values(AI_CAPABILITIES));
 const KNOWN_PROVIDERS = new Set(Object.values(AI_PROVIDERS));
@@ -317,7 +332,7 @@ function validateProfiles(entries, models, add) {
     if (!enabled.ok) add(`${path}.enabled`, 'true ya da false olmalıdır');
     const maxOutputTokens = optionalInteger(entry.maxOutputTokens, NUMBER_BOUNDS.maxOutputTokens);
     if (!maxOutputTokens.ok) add(`${path}.maxOutputTokens`, 'boş ya da pozitif tam sayı olmalıdır');
-    const timeoutBounds = retired || profileId === AI_REPORT_PROFILES.WRITER ? REPORT_WRITER_TIMEOUT_BOUNDS : NUMBER_BOUNDS.timeoutMs;
+    const timeoutBounds = retired || isReportWriterProfile(profileId) ? REPORT_WRITER_TIMEOUT_BOUNDS : NUMBER_BOUNDS.timeoutMs;
     const timeoutMs = optionalInteger(entry.timeoutMs, timeoutBounds);
     if (!timeoutMs.ok) add(`${path}.timeoutMs`, `boş ya da ${timeoutBounds.join('-')} arası tam sayı olmalıdır`);
     const modelId = typeof entry.model === 'string' ? entry.model.trim() : '';
@@ -345,7 +360,32 @@ function validateProfiles(entries, models, add) {
       enabled: profileEnabled
     }));
   }
+  followChatModels(profiles, models);
   return profiles;
+}
+
+/**
+ * Açıkça eşlenmeyen hızlı ve dengeli yazar profillerini Bilgin'in aynı andaki modellerine bağlar: kayıt tek yerde
+ * değişir, rapor ile sohbet ayrışmaz. Yazılmayan süre ve çıktı sınırı ana yazar profilinden gelir. Çıktı sınırı modelin bağlam penceresinin
+ * üçte birini aşmaz; pencerenin kalanı kanıt ve ek kaynak iletilerine ayrılır. `report.writer` eşlenmemişse hiçbiri açılmaz.
+ */
+function followChatModels(profiles, models) {
+  const writer = profiles.get(AI_REPORT_PROFILES.WRITER);
+  if (!writer) return;
+  for (const [profileId, chatProfileId] of Object.entries(FOLLOWED_CHAT_PROFILES)) {
+    const explicit = profiles.get(profileId);
+    const chat = explicit ?? profiles.get(chatProfileId);
+    if (!chat) continue;
+    const { contextTokens } = models.get(chat.model);
+    const limits = [explicit?.maxOutputTokens ?? writer.maxOutputTokens, contextTokens && Math.max(1, Math.floor(contextTokens / 3))].filter(Boolean);
+    profiles.set(profileId, Object.freeze({
+      id: profileId,
+      model: chat.model,
+      maxOutputTokens: limits.length ? Math.min(...limits) : null,
+      timeoutMs: explicit?.timeoutMs ?? writer.timeoutMs,
+      enabled: chat.enabled
+    }));
+  }
 }
 
 /**
@@ -380,6 +420,10 @@ export function validateModelRegistry(document) {
 export function resolveModelProfile(registry, profileId) {
   if (!isKnownAiProfile(profileId)) {
     return { ok: false, reason: AI_PROFILE_RESOLUTION_FAILURES.UNKNOWN_PROFILE };
+  }
+  if (Object.hasOwn(FOLLOWED_CHAT_PROFILES, profileId)) {
+    const base = resolveModelProfile(registry, AI_REPORT_PROFILES.WRITER);
+    if (!base.ok) return base;
   }
   const profile = registry?.profiles?.get(profileId);
   if (!profile) return { ok: false, reason: AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED };

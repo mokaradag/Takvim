@@ -8,6 +8,7 @@ import { Segmented } from '../../components/Segmented.jsx';
 import { Switch } from '../../components/Switch.jsx';
 import { PriorityIcon } from '../../components/ui';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants/index.js';
+import { isCorporateProject } from '../../domain/projectTypes.js';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { taskEditorPatch } from '../../state/taskEditorCommit.js';
@@ -97,19 +98,20 @@ export function TaskComposer({
 
   const [notifyAssignees, setNotifyAssignees] = useState(false);
   const [titleMissing, setTitleMissing] = useState(false);
-  const [staleWbsAction, setStaleWbsAction] = useState(null);
-  const changedTarget = staleWbsAction && (staleWbsAction.project !== task.projectId
-    || staleWbsAction.selected !== task.wbsId || staleWbsAction.root !== wbsAdvisoryRoot);
+  const [wbsAction, setWbsAction] = useState(null);
+  const changedTarget = wbsAction && (wbsAction.project !== task.projectId
+    || wbsAction.selected !== task.wbsId || wbsAction.root !== wbsAdvisoryRoot);
+  const staleWbs = Boolean(wbsAction?.selected) && wbsAction.selected !== wbsAction.root;
   const wbsButtonRef = useRef(null);
   const chooseWbs = useRef(false);
   // Açılır bölümlü düzende açık duran bölüm.
   const [openGroup, setOpenGroup] = useState('dates');
   useEffect(() => {
-    if (!staleWbsAction && chooseWbs.current && planDetailsOpen) {
+    if (!wbsAction && chooseWbs.current && planDetailsOpen) {
       chooseWbs.current = false;
       (wbsButtonRef.current?.disabled ? titleRef.current : wbsButtonRef.current)?.focus();
     }
-  }, [planDetailsOpen, staleWbsAction, openGroup]);
+  }, [planDetailsOpen, wbsAction, openGroup]);
   const title = task.task || '';
 
   const dateValid = () => {
@@ -140,13 +142,12 @@ export function TaskComposer({
       titleRef.current?.focus();
       return;
     }
-    // Açıkça seçilmiş alt WBS düğümü veri tazelenmesinde silindiyse onaysız köke çevrilmez.
-    if (task.wbsId && wbsAdvisoryRoot != null && task.wbsId !== wbsAdvisoryRoot) {
-      setStaleWbsAction({ action, project: task.projectId, selected: task.wbsId, root: wbsAdvisoryRoot });
+    // Projede iş paketleri varken görev, kullanıcı onaylamadan kök düzeyde açılmaz.
+    if (wbsAdvisoryRoot != null) {
+      setWbsAction({ action, project: task.projectId, selected: task.wbsId, root: wbsAdvisoryRoot });
       return;
     }
-    // Hiç iş paketi seçilmediyse kayıt projenin kök düzeyinde açılır.
-    runSubmit(action, wbsAdvisoryRoot ?? task.wbsId);
+    runSubmit(action, task.wbsId);
   };
 
   const priority = normalizePriorityId(task.priority);
@@ -154,11 +155,11 @@ export function TaskComposer({
   const changed = () => notifyAssignees || hasUnsavedChanges || title.trim() || task.description?.trim()
     || Object.keys(taskEditorPatch({ description: '', ...initialTask.current }, task)).length > 0;
   const dismiss = () => {
-    if (staleWbsAction) return;
+    if (wbsAction) return;
     const asks = changed() || dialogRef.current?.querySelector('.date-input-shell input:invalid') || hasUncommittedDate();
     if (!asks || window.confirm('Görev taslağından vazgeçilsin mi?')) onClose();
   };
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, restoreFocusRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving || Boolean(staleWbsAction) });
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, restoreFocusRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving || Boolean(wbsAction) });
 
   // Yarım yazılmış bir tarih, alanı kapatınca sessizce kaybolmasın.
   const changeView = (open) => {
@@ -323,9 +324,9 @@ export function TaskComposer({
   return (
     <div className={`composer-layer${planDetailsOpen ? ` is-detailed is-${layout}` : ''}`}>
       <div className="composer-backdrop" onClick={() => {
-        if (!isSaving && !staleWbsAction && !changed() && !hasUncommittedDate() && dateValid()) onClose();
+        if (!isSaving && !wbsAction && !changed() && !hasUncommittedDate() && dateValid()) onClose();
       }} />
-      <section ref={dialogRef} className="task-composer" role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={staleWbsAction ? '' : undefined}>
+      <section ref={dialogRef} className="task-composer" role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={wbsAction ? '' : undefined}>
         <header className="composer-head">
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
           <div className="composer-view" ref={viewRef}>
@@ -382,33 +383,36 @@ export function TaskComposer({
           </div>
         </footer>
       </section>
-      {staleWbsAction && (
+      {wbsAction && (
         <TaskActionDialog
           title="İş Dağılım Ağacı (WBS) Seçimi"
           icon={Icons.Layers}
-          onClose={() => setStaleWbsAction(null)}
+          onClose={() => setWbsAction(null)}
           error={changedTarget ? 'İş paketi hedefi değişti. Güncel seçimi inceleyip tekrar deneyin.' : null}
           secondary={{
             label: 'Bu Şekilde Kaydet',
             disabled: changedTarget,
             onClick: () => {
               if (changedTarget || isSaving || !title.trim()) return;
-              setStaleWbsAction(null);
-              runSubmit(staleWbsAction.action, staleWbsAction.root);
+              setWbsAction(null);
+              runSubmit(wbsAction.action, wbsAction.root);
             }
           }}
           primary={{
-            label: 'WBS Seç',
+            label: 'İDA Seç',
             onClick: () => {
-              setStaleWbsAction(null);
+              setWbsAction(null);
               chooseWbs.current = true;
               setOpenGroup('wbs');
               if (!planDetailsOpen) onPlanDetailsChange?.(true);
             }
           }}
         >
-          <p>Daha önce seçtiğiniz iş paketi artık erişilebilir değil. Bu görev proje kök seviyesinde kaydedilecek.</p>
-          <p>Görevi başka bir iş paketi altında takip etmek için yeni bir WBS kırılımı seçebilirsiniz.</p>
+          <p>{staleWbs
+            ? 'Daha önce seçtiğiniz iş paketi artık erişilebilir değil. Bu görev proje kök seviyesinde kaydedilecek.'
+            : 'Bu projede iş paketleri var, ancak görev proje kök seviyesinde kaydedilecek. Listeden uygun iş paketini seçin.'}</p>
+          <p>Uygun iş paketi yoksa görevi bu şekilde kaydedip Proje Sorumlusundan yeni bir iş paketi isteyebilirsiniz.
+            {isCorporateProject(selectedProject) && ' Kurumsal projede iş paketini Proje Sorumlusu SAP’de ekler; MERGEN Rota’ya sonraki eşitlemede yansır.'}</p>
         </TaskActionDialog>
       )}
     </div>

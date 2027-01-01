@@ -18,6 +18,7 @@ import {
   AI_TOOL_WBS_SELECTOR_SQL,
   AI_TOOL_TASK_NOTES_SQL,
   AI_TOOL_REPORT_TASK_NOTES_SQL,
+  AI_TOOL_REPORT_VISIBILITY_SQL,
   AI_TOOL_REPORT_NOTE_AUDIT_SQL,
   AI_TOOL_REPORT_SCOPE_ROSTER_SQL,
   AI_TOOL_REPORT_PROJECT_OPTIONS_SQL,
@@ -28,6 +29,9 @@ import {
 import { readTaskActivityReport } from '../../../reports/taskActivityReport.js';
 import { canonicalActualId } from '../../../../domain/identity/actualId.js';
 import { assigneesByTask, factFromRow } from './taskFacts.js';
+
+/** `an=değer;an=değer` biçiminde tek sütunda okunan geçmiş. */
+const datedEntries = (value) => String(value ?? '').split(';').filter(Boolean).map((entry) => entry.split('='));
 
 /**
  * Tek toplu işte okunan ekip kadrosunun satır sınırı. Kadro yanıta satır olarak girmez (kişi satırlarının sayfası ayrıca sınırlıdır);
@@ -53,6 +57,8 @@ function scoped(executor, scope, options) {
     try { return await query(statement); } catch (error) {
       const number = error?.number ?? error?.originalError?.info?.number;
       if (number === 51001 || ([AI_TOOL_WBS_SQL, AI_TOOL_WBS_SELECTOR_SQL].includes(statement) && number === 530)) throw new ToolError(TOOL_ERROR_CODES.RESULT_TOO_LARGE);
+      // Kullanıcı kayıtlarına yol veren okuma yinelemeleri de tükendi: sonuç bilinmiyor, istek yeniden denenebilir.
+      if (number === 1205 && statement === AI_TOOL_REPORT_VISIBILITY_SQL) throw new ToolError(TOOL_ERROR_CODES.BUSY);
       // İstenen ekip düzeyinde yönetim kapsamı yok (kullanıcının kendi yetki bağlamı; başka kayıt açıklanmaz).
       if (number === 51002 && statement === AI_TOOL_TASK_FACTS_SQL) throw new ToolError(TOOL_ERROR_CODES.UNSUPPORTED_SCOPE, {
         message: 'Ekip kapsamı yalnızca yönetim kapsamı olan kullanıcılara açıktır.', details: ['$.assignee:team'] });
@@ -79,9 +85,9 @@ function capped(rows = [], limit) {
 
 export async function readTaskFacts(executor, scope, {
   projectId = null, projectIds = [], taskIds = [], wbsId = null, seriesId = null, recurringOnly = false, text = '',
-  openOnly = false, targetFrom = null, targetTo = null, createdByMe = false, hasDescription = false, includeUndated = false,
+  openOnly = false, completedSince = null, targetFrom = null, targetTo = null, createdByMe = false, hasDescription = false, includeUndated = false,
   statuses = [], priorities = [], milestone = null, deadline = null,
-  dateField = null, dateFrom = null, dateTo = null, today = null, cutOffUtc = null,
+  dateField = null, dateFrom = null, dateTo = null, today = null, cutOffUtc = null, createdAfterUtc = null,
   assigneeMode = 'any', personSicil = null, teamLevel = null, assigneeSicils = [], includeHasDescription = true,
   withAssignees = false, maxRows, rosterRows = 0
 }) {
@@ -93,6 +99,7 @@ export async function readTaskFacts(executor, scope, {
   request.input('recurringOnly', sql.Bit, recurringOnly ? 1 : 0);
   request.input('text', sql.NVarChar(120), text || '');
   request.input('openOnly', sql.Bit, openOnly ? 1 : 0);
+  request.input('completedSince', sql.Date, completedSince);
   request.input('targetFrom', sql.Date, targetFrom);
   request.input('targetTo', sql.Date, targetTo);
   request.input('statusCsv', sql.VarChar(80), statuses.join(','));
@@ -104,6 +111,7 @@ export async function readTaskFacts(executor, scope, {
   request.input('dateTo', sql.Date, dateTo);
   request.input('today', sql.Date, today);
   request.input('cutOffUtc', sql.DateTime2, normalizedCutOff);
+  request.input('createdAfterUtc', sql.DateTime2, normalizeCutOffUtc(createdAfterUtc));
   request.input('hasDescription', sql.Bit, hasDescription ? 1 : 0);
   request.input('includeUndated', sql.Bit, includeUndated ? 1 : 0);
   request.input('createdByMe', sql.Bit, createdByMe ? 1 : 0);
@@ -131,7 +139,12 @@ export async function readTaskFacts(executor, scope, {
     lastReopenAt: row.LastReopenAt ? new Date(row.LastReopenAt).toISOString() : null,
     lastReopenAuditId: row.LastReopenAuditId != null && Number.isFinite(Number(row.LastReopenAuditId)) ? Number(row.LastReopenAuditId) : null,
     lastTargetFinishChangeAt: row.LastTargetFinishChangeAt ? new Date(row.LastTargetFinishChangeAt).toISOString() : null,
-    lastTargetFinishChangeAuditId: row.LastTargetFinishChangeAuditId != null && Number.isFinite(Number(row.LastTargetFinishChangeAuditId)) ? Number(row.LastTargetFinishChangeAuditId) : null
+    lastTargetFinishChangeAuditId: row.LastTargetFinishChangeAuditId != null && Number.isFinite(Number(row.LastTargetFinishChangeAuditId)) ? Number(row.LastTargetFinishChangeAuditId) : null,
+    targetFinishHistory: datedEntries(row.TargetFinishHistory).map(([at, before]) => ({ at, before: before || null })),
+    records: datedEntries(row.MovedTaskHistory).map(([at, auditId, projectId, [completion, reopen, target], before]) => ({
+      at, auditId: Number(auditId), formerProjectId: canonicalActualId(projectId) || null,
+      completion: completion === '1', reopen: reopen === '1', target: target === '1', before: before || null
+    }))
   })).filter((row) => Boolean(row.taskId));
   const { rows, truncated } = capped(factRows, maxRows);
   const roster = withRoster ? capped(rosterRowsRead, rosterRows) : null;
@@ -547,6 +560,14 @@ export async function readReportProjectOptions(executor, scope, { maxRows = 300 
   const [[count] = [], rows = []] = recordsets(await request.query(AI_TOOL_REPORT_PROJECT_OPTIONS_SQL));
   const total = Number(count?.Total || 0);
   return { total, truncated: total > rows.length, rows };
+}
+
+/** Rapor kanıtının görünürlüğü ve eski projelerden kaydı hâlâ okunabilenler (bkz. AI_TOOL_REPORT_VISIBILITY_SQL). */
+export async function readReportVisibility(executor, scope, { projectIds, partialProjectIds, formerProjectIds, taskIds, unitTaskIds }) {
+  const request = scoped(executor, scope, { projectIds, taskIds });
+  for (const [name, ids] of Object.entries({ partialProjectIds, formerProjectIds, unitTaskIds })) request.input(name, sql.NVarChar(sql.MAX), ids.join(','));
+  const [[{ Visible }], open = []] = recordsets(await request.query(AI_TOOL_REPORT_VISIBILITY_SQL));
+  return { visible: Boolean(Visible), openFormerProjectIds: new Set(open.map((row) => canonicalActualId(row.ProjectId))) };
 }
 
 /**

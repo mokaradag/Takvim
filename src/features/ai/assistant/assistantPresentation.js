@@ -265,7 +265,8 @@ const TOOL_TOPIC_LABELS = Object.freeze({
   recurrence: 'Tekrar serileri inceleniyor…',
   calendar: 'Çalışma takvimi okunuyor…',
   outlook: 'Outlook durumu okunuyor…',
-  quality: 'Plan veri kalitesi denetleniyor…'
+  quality: 'Plan veri kalitesi denetleniyor…',
+  forecast: 'Akış öngörüsü hesaplanıyor…'
 });
 
 /** Üretim evresinin kısa metni; metin akmaya başlayınca gösterilmez. */
@@ -307,7 +308,8 @@ const PASSED_TOPIC_LABELS = Object.freeze({
   recurrence: 'Tekrar serilerine bakıldı',
   calendar: 'Çalışma takvimine bakıldı',
   outlook: 'Outlook durumuna bakıldı',
-  quality: 'Plan veri kalitesi denetlendi'
+  quality: 'Plan veri kalitesi denetlendi',
+  forecast: 'Akış öngörüsüne bakıldı'
 });
 
 /** Bilgin'in geride bıraktığı, okurun bilmesi gereken adımlar; hazırlık ve yazım evreleri ayrı satır almaz. */
@@ -361,7 +363,8 @@ export function evidenceNotes(item) {
   const notes = [];
   if (item?.partial) notes.push('Yalnızca yetkili kayıtlar');
   if (item?.truncated) notes.push('Kısaltılmış sonuç');
-  if (item?.counts?.total != null && item?.counts?.returned != null && item.counts.total > item.counts.returned) {
+  // Öngörüde dönen sayı listelenen riskli teslimlerdir; hesap bütün kayıtları okumuştur.
+  if (item?.kind !== 'forecast' && item?.counts?.total != null && item?.counts?.returned != null && item.counts.total > item.counts.returned) {
     notes.push(`${item.counts.returned} / ${item.counts.total} kayıt okundu`);
   }
   return notes;

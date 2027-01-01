@@ -103,6 +103,14 @@ export function factPresentation(fact, locale = 'tr') {
     level: { FULL: ['Tam erişim', 'Full access'], PARTIAL: ['Kısmi erişim', 'Partial access'], READ: ['Okuma erişimi', 'Read access'] },
     assignment: { visible: ['Görünür sorumlusu var', 'Has a visible assignee'], unassigned: ['Sorumlusuz', 'Unassigned'],
       unresolved: ['Sorumlu kaydı çözülemiyor', 'Assignee record unresolved'], undisclosed: ['Sorumlu bilgisi gösterilemiyor', 'Assignee not disclosed'] },
+    readiness: { ready: ['Yeterli geçmiş var', 'Enough history'], short: ['Sınırlı; kayıtlar altı aydan kısa', 'Limited; the records cover less than six months'],
+      untested: ['Sınırlı; geçmiş haftalarla sınanamadı', 'Limited; it could not be tested against past weeks'],
+      skill: ['Sınırlı; geçmişte bugünkü düzeyin süreceğini varsaymaktan daha isabetli olmadı', 'Limited; in the past it was no more accurate than assuming today’s level continues'],
+      coverage: ['Sınırlı; geçmişte aralık gerçekleşene göre dar kaldı', 'Limited; past ranges were too narrow'], undated: ['Sınırlı; bazı işlerin geliş ya da bitiş günü yazılı değil', 'Limited; some tasks have no arrival or completion date'],
+      partial: ['Sınırlı; bazı projelerin yalnızca görebildiğiniz işleri sayılıyor', 'Limited; in some projects only the tasks you can see are counted'],
+      weeks: ['Yetersiz; kayıtlar 12 haftadan kısa', 'Insufficient; the records cover less than 12 weeks'],
+      inactive: ['Yetersiz; öngörünün okuduğu haftalarda günü bilinen gelen ya da biten iş yok', 'Insufficient; no dated arrivals or completions in the weeks the forecast reads'], finished: ['Yetersiz; bitiş günü bilinen 20 iş yok', 'Insufficient; fewer than 20 tasks have a completion date'],
+      arrivals: ['Yetersiz; işlerin geldiği gün yazılı olmayan haftalar var', 'Insufficient; some observed weeks have no recorded arrival dates'] },
     yourRole: { requester: ['Talep eden', 'Requester'], 'decision-owner': ['Karar sahibi', 'Decision owner'], 'requester-and-decision-owner': ['Talep eden ve karar sahibi', 'Requester and decision owner'] },
     reasons: { SYSTEM_ADMIN: ['Sistem yöneticisi', 'System administrator'], CORPORATE_PROJECT_ROLE: ['Kurumsal proje rolü', 'Corporate project role'], MANUAL_OWNER: ['Manuel proje sahibi', 'Manual project owner'], MANUAL_PROJECT_LEAD: ['Proje lideri', 'Project lead'], MANUAL_GRANT: ['Proje erişim hibesi', 'Project access grant'], EXECUTIVE_SCOPE: ['Yönetim kapsamındaki çalışanın görevi', 'Task of an employee in management scope'], ASSIGNEE: ['Görev sorumlusu', 'Task assignee'], TASK_CREATOR: ['Görevi oluşturan', 'Task creator'], OTHER: ['Diğer', 'Other'] }
 
@@ -143,6 +151,12 @@ export function factPresentation(fact, locale = 'tr') {
   else if (enumValues && leaf !== 'key') value = enumValues[value]?.[locale === 'en' ? 1 : 0] || (locale === 'en' ? 'Unknown value' : 'Bilinmeyen değer');
   else if (fact.semantic?.displayValue != null) value = fact.semantic.displayValue;
   else if (typeof value === 'boolean') value = value ? (locale === 'en' ? 'Yes' : 'Evet') : (locale === 'en' ? 'No' : 'Hayır');
+  else if (fact.semantic?.metric === 'task.lateProbability' && typeof value === 'number') {
+    const shown = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { maximumFractionDigits: 2 });
+    // Sınır değerler gösterilen iki basamağın sınırıdır; Türkçede işaret yüzde iminin önüne yazılır.
+    const [bound, sign] = value >= 99.995 ? [99.99, '>'] : value < 0.005 ? [0.01, '<'] : [value, ''];
+    value = `${sign}${sign && locale !== 'en' ? '%' : ''}${shown.format(bound)}`;
+  }
   else if (typeof value === 'number') value = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { maximumFractionDigits: 20 }).format(value);
   else if (fact.semantic?.decimalScale != null && /^-?\d+\.\d+$/.test(String(value))) {
     const [whole, fraction] = String(value).split('.');
@@ -192,6 +206,12 @@ export function factPresentation(fact, locale = 'tr') {
   const qualifierParts = Object.entries(fact.semantic?.filters || {}).filter(([key]) => filterNames[key])
     .map(([key, value]) => ({ key, label: filterNames[key][language], value: qualifierValue(key, value) }))
     .filter((part) => part.value);
+  if (fact.semantic?.forecast && fact.field.startsWith('data.atRisk.')) {
+    const date = qualifierParts.findIndex((part) => part.key === 'dateTo');
+    if (date >= 0) qualifierParts.splice(date, 1);
+    qualifierParts.push({ key: 'deliveryWindow', label: language ? 'Due' : 'Termin', value: language ? 'next 14 days' : 'önümüzdeki 14 gün' });
+    if (fact.semantic.forecast.partial) qualifierParts.push({ key: 'partial', label: language ? 'Scope' : 'Kapsam', value: language ? 'visible tasks only' : 'yalnız görünen işler' });
+  }
   if (['actualFinish', 'createdAt'].includes(fact.semantic?.filters?.dateField) && ['project', 'assignee', 'unit', 'department'].includes(fact.semantic?.groupBy)) {
     qualifierParts.push({ key: 'historyMembership', label: locale === 'en' ? 'Grouping' : 'Gruplama', value: locale === 'en' ? 'current membership; historical membership is unavailable' : 'bugünkü üyelik; geçmişteki üyelik bilinmiyor' });
   }

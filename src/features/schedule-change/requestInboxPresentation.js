@@ -194,17 +194,71 @@ function scheduleShift(item) {
   return changed ? dateDifference(current[changed.key], proposed[changed.key]) : '';
 }
 
-/** Listede kısa zaman: bugün saat, dün, bu hafta gün adı, daha eskisi tarih. */
-export function requestTime(value, now = new Date()) {
-  if (!value) return '';
-  const at = new Date(value);
-  if (!Number.isFinite(at.getTime())) return '';
+const instant = (value) => {
+  const at = value ? new Date(value) : null;
+  return at && Number.isFinite(at.getTime()) ? at : null;
+};
+
+/** Kaydın saati; gün adını grup başlığının taşıdığı listede tek başına yazılır. */
+export function requestClock(value) {
+  return instant(value)?.toLocaleTimeString('tr-TR', { timeZone: DEFAULT_CALENDAR.timezone, hour: '2-digit', minute: '2-digit' }) ?? '';
+}
+
+/** Kaydın günü: bugün, dün, bu hafta gün adı, daha eskisi tarih. */
+function requestDay(value, now) {
+  const at = instant(value);
+  if (!at) return '';
   const day = (date) => parseDate(businessDate(date));
   const days = Math.round((day(now) - day(at)) / 86400000);
-  if (days === 0) return at.toLocaleTimeString('tr-TR', { timeZone: DEFAULT_CALENDAR.timezone, hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return 'Bugün';
   if (days === 1) return 'Dün';
   if (days > 1 && days < 7) return at.toLocaleDateString('tr-TR', { timeZone: DEFAULT_CALENDAR.timezone, weekday: 'long' });
   return fmt(day(at));
+}
+
+/** Listede kısa zaman: bugün saat, öteki günler günün adı. */
+export function requestTime(value, now = new Date()) {
+  const day = requestDay(value, now);
+  return day === 'Bugün' ? requestClock(value) : day;
+}
+
+/** Kaydın son işlem anı: karara bağlandıysa karar, değilse gönderim. Sunucu da listeyi buna göre sıralar. */
+export const requestMoment = (row) => row.decidedAt || row.createdAt;
+
+const WAITING_GROUP = 'karar-bekleyen';
+
+/** Kişi, talebin öteki ucudur: gelen kayıtta talep eden, kullanıcının gönderdiğinde görevlendirilen. */
+function personGroup(row) {
+  const [name, sicil] = row.own ? [row.item.assigneeName, row.item.assigneeSicil] : [row.actorName, row.actorSicil];
+  return { key: String(sicil || name || ''), label: name || 'Adı bilinmeyen kişi', sicil };
+}
+
+function dayGroup(row, at, now) {
+  if (row.actionable) return { key: WAITING_GROUP, label: 'Kararınızı bekliyor' };
+  return { key: at ? businessDate(at) : '', label: requestDay(at, now) || 'Tarihi bilinmeyen' };
+}
+
+/**
+ * Gelen kutusu satırlarını güne ya da kişiye göre gruplar.
+ *
+ * Gün gruplarında kullanıcının kararını bekleyenler en üstte ayrı durur. Gruplar en yeni kaydı
+ * olandan başlar; grup içinde sunucunun sırası (karar bekleyenler önce) korunur. Aynı adı
+ * taşıyan kişilerin başlığına sicil eklenir.
+ */
+export function groupRequestRows(rows, grouping, now = new Date()) {
+  const groups = new Map();
+  for (const row of rows) {
+    const at = instant(requestMoment(row));
+    const place = grouping === 'kisi' ? personGroup(row) : dayGroup(row, at, now);
+    const group = groups.get(place.key) ?? { ...place, rows: [], latest: place.key === WAITING_GROUP ? Infinity : -Infinity };
+    group.rows.push(row);
+    group.latest = Math.max(group.latest, at?.getTime() ?? -Infinity);
+    groups.set(place.key, group);
+  }
+  const list = [...groups.values()];
+  return list.map(({ sicil, ...group }) => ({
+    ...group, label: sicil && list.some((other) => other.key !== group.key && other.label === group.label) ? `${group.label} (${sicil})` : group.label
+  })).sort((left, right) => right.latest - left.latest || left.label.localeCompare(right.label, 'tr'));
 }
 
 export function dateTime(value) {

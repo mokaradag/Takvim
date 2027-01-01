@@ -312,6 +312,21 @@ test('Stüdyo HTTP hataları: SQL yoğunluğu ve seçenek süre aşımı beklene
   });
 });
 
+test('olay akışı: geçersiz taslağın nedeni günlükte kararlı kodla durur, model metni bulunmaz', async (t) => {
+  const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const log = t.mock.method(console, 'error', () => {});
+  const gateway = studioGateway(() => ({ text: 'Elbette, gizli taslak metni' }));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const response = studioGenerationResponse({ deps, body: { yapilandirma: { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } } } });
+    const terminal = (await readEvents(response)).find(({ event }) => event === 'hata');
+    assert.equal(terminal.data.kod, 'AI_PROVIDER_RESPONSE_INVALID');
+    const record = JSON.parse(log.mock.calls.at(-1).arguments[0]);
+    assert.deepEqual(record.context, { reason: 'REPORT_DRAFT_INVALID', draftCode: 'REPORT_DRAFT_NOT_JSON', draftReason: null });
+    assert.ok(Number.isInteger(record.durationMs));
+    assert.ok(!JSON.stringify(record).includes('gizli'));
+  });
+});
+
 test('olay akışı: altyapı hataları kararlı kodla bildirilir ve içeriksiz günlük kaydı oluşturur', async (t) => {
   const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
   const { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } = await import('../src/server/ai/tools/toolErrors.js');

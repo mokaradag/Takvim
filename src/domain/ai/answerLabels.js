@@ -158,6 +158,13 @@ export const FACT_LABELS = Object.freeze({
   message: ['Hizmet iletisi', 'Service message'],
   today: ['Bugün', 'Today'],
   assignee: ['Sorumlu gruplaması', 'Assignee grouping'],
+  horizonWeeks: ['Öngörü süresi (hafta)', 'Forecast length (weeks)'], horizonEnd: ['Öngörünün son günü', 'Forecast end'], readiness: ['Öngörünün güveni', 'Forecast confidence'],
+  openNow: ['Bugün açık iş', 'Open work today'], forecastOpen: ['Dönem sonunda beklenen açık iş', 'Expected open work at the end'],
+  forecastOpenLow: ['%80 aralığın alt ucu', 'Low end of the 80% range'], forecastOpenHigh: ['%80 aralığın üst ucu', 'High end of the 80% range'],
+  incomingPerWeek: ['Haftada gelen iş', 'Work arriving per week'], completedPerWeek: ['Haftada biten iş', 'Work completed per week'],
+  dueNext14Days: ['14 gün içinde teslim', 'Due within 14 days'], measuredDeliveries: ['Olasılığı hesaplanan teslim', 'Deliveries with a probability'],
+  expectedLateLow: ['Gecikebilecek teslim (en az)', 'Deliveries likely late (low)'], expectedLateHigh: ['Gecikebilecek teslim (en çok)', 'Deliveries likely late (high)'],
+  lateProbabilityPercent: ['Gecikme olasılığı (%)', 'Probability of being late (%)'],
   comparisonBasis: ['Karşılaştırma esası', 'Comparison basis'],
   definitions: ['Tanım', 'Definition']
 });
@@ -171,7 +178,7 @@ export const OVERDUE_NAMES = Object.freeze(['Gecikmiş', 'Overdue']);
 /** Satır koleksiyonlarının ve tarih kovalarının tablo başlığı. */
 export const ROW_NOUNS = Object.freeze({ tasks: ['Görev', 'Task'], matches: ['Proje', 'Project'], projects: ['Proje', 'Project'], people: ['Kişi', 'Person'],
   groups: ['Grup', 'Group'], nodes: ['Düğüm', 'Node'], items: ['Kayıt', 'Record'], series: ['Seri', 'Series'], holidays: ['Tatil', 'Holiday'],
-  mostSlipped: ['Görev', 'Task'], mostConnected: ['Görev', 'Task'], predecessors: ['Öncül', 'Predecessor'], successors: ['Ardıl', 'Successor'], checks: ['Denetim', 'Check'] });
+  mostSlipped: ['Görev', 'Task'], atRisk: ['Teslim', 'Delivery'], mostConnected: ['Görev', 'Task'], predecessors: ['Öncül', 'Predecessor'], successors: ['Ardıl', 'Successor'], checks: ['Denetim', 'Check'] });
 export const SERIES_HEADS = Object.freeze({ date_week: ['Hafta', 'Week'], date_month: ['Ay', 'Month'], due_horizon: ['Teslim ufku', 'Delivery horizon'], week: ['Hafta', 'Week'], month: ['Ay', 'Month'] });
 
 export const ASSIGNEE_NAMES = Object.freeze({ one: ['Sorumlu', 'Assignee'], many: ['Sorumlular', 'Assignees'] });

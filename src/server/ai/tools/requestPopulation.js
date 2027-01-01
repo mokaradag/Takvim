@@ -28,6 +28,7 @@ import { containmentText, populationArguments } from './toolScope.js';
 const FAMILY_KEYS = Object.freeze({
   task: ['status', 'priority', 'deadline', 'dateField', 'dateFrom', 'dateTo', 'period', 'assignee', 'teamLevel', 'createdByMe', 'milestone', 'text', 'hasDescription'],
   workload: ['assignee', 'teamLevel'],
+  forecast: ['assignee', 'teamLevel', 'dateTo'],
   projectSearch: ['text'],
   personSearch: ['text'],
   workflow: ['tab', 'workflowStatus', 'dateFrom', 'dateTo', 'period', 'text'],
@@ -39,7 +40,7 @@ const FAMILIES = Object.freeze({
   rota_task_search: 'task', rota_task_analytics: 'task', rota_project_search: 'projectSearch', rota_person_search: 'personSearch',
   rota_schedule_requests: 'workflow', rota_assignment_requests: 'workflow',
   rota_portfolio_summary: 'portfolio', rota_activity_search: 'activity', rota_calendar_inspect: 'calendar',
-  rota_workload_summary: 'workload'
+  rota_workload_summary: 'workload', rota_work_forecast: 'forecast'
 });
 const WORKFLOW_TOOLS = new Set(['rota_schedule_requests', 'rota_assignment_requests']);
 const TASK_SORT_RANKS = Object.freeze({
@@ -98,6 +99,8 @@ export function canonicalFacets(family, values, today) {
       // İş yükü nüfusu: bütün görünür açık görevler ya da yalnızca ekip (yönetim kapsamı); başka sorumlu koşulu ifade edilemez.
       return compact({ assignee: values.assignee === 'team' ? 'team' : values.assignee ?? null,
         teamLevel: values.assignee === 'team' ? values.teamLevel || null : values.teamLevel ?? null });
+    case 'forecast':
+      return compact({ assignee: values.assignee ?? null, teamLevel: values.teamLevel ?? null, dateTo: values.dateTo ?? null });
     case 'portfolio':
       return compact({ source: values.source && values.source !== 'all' ? values.source : null, includeEmpty: values.includeEmpty === false ? false : null });
     case 'activity': {
@@ -208,7 +211,8 @@ export function sortedBy(tool, dimensions) {
     : tool === 'rota_portfolio_summary' ? PORTFOLIO_SORT_RANKS[dimensions.sort]
       : tool === 'rota_workload_summary' ? ['tasks.open', 'desc']
         : tool === 'rota_baseline_compare' ? ['task.varianceDays', 'desc']
-          : tool === 'rota_dependency_inspect' ? ['dependencies.relationCount', 'desc'] : null;
+          : tool === 'rota_dependency_inspect' ? ['dependencies.relationCount', 'desc']
+            : tool === 'rota_work_forecast' ? ['task.lateProbability', 'desc'] : null;
   return pair ? { metric: pair[0], order: pair[1] } : null;
 }
 
@@ -252,7 +256,7 @@ function entityProperty(request, metric) {
     .some((path) => metricEntry(tool.name, path.startsWith('data.') ? path.slice(5) : path)?.property));
 }
 
-const carriesMetric = (tool, metric) => metricPaths(tool, metric).length > 0;
+export const carriesMetric = (tool, metric) => metricPaths(tool, metric).length > 0;
 /** Ölçünün bu araçtaki korumalı serbest metin alanları (ör. açıklama). */
 const textLeaves = (tool, metric) => metricPaths(tool, metric).map((path) => path.split('.').findLast((part) => part !== '*')).filter((leaf) => EVIDENCE_TEXT_FIELDS.includes(leaf));
 
@@ -648,6 +652,11 @@ export function requestCapabilityProblems(request, { allowedTextFields = [], dec
     problems.push('$.filters.assignee:unsupported');
     hints.push('filters.assignee (rota_workload_summary): yalnızca team (ekip); kendi görevleriniz için rota_task_analytics');
   }
+  // Öngörü kişinin kendisi ya da ekibi için hesaplanır; aracın taşımadığı koşul okuma üretmeden düşmez.
+  if (tool.name === 'rota_work_forecast' && request.filters.assignee != null && !tool.parameters.properties.assignee.enum.includes(request.filters.assignee)) {
+    problems.push('$.filters.assignee:unsupported');
+    hints.push('filters.assignee (rota_work_forecast): yalnızca me ya da team; bütün görünür görevler için koşul yazma, sorumlusuz görevler için rota_task_analytics');
+  }
   const active = Object.entries(request.filters).filter(([, value]) => value != null).map(([key]) => key);
   const fieldTools = (metric) => [...new Set((request.fields || []).filter((field) => field.metric === metric).map((field) => field.tool))];
   const AGGREGATE_ACTIVITY_METRICS = new Set(['activity.createdTasks', 'activity.deletedTasks', 'activity.updatedTasks', 'activity.reopenedTasks']);
@@ -854,7 +863,8 @@ export function resolutionProject(request, bound, entity) {
   return PROJECT_SCOPED.has(entity.type) && projects.length === 1 && comparisonSubjects(request).size < 2 ? projects[0] : null;
 }
 
-const stableArgs = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
+/** Alan sırasından bağımsız JSON: aynı koşulun farklı yazılmış hâli aynı metni verir. */
+export const stableArgs = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map((name) => [name, item[name]])) : item));
 
 /**

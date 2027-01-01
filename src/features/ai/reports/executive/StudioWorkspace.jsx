@@ -6,7 +6,7 @@ import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformFreeChars, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { compactRichTextBlocks, hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
-import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { reportApprovalNote, reportRecordsChangedNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { captionNumberFor, ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
 import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
 import { clearComponentDrop, COMPONENT_SLOTS_TO_END, componentSlotPlacements, cursorPlacement, setComponentSlots } from './richTextEditor.js';
@@ -725,7 +725,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
       setRefine((state) => state && ({ ...state, status: 'error', error: { title: studioErrorTitle(result.code), text: result.message } }));
       return;
     }
-    onRefinementQuota(saved.kimlik, result.oneri.model.kalanDuzeltme);
+    onRefinementQuota(saved.kimlik, result.oneri.model.kalanDuzeltme, result.oneri);
     setRefine((state) => state && ({ ...state, status: 'ready', proposal: result.oneri, key: result.oneri.bolumAnahtari }));
     announce('Düzeltme önerisi hazır. Karşılaştırıp kabul edebilir ya da reddedebilirsiniz.');
   };
@@ -899,7 +899,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
   const inspectorFallbackRef = useRef(null);
   inspectorFallbackRef.current = narrow ? panelTriggerRef.current : (outlineOverlay ? outlineTrigger.current : selectedTabRef.current);
 
-  return <StudioMeasureProvider evidence={draft.kanitlar}><div className={`ers-frame ers-workspace${workshop ? ' is-atolye' : ''}${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
+  return <StudioMeasureProvider evidence={draft.kanitlar} grafikOlcusu={draft.yapilandirma?.sunum?.grafik_olcusu}><div className={`ers-frame ers-workspace${workshop ? ' is-atolye' : ''}${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
     {visible && <StageActions>
       <button type="button" className="btn primary" disabled={restoring} onClick={onNext}>İncelemeye geç <Icons.ArrowRight size={14} aria-hidden="true" /></button>
     </StageActions>}
@@ -1079,6 +1079,8 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
                   setEditorNotice('');
                 } else setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı.');
               }} />}
+            {/* Kartlar Word şablonundaki gibi öne çıkan tespitten sonra, anlatıdan önce gelir. */}
+            {section.kimlik === 'yonetici_degerlendirmesi' && <KpiCards cards={draft.sunum.kartlar} />}
             <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
               flags={claimIssueFlags(issuesBySection.get(section.kimlik))}
               onBlocks={(blocks, placements) => {
@@ -1106,11 +1108,11 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {(meta?.zorunlu ? !hasRichTextBody(section) : !section.bloklar.length) && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz. Kaydetmeden önce başlık dışında gövde metni ekleyin.' : 'Boş isteğe bağlı bölüm, başlığı ve varsa üretilen bileşenleriyle birlikte belgeden kaldırılır.'}</p>}
             {!editing.enabled && <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />}
-            {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} number={captionNumberFor(draft.kompozisyon, captions, 'sekil_1', 1)} />}
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
+        {(draft.kayitlarDegisti || draft.kayitlarDegisti === null) && <p className="ers-source-note"><u>{reportRecordsChangedNote(draft.rapor.veriAni, draft.kayitlarDegisti)}</u></p>}
         <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler), Boolean(draft.duzen && arranged.size)))} />
         <AppendixTable appendix={draft.sunum.ekler} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>
@@ -1323,7 +1325,8 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
 function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, components, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
   const retained = new Set(components.flatMap((block) => block.kaynaklar));
-  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak' || retained.has(item.kimlik)));
+  // Yalnızca sunucu grafiklerini dayandıran değerler grafikten okunur; kanıt listesini uzatmaz.
+  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && !item.yalnizGrafik && (!pending || item.tur !== 'kaynak' || retained.has(item.kimlik)));
   const candidates = claimEvidenceCandidates(issues, items.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">

@@ -18,7 +18,7 @@ import { useTaskActivities } from './useTaskActivities.js';
 
 const INITIAL = { period: 'today', scope: '', from: '', to: '', person: '', projectId: '', taskText: '', kind: '', page: 0, ...createEmptyOrgFilter() };
 const PERIODS = [{ value: 'today', label: 'Bugün' }, { value: 'yesterday', label: 'Dün' }, { value: 'week', label: 'Son 7 gün' }, { value: 'custom', label: 'Özel tarih/aralık' }];
-const KINDS = [{ value: '', label: 'Tümü' }, ...Object.entries(ACTIVITY_KINDS).map(([value, kind]) => ({ value, label: kind.filter, Icon: kind.Icon }))];
+const KINDS = [{ value: '', label: 'Tümü', Icon: Icons.List }, ...Object.entries(ACTIVITY_KINDS).map(([value, kind]) => ({ value, label: kind.filter, Icon: kind.Icon }))];
 const TASK_TEXT_LIMIT = 200;
 const OPEN_FAILED = 'Görev açılamadı. Bir süre sonra görevi açmayı yeniden deneyin.';
 
@@ -184,7 +184,7 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
         <div className="seg" role="group" aria-label="Hareket türü">
           {KINDS.map(({ value, label, Icon }) => (
             <button key={value} type="button" className={query.kind === value ? 'active' : ''} aria-pressed={query.kind === value} onClick={() => change('kind', value)}>
-              {Icon && <Icon size={13} aria-hidden="true" />}{label}
+              <Icon size={13} aria-hidden="true" />{label}
             </button>
           ))}
         </div>

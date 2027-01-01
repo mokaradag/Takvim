@@ -22,7 +22,7 @@ const MIN_POINTS = 4;
 
 /** Satır koleksiyonlarının çizim türü; diğerleri `other`. */
 const ROW_KINDS = Object.freeze({
-  tasks: 'task', mostSlipped: 'task', mostConnected: 'task', predecessors: 'task', successors: 'task', people: 'person', projects: 'project', matches: 'project',
+  tasks: 'task', mostSlipped: 'task', mostConnected: 'task', predecessors: 'task', successors: 'task', atRisk: 'task', people: 'person', projects: 'project', matches: 'project',
   groups: 'group', series: 'period', date_week: 'period', week: 'period', due_horizon: 'period', date_month: 'month', month: 'month'
 });
 
@@ -39,7 +39,7 @@ const TASK_COUNTS = [...Object.keys(MEASURES), 'tasks', 'taskCount', 'directTask
   'finishUnchanged', 'missingDates', 'removedSinceBaseline', 'addedSinceBaseline', 'startSlipped', 'missingTasks',
   'completedTasks', 'createdTasks', 'deletedTasks', 'updatedTasks', 'reopenedTasks'];
 const EVENT_COUNTS = ['events', 'activityEventCount', 'completionEvents', 'creationEvents'];
-const PERCENT_FIELDS = Object.freeze(['progressPercent', 'completionRatePercent']);
+const PERCENT_FIELDS = Object.freeze(['progressPercent', 'completionRatePercent', 'lateProbabilityPercent']);
 
 const WORDS = Object.freeze({
   tr: { otherOpen: 'Diğer açık görev', breakdown: 'Görev dağılımı' },
@@ -77,8 +77,12 @@ const writtenAs = (text, candidates, write) => candidates.find((value) => write(
 /** Tam sayı. Ondalık ya da birimli değer sayılmaz. */
 const wholeNumber = (text, locale) => writtenAs(text, [digitsOf(text)], (value) => answerChartValue(value, 'count', locale));
 
-/** Oran: `%40`, `%12,5`. */
-function percentNumber(text, locale) {
+/** Sınır değer (`>%99,99`): kesin sayı değildir. */
+const isBound = (cell) => cell.startsWith('>') || cell.startsWith('<');
+
+/** Oran: `%40`, `%12,5`; sınır değer sınırın kendisiyle okunur. */
+function percentNumber(cell, locale) {
+  const text = isBound(cell) ? cell.slice(1) : cell;
   const digits = digitsOf(text);
   return writtenAs(text, [digits, digits / 10, digits / 100], (value) => answerChartValue(value, 'percent', locale));
 }
@@ -151,6 +155,8 @@ export const priorityId = (text) => namedKey(TASK_PRIORITY_NAMES, text);
 /* ── Görünümler ──────────────────────────────────────────────── */
 
 const complete = (column) => column.values.every((value) => value !== null);
+/** Grafik sayıyı kesin gösterir; sınır değer taşıyan oran sütunu yalnız tabloda, imiyle okunur. */
+const exactRates = (columns) => columns.filter((column) => column.kind === 'percent' && !column.texts.some(isBound));
 const anyPositive = (column) => column.values.some((value) => value > 0);
 
 /** Adaş satırlar bağlamlarıyla ayrılır. */
@@ -202,7 +208,7 @@ function matrixForms(table, counts) {
 /** Ölçü tablosunun görünümleri. */
 function groupForms(table) {
   const counts = table.columns.filter((column) => column.kind === 'count' && complete(column));
-  const rates = table.columns.filter((column) => column.kind === 'percent' && complete(column));
+  const rates = exactRates(table.columns).filter(complete);
   const measure = [...counts, ...rates].find(anyPositive);
   if (!measure) return [];
   const parts = partsOf(counts, table.locale);
@@ -238,7 +244,7 @@ function calendarForm(table, dates, late) {
 function recordForms(table) {
   const dates = table.columns.filter((column) => column.kind === 'date' && complete(column));
   const late = table.columns.find((column) => column.kind === 'late');
-  const measure = [late, ...table.columns.filter((column) => column.kind === 'percent')].find((column) => column && complete(column) && anyPositive(column));
+  const measure = [late, ...exactRates(table.columns)].find((column) => column && complete(column) && anyPositive(column));
   return [
     calendarForm(table, dates, late), planForm(table, dates),
     measure ? ['cubuk', 'bar', { title: measure.label, unit: measure.kind === 'late' ? 'days' : 'percent', items: table.labels.map((label, row) => ({ label, value: measure.values[row] })) }] : null

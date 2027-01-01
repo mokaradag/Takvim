@@ -21,8 +21,8 @@ export const POST = withRouteObservability('ai.api.report.studio.document', asyn
   try {
     assertStudioRequest(request);
     const body = await readStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES });
-    const { buffer, dosyaAdi } = await exportStudioDraft({ draftId: context?.params?.draftId, body, signal: request.signal });
-    return studioDocumentResponse({ buffer, dosyaAdi });
+    const { buffer, dosyaAdi, kayitlarDegisti } = await exportStudioDraft({ draftId: context?.params?.draftId, body, signal: request.signal });
+    return studioDocumentResponse({ buffer, dosyaAdi, kayitlarDegisti });
   } catch (error) {
     return studioErrorResponse(error, request.signal);
   }

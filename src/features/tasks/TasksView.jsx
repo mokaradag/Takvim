@@ -5,6 +5,7 @@ import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
 import { Icons } from '../../components/icons';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import {
   TASK_STATUS_FILTER_OPTIONS,
   resolvePriority
@@ -42,7 +43,7 @@ import { useTaskTableSelection } from './useTaskTableSelection.js';
  * Liste: görev tablosunu hızlı süzgeçler, sıralama ve sütun filtreleriyle gösterir.
  * Sorumlular Sicile göre sayısal sıralanır; filtre seçeneklerinin sırası korunur.
  */
-export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false, bulkPlacement }) {
+export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false, bulkPlacement, onAssigneesChange }) {
   const tasks = useTasks();
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const projects = useProjects();
@@ -57,6 +58,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
     sorumlu: assigneeId == null ? [] : [String(assigneeId)]
   });
   useTaskAssigneeIntent(assigneeId, setColFilter);
+  useEffect(() => { onAssigneesChange?.(colFilter.sorumlu); }, [colFilter.sorumlu, onAssigneesChange]);
   const organization = useTaskOrganizationFilter(
     tasks,
     people,
@@ -253,7 +255,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                   disabled={!active && quick.count === 0}
                   onClick={() => setColFilter((current) => toggleQuickFilter(quick, current, restoreOpen))}
                 >
-                  {quick.label} <span className="tabular">{quick.count}</span>
+                  <OptionIcon name={quick.icon} size={13} />{quick.label} <span className="tabular">{quick.count}</span>
                 </button>
               );
             })}

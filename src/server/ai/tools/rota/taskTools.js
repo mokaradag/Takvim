@@ -122,7 +122,7 @@ export async function requireTeamScope(call, filters) {
  * `historyBasis`: tarih süzgeci SQL'de kalır; yalnızca aynı nüfusun tarihi bulunmayan tamamlanmış görevleri de
  * tamlık ve son yetki denetimi için alınır. Eski tarihli ilgisiz görevler okuma sınırını tüketmez.
  */
-async function loadFilteredFacts(call, scope, filters, { withAssignees = false, rosterRows = 0, historyBasis = false } = {}) {
+async function loadFilteredFacts(call, scope, filters, { withAssignees = false, rosterRows = 0, historyBasis = false, completedSince = null } = {}) {
   await requireTeamScope(call, filters);
   if (filters.wbsId) {
     const node = await call.sql((executor) => readWbsSelector(executor, scope, { projectId: filters.projectId, wbsId: filters.wbsId }));
@@ -142,6 +142,7 @@ async function loadFilteredFacts(call, scope, filters, { withAssignees = false, 
     wbsId: filters.wbsId,
     text: filters.text,
     openOnly: filtersOpenOnly(filters),
+    completedSince,
     targetFrom: range.from,
     targetTo: range.to,
     statuses: filters.statuses,

@@ -1861,7 +1861,7 @@ test('proje listesi erişimi olmayan çapraz birim yöneticisi görmeye yetkili 
 
     // Aynı proje seçenekleri gelen kutusunda süzgeç bölmesini, karar tablosunda Görev sütununu besler.
     for (const view of [requestsView, coordView]) {
-      const panel = desk(view).controls.props.fields.find((field) => field.key === 'projectId');
+      const panel = findElement(desk(view).controls, (node) => node.props?.fields).props.fields.find((field) => field.key === 'projectId');
       const column = desk(view).columns.find((item) => item.key === 'title').control;
       for (const { options } of [panel, column]) {
         assert.ok(options.some((opt) => opt.value === CROSS_PROJECT_ID && opt.label === 'Çapraz Birim Projesi'));

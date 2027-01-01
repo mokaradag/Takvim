@@ -2,6 +2,7 @@
 import { depId } from '../../../scheduling/dependencies/index.js';
 import { StatusIcon } from '../../../components/ui.jsx';
 import { diffDays, endOfWeek, fmt, fmtAxisDate, fmtISO, parseDate } from '../../../scheduling/dates/index.js';
+import { decisionLink } from '../../decision/decisionLink.js';
 import { notificationCenterCounts, notificationCenterItems } from '../../notifications/notificationCenterItems.js';
 import {
   URGENCY_BANDS, availablePeople, baselineSlips, deliveryDensity, dependencyRisks, floatRanking, isLate, isOpen,
@@ -172,6 +173,7 @@ export const HOME_VIEWS = Object.freeze({
   },
   trend: {
     View: TrendChart,
+    link: decisionLink('outlook', 'Öngörü'),
     select: ({ tasks, today }) => ({ weeks: weeklyDeliveries(tasks, today), unknown: tasks.filter((task) => task.status === 'done' && !task.actualFinish).length }),
     finding: ({ weeks }) => `Son 7 günde ${weeks.at(-1).done.length} iş bitti, önceki 7 günde ${weeks.at(-2).done.length}`,
     legend: [['is-done', 'Tamamlanan'], ['is-target', 'Termini gelen']],

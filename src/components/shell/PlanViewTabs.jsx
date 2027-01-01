@@ -9,7 +9,7 @@ import { PLAN_VIEWS } from './navigation';
  * Her öğe ayrı bir sayfa açtığı için sekme listesi değil gezinme bölgesidir;
  * etkin görünüm `aria-current` ile duyurulur ve her öğeye Sekme tuşuyla ulaşılır.
  */
-export function PlanViewTabs({ active, onSelect, focusActive }) {
+export function PlanViewTabs({ active, onSelect, focusActive, onOutlook }) {
   const activeRef = useRef(null);
   const navRef = useRef(null);
   useLayoutEffect(() => {
@@ -47,6 +47,7 @@ export function PlanViewTabs({ active, onSelect, focusActive }) {
           </button>
         );
       })}
+      <button type="button" className="plan-view plan-outlook" title="Çalışma alanının öngörüsü (plan süzgeçleri uygulanmaz)" onClick={onOutlook}><Icons.Compass size={15} aria-hidden="true" /> Öngörü</button>
     </nav>
   );
 }

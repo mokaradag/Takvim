@@ -27,6 +27,9 @@ export const PLAN_NAV_ID = 'plan';
 /** Yönetici Rapor Stüdyosu'nun sayfası. */
 export const EXECUTIVE_REPORT_VIEW = 'yonetici-raporu';
 
+/** Karar Destek: öngörü, senaryo ve iş dengeleme. */
+export const DECISION_VIEW = 'karar';
+
 /**
  * Kenar çubuğu iki sakin kümedir: günlük iş ve izleme. Ayarlar, rehber ve
  * sistem yönetimi kullanıcının adındaki hesap menüsündedir.
@@ -42,6 +45,7 @@ export const NAV_GROUPS = Object.freeze([
   ] }),
   Object.freeze({ id: 'izle', label: 'İzle', items: [
     { id: 'rapor', label: 'Raporlar', icon: 'Chart' },
+    { id: DECISION_VIEW, label: 'Karar Destek', icon: 'Compass' },
     { id: EXECUTIVE_REPORT_VIEW, label: 'Yönetici Raporu', icon: 'Notes' },
     { id: 'kisi', label: 'Ekip', icon: 'Users' },
     { id: 'wbs', label: 'Projeler', icon: 'Briefcase' }
@@ -88,6 +92,7 @@ export const PAGE_META = {
   talepler: { title: 'Talepler', sub: 'Talepler, atama bildirimleri ve karar geçmişi' },
   rapor: { title: 'Raporlar', sub: 'Plan, teslim, risk ve proje çözümlemeleri' },
   [EXECUTIVE_REPORT_VIEW]: { title: 'Yönetici Raporu', sub: 'Yetkili kayıtlardan belge hazırlayın, inceleyin ve indirin' },
+  [DECISION_VIEW]: { title: 'Karar Destek', sub: 'Öngörü, senaryo ve iş dengeleme' },
   kisi: { title: 'Ekip', sub: 'Ekip üyeleri ve iş yükü' },
   wbs: { title: 'Projeler', sub: 'Proje tanımları, sorumlular ve etiketler' },
   yardim: { title: 'Kullanım Rehberi', sub: 'MERGEN Rota kullanım adımları ve sayfa açıklamaları' },

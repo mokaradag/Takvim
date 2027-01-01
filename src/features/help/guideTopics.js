@@ -1,4 +1,4 @@
-import { EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation.js';
+import { DECISION_VIEW, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation.js';
 
 /**
  * Kullanım Rehberi'nin tek içerik kaynağı. Konu listesi, soru listesi, sayfanın yanındaki panel ve sayfa
@@ -87,7 +87,8 @@ export const GUIDE_TOPICS = Object.freeze([
       { title: 'Yeni görev açma', question: 'Nasıl yeni görev açarım?', steps: [
         'Üst çubuktaki artı simgesine ya da listedeki **Yeni görev** düğmesine basın.',
         'Görev adını yazın. Yazarken `@` kişi, `#` proje, `!` öncelik önerir; seçtiğiniz öneri ilgili alana geçer.',
-        'Terminini seçip **Oluştur**’a basın.'
+        'Terminini seçip **Oluştur**’a basın.',
+        'Projede iş paketleri varsa uygun olanı seçin; seçmediğinizde kayıttan önce sorulur.'
       ], go: { label: 'Yeni görev aç', action: 'task' } },
       { title: 'Arka arkaya görev girme', question: 'Arka arkaya nasıl görev girerim?', steps: [
         '**Oluştur ve yenisine geç**’e basın; proje ve görünüm seçiminiz korunur.'
@@ -303,6 +304,32 @@ export const GUIDE_TOPICS = Object.freeze([
     notes: ['Uzun çizgi (—) değerin hesaplanamadığını gösterir; sıfır demek değildir.', 'Çevrim süresi gerçekleşen başlangıçtan gerçekleşen bitişe geçen takvim günüdür.']
   },
   {
+    id: DECISION_VIEW, view: DECISION_VIEW, group: 'izleme', title: 'Karar Destek',
+    intro: 'Geçmişteki akıştan önümüzdeki haftaları öngörür, varsayımları denemenizi sağlar ve ekipte iş dağılımı önerir. Görev kayıtlarını siz istemeden değiştirmez.',
+    parts: [
+      { title: 'Öngörüyü okuma', question: 'Önümüzdeki haftalarda iş birikip birikmeyeceğini nasıl görürüm?', steps: [
+        '**Öngörü** bölümünde kapsamı (**İşlerim**, **Ekibim**, **Tümü**) ve süreyi seçin; başlıktaki cümle yanıttır.',
+        'Kesik çizgi orta tahmindir; koyu alan %50, açık alan %80 olasılıklı aralıktır. Çizimin üzerinde ok tuşlarıyla haftaları gezebilirsiniz.',
+        '**Kanıtlar** altında geciken teslim olasılıkları, uzun süren işler ve işin biriktiği kollar bulunur. Teslim ve uzun süren iş satırı görevin kendisini, teslimin yanındaki olasılık dayandığı benzer işleri, kol satırı ise o kolun açık işlerini açar.'
+      ], go: { label: 'Karar Destek’i aç', view: DECISION_VIEW } },
+      { title: 'Varsayım deneme', question: 'Gelen iş artarsa ya da birkaç kişi birden yokken ne olur?', steps: [
+        '**Senaryolar** bölümünde gelen işi, tempoyu, tek seferlik ek işi ya da yokluğu denenecek kişileri değiştirin.',
+        'Karşılaştırmak için artı düğmesiyle en çok üç senaryo kurun; bugünkü gidiş hep yanında kalır.',
+        '**Açık iş hedefi**’ni seçin; o düzeye inmek için gereken tempo hesaplanır.'
+      ] },
+      { title: 'İşi dengeleme', question: 'İşi ekipte daha iyi nasıl dağıtırım?', steps: [
+        '**Dengeleme** bölümünde kaç iş taşınınca gecikmenin ne kadar azalacağını görün; sürgüyle başka bir seçeneğe geçin.',
+        'İş alamayacak kişiyi **İş daha iyi dağıtılabilir mi?** bileşeninde, adının yanındaki düğmeyle dışarıda bırakın; öneri yeniden hesaplanır. Bileşen sayfanızda yoksa önce **Düzenle** ile ekleyin.',
+        'Uygun bulduğunuz işi **Devret** ile tek tek aktarın. Atama yetkiniz ve bildirimler her zamanki gibi işler.'
+      ] }
+    ],
+    notes: [
+      'Yeterli geçmiş yoksa sayı yerine “yetersiz veri” yazar; bu, sıfır demek değildir.',
+      'İş yükü saatle değil iş sayısıyla ölçülür; kayıtlarda işin kaç saat süreceği bulunmaz.',
+      'Senaryolar kaydedilmez ve kimseyle paylaşılmaz; sayfa kapanınca silinir.'
+    ]
+  },
+  {
     id: EXECUTIVE_REPORT_VIEW, view: EXECUTIVE_REPORT_VIEW, group: 'izleme', title: 'Yönetici Raporu',
     intro: 'Yetkili kayıtlardan kurumsal bir belge hazırlar. Taslağı Bilgin yazar; belgeyi siz düzenler, inceler ve onaylarsınız.',
     parts: [
@@ -412,7 +439,7 @@ export const GUIDE_TOPICS = Object.freeze([
         'Menü gizliyken sayfalara `Ctrl` `K` ile gidersiniz.'
       ], go: { label: 'Ayarlar’ı aç', view: 'ayarlar' } }
     ],
-    notes: ['Tarayıcılar tam ekranı kendiliğinden başlatmaz. **Açılışta tam ekran** açıkken sayfadaki ilk tıklamanız ya da tuşunuz başlatır.']
+    notes: ['**Açılışta tam ekran** açıkken tam ekran hemen istenir. Tarayıcınız izin vermezse sayfadaki ilk tıklamanız ya da tuşunuz başlatır.']
   },
   {
     id: 'sistem', view: 'sistem', group: 'kisisel', title: 'Sistem Yönetimi',

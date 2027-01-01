@@ -6,8 +6,8 @@ import {
   AI_EMBEDDING_PURPOSES,
   AI_MAX_OUTPUT_TOKENS,
   AI_PROFILES,
-  AI_REPORT_PROFILES,
   AI_NO_PREPROCESSING,
+  isReportWriterProfile,
   resolveModelProfile
 } from '../../domain/ai/aiModelRegistry.js';
 import { createSemanticCatalogue, semanticToolDefinitions, SEMANTIC_LIMITS } from '../../domain/ai/semanticContract.js';
@@ -461,7 +461,7 @@ export function createAiGateway({
     beforeDispatch = null, onProviderAttempt = null, allowRetry = true, maxTimeoutMs = Infinity
   }) {
     const startedAt = now();
-    const document = profile === AI_REPORT_PROFILES.WRITER;
+    const document = isReportWriterProfile(profile);
     const context = { profile, model: null, source: null, queueWaitMs: null, attempts: 0 };
     let lease = null;
     let deadline = null;

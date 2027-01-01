@@ -137,7 +137,7 @@ test('sunum kartı ve plan şablonda bulunmayan ekleri, tanımsız kartları ve 
     const headings = { appendixHeading: null, hasIndicatorCards: false };
     const view = mountConfigure(value, { options: { yapiBasliklari: headings } });
     try {
-      for (const label of ['Gösterge kartları', 'Tablo 1 · Proje tablosu', 'Ek A · Görev tablosu']) {
+      for (const label of ['Gösterge kartları', 'Tablo 1 · Karşılaştırma tablosu', 'Ek A · Görev tablosu']) {
         assert.equal(componentState(view.host, label), 'Bu sunumda yok');
       }
       assert.match(view.host.querySelector('.ers-presentation').textContent, /Kurumsal şablon ekleri desteklemiyor/u);
@@ -256,10 +256,10 @@ test('Yapılandır: ayrıntı kartları sunucunun kanıt sınırlarını göster
   try {
     const meta = () => [...view.host.querySelectorAll('.ers-option-meta')].map((item) => item.textContent);
     assert.deepEqual(meta(), ['kisa', 'standart', 'kapsamli'].map((level) => `Anlatı için en çok ${STUDIO_DETAIL_EVIDENCE_LIMITS[level].maxSelectedTasks} görev`));
-    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev', 'Anlatı için en çok 45 görev', 'Anlatı için en çok 60 görev']);
+    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev', 'Anlatı için en çok 45 görev', 'Anlatı için en çok 120 görev']);
     const notes = [...view.host.querySelectorAll('[role="switch"]')].find((control) => document.getElementById(control.getAttribute('aria-labelledby')).textContent.startsWith('Bu rapor için yetkili görev notlarını'));
     click(notes);
-    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev · 16 not', 'Anlatı için en çok 45 görev · 30 not', 'Anlatı için en çok 60 görev · 40 not']);
+    assert.deepEqual(meta(), ['Anlatı için en çok 24 görev · 16 not', 'Anlatı için en çok 45 görev · 30 not', 'Anlatı için en çok 120 görev · 60 not']);
   } finally { view.unmount(); }
 });
 
@@ -274,7 +274,7 @@ test('Yapılandır: rapor planı bölümleri, kanıta bağlı ve kapalı bölüm
     assert.match(risk.textContent, /Kanıt varsa/u);
     const first = items()[0];
     assert.equal(first.querySelector('.ers-plan-index').textContent, '01');
-    assert.match(first.textContent, /Anlatı.*Kartlar \(veriye bağlı\)/u);
+    assert.match(first.textContent, /Kartlar \(veriye bağlı\).*Anlatı/u);
     const switches = [...view.host.querySelectorAll('[role="switch"]')];
     const label = (control) => document.getElementById(control.getAttribute('aria-labelledby')).textContent;
     click(switches.find((control) => label(control).startsWith('Riskler')));

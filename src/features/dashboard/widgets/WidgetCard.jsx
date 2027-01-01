@@ -6,30 +6,29 @@ import { DataTable } from '../../../components/DataTable.jsx';
 import { useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useSelectedTask } from '../../../state/hooks/index.js';
 import { sizeOf } from '../widgetCatalog.js';
-import { HiddenRowsContext, SelectContext, useHome } from './parts.jsx';
+import { DrawnPartContext, HiddenRowsContext, Legend, SelectContext, useDrawnLegend, useHome } from './parts.jsx';
 
-/** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
-function ChartTable({ rows, columns, hiddenAssignedCount }) {
+/** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. `note`, sayılarla birlikte okunması gereken uyarıdır. */
+function ChartTable({ rows, columns, hiddenAssignedCount, note = null }) {
   const { today } = useHome();
   return (
     <div className="widget-scroll" role="region" tabIndex={0} aria-label="Tablo">
       {hiddenAssignedCount > 0 && <p className="activity-note">{hiddenAssignedCount} açık görevde yalnızca görünen sorumlular sayılır.</p>}
+      {note}
       <DataTable className="widget-table" rows={rows} columns={columns} referenceDay={today} />
     </div>
   );
 }
 
-function Legend({ items }) {
-  return <ul className="widget-legend">{items.map(([key, label]) => <li key={key}><i className={`viz-key ${key}`} aria-hidden="true" />{label}</li>)}</ul>;
-}
-
 /** Kartın altı: grafiğin açıklaması ve sığmayan satırların sayısı. */
-function Foot({ inert, legend, hidden, name, onMore }) {
-  if (!legend && !hidden) return null;
+function Foot({ inert, legend, hidden, name, onMore, link = null }) {
+  const home = useHome();
+  if (!legend && !hidden && !link) return null;
   return (
     <footer className="widget-foot" inert={inert}>
       {legend && <Legend items={legend} />}
       {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
+      {link && home.navigate && <button type="button" className="widget-more" onClick={() => home.navigate(link.view, link.intent(home))}>{link.label}<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
     </footer>
   );
 }
@@ -42,7 +41,8 @@ function useWidgetModel(view) {
     const resolve = (value) => (typeof value === 'function' ? value(model, home) : value);
     return { finding: resolve(view.finding), about: resolve(view.about) };
   }, [view, model, home]);
-  return { home, model, ...texts };
+  const [legend, onDrawn] = useDrawnLegend(view.legend, model);
+  return { home, model, legend, onDrawn, ...texts };
 }
 
 function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
@@ -69,7 +69,7 @@ function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
  */
 export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dragging = false, controls = null }) {
   const { id, name } = widget;
-  const { model, finding, about } = useWidgetModel(view);
+  const { model, finding, about, legend, onDrawn } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const [hidden, setHidden] = useState(0);
   const { columns, rows } = sizeOf(size);
@@ -77,8 +77,8 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
   const body = useMemo(() => {
     const { View } = view;
     return table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} />
-      : <SelectContext.Provider key={String(editing)} value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>;
-  }, [table, view, model, editing]);
+      : <SelectContext.Provider key={String(editing)} value={view.select}><HiddenRowsContext.Provider value={setHidden}><DrawnPartContext.Provider value={onDrawn}><View model={model} /></DrawnPartContext.Provider></HiddenRowsContext.Provider></SelectContext.Provider>;
+  }, [table, view, model, editing, onDrawn]);
   // Düzenlerken içerik etkin olmayan bir önizlemedir; adı ve işlemleri düzenleme denetimleri taşır.
   const inert = editing ? '' : undefined;
   return (
@@ -97,22 +97,25 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
       <div className="widget-body" inert={inert}>
         {body}
       </div>
-      {!table && <Foot inert={inert} legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
+      {!table && <Foot inert={inert} legend={legend} link={view.link} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}
     </section>
   );
 }
 
-/** Bileşenin geniş görünümü: satır sınırı olmadan, aynı tanım ve tabloyla. */
-export function WidgetWindow({ widget, view, opener, onClose, blocked = false }) {
+/**
+ * Bileşenin geniş görünümü: satır sınırı olmadan, aynı tanım ve tabloyla. Başka sayfadan gelişte açan düğme yoktur;
+ * kapanınca odak `fallbackFocusRef` ögesine geçer.
+ */
+export function WidgetWindow({ widget, view, opener, fallbackFocusRef, onClose, blocked = false }) {
   const { id, name } = widget;
-  const { home, model, finding, about } = useWidgetModel(view);
+  const { home, model, finding, about, legend, onDrawn } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const ref = useRef(null);
-  const restoreFocusRef = useRef(opener);
+  const openerRef = useRef(opener);
   const resumeFocusRef = useRef(null);
   const selectedTask = useSelectedTask();
-  useModalFocusTrap({ resumeFocusRef, containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
+  useModalFocusTrap({ resumeFocusRef, containerRef: ref, initialFocusRef: ref, restoreFocusRef: opener ? openerRef : fallbackFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
   const { View } = view;
   const more = view.more?.(model);
   return (
@@ -125,8 +128,8 @@ export function WidgetWindow({ widget, view, opener, onClose, blocked = false })
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
-        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
-        {!table && <Foot legend={view.legend} />}
+        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><DrawnPartContext.Provider value={onDrawn}><View model={model} large /></DrawnPartContext.Provider></SelectContext.Provider>}</div>
+        {!table && <Foot legend={legend} />}
       </section>
     </div>
   );

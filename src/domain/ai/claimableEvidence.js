@@ -227,12 +227,20 @@ const REGISTRY_ENTRIES = Object.freeze({
     ...fields('checks.*', { label: x(), count: m('quality.flagged', 'tasks') }),
     ...fields('checks.*.examples.*', { title: m('quality.examples', 'text'), project: c('task.project') }),
     ['completedWithoutActualFinish.count', TOTALS.doneWithoutActualFinish],
-    ...fields('completedWithoutActualFinish.examples.*', { title: m('quality.examples', 'text'), project: c('task.project') })]
+    ...fields('completedWithoutActualFinish.examples.*', { title: m('quality.examples', 'text'), project: c('task.project') })],
+  rota_work_forecast: [...fields('', { horizonWeeks: m('forecast.weeks', 'count'), horizonEnd: x('date'), readiness: m('forecast.readiness', 'enum'),
+    openNow: m('forecast.now', 'tasks'), forecastOpen: m('forecast.open', 'tasks'), forecastOpenLow: m('forecast.low', 'tasks'), forecastOpenHigh: m('forecast.high', 'tasks'),
+    incomingPerWeek: m('forecast.incoming', 'count'), completedPerWeek: m('forecast.completed', 'count'), dueNext14Days: m('forecast.due14', 'tasks'),
+    measuredDeliveries: m('forecast.measured', 'tasks'), expectedLateLow: m('forecast.lateLow', 'tasks'), expectedLateHigh: m('forecast.lateHigh', 'tasks') }),
+    ...fields('atRisk.*', { title: c('task.title'), targetFinish: TASK.targetFinish, lateProbabilityPercent: m('task.lateProbability', 'percent') }),
+    ...fields('atRisk.*.project', { name: c('task.project'), code: c('task.project') })]
 });
 
 /** Aracın sonuç toplamının (`totalCount`) ölçüsü: her araç kendi nüfusunu sayar. */
 const TOTAL_COUNT = Object.freeze({
   rota_task_search: TOTALS.total, rota_task_detail: TOTALS.total, rota_task_analytics: TOTALS.total, rota_data_quality: TOTALS.total,
+  // Öngörü bir yıldan eski bitişleri okumaz; sayısı kapsamın görev toplamı yerine geçmez.
+  rota_work_forecast: x('tasks'),
   rota_project_search: m('projects.total', 'projects'), rota_project_detail: m('projects.total', 'projects'), rota_portfolio_summary: m('projects.total', 'projects'),
   rota_person_search: m('people.total', 'people'), rota_workload_summary: m('people.total', 'people'), rota_wbs_inspect: m('wbs.nodes', 'wbs-nodes'),
   rota_baseline_compare: m('baseline.compared', 'tasks'), rota_dependency_inspect: m('dependencies.total', 'dependencies'),
@@ -327,7 +335,7 @@ const ROW_COLLECTIONS = Object.freeze({
   rota_dependency_inspect: ['predecessors', 'successors', 'mostConnected'], rota_recurrence_inspect: ['series', 'series.next', 'series.*.next'],
   rota_calendar_inspect: ['holidays'], rota_activity_search: ['items', 'series'], rota_schedule_requests: ['items'], rota_assignment_requests: ['items'],
   rota_notifications: ['scheduleRequests.latest', 'assignmentCoordination.latest', 'taskEvents.latest'], rota_outlook_status: ['items'],
-  rota_data_quality: ['checks', 'completedWithoutActualFinish.examples']
+  rota_data_quality: ['checks', 'completedWithoutActualFinish.examples'], rota_work_forecast: ['atRisk']
 });
 
 export function rowCollections(tool) {
@@ -400,6 +408,11 @@ export function evidenceSemantic(envelope, path, value, label, changeField = nul
     entity: envelope.entity || null,
     row,
     ...(envelope.tool === 'rota_task_search' && canonical === 'tasks.*.description' && envelope.data?.tasks?.[Number(parts[2])]?.descriptionClipped === true ? { descriptionClipped: true } : {}),
+    ...(envelope.tool === 'rota_work_forecast' ? { forecast: {
+      partial: envelope.data?.partialAccess === true,
+      missingDeadlines: envelope.data?.missingDeadlines === true,
+      end: envelope.data?.horizonEnd
+    } } : {}),
     renderable: true,
     displayValue: parts.at(-1) === 'rule' ? parts.slice(1, -1).reduce((data, key) => data?.[key], envelope.data)?.ruleDescription || null : null,
     filters: row?.project ? { ...(envelope.data?.filters || {}), project: row.project } : envelope.data?.filters || null,

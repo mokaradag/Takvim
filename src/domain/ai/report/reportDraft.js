@@ -1,6 +1,6 @@
-import { assembleSectionComponents, reportServerShownValues } from './reportComponentComposition.js';
+import { assembleSectionComponents, completeSectionCharts, reportCompositionKnownRefs, reportServerShownValues } from './reportComponentComposition.js';
 import { bindReportDraft } from './reportProvenance.js';
-import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
+import { isServerChartMeasure, REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
@@ -384,7 +384,7 @@ export function reportClaimIssueText(issue) {
  *   Bölüm planı, aynı kanıt paketi, isteğe bağlı ek kaynak paketi ve işaretleme dizisi.
  * @returns {{ sozlesme: string, bolumler: object[], iddialar: object[], uyarilar: object[] }} Doğrulanmış taslak.
  */
-export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined }) {
+export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined, comparisonTable = false }) {
   const collectClaimIssues = Array.isArray(flaggedClaims);
   const pendingComponents = [];
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
@@ -402,7 +402,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   if (parsed.sozlesme !== REPORT_WRITING_CONTRACT) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CONTRACT, '$.sozlesme');
 
   const known = new Set([
-    ...(Array.isArray(evidencePackage?.kanitlar) ? evidencePackage.kanitlar : []).map((item) => item?.id),
+    // Yazara gönderilmeyen sunucu grafiği ölçülerine gönderme yapılamaz.
+    ...(Array.isArray(evidencePackage?.kanitlar) ? evidencePackage.kanitlar : []).filter((item) => !isServerChartMeasure(item, evidencePackage)).map((item) => item?.id),
     ...(Array.isArray(evidencePackage?.turetilmis) ? evidencePackage.turetilmis : []).map((item) => item?.id)
   ].filter((id) => typeof id === 'string'));
   if (!known.size) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'kanit_paketi');
@@ -434,7 +435,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   // Son kabul kapısı: sunucu kartlarının değerleri ve önceki bölümlerde kabul edilen kart ve grafik değerleri raporda
   // bir kez gösterilir; aynı değerleri yineleyen kart ya da grafik önerisi yalnızca kendi yerinde düşer.
   const shownValues = componentPlan
-    ? (plan.bilesenler.gorseller === 'duzyazi_agirlikli' ? new Set() : reportServerShownValues(evidencePackage, serverCards))
+    ? (plan.bilesenler.gorseller === 'duzyazi_agirlikli' ? new Set() : reportServerShownValues(evidencePackage, serverCards, comparisonTable))
     : null;
   if (!Array.isArray(parsed.bolumler) || parsed.bolumler.length === 0 || parsed.bolumler.length > REPORT_DRAFT_LIMITS.maxSections) {
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, '$.bolumler');
@@ -496,16 +497,22 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     warnings.push({ kod: 'bolum_sirasi_duzeltildi', yol: '$.bolumler' });
   }
   // İlk gösterimi plan sırası belirler. Geçersiz bileşen yalnızca kendi yerinde sorun kaydı olur.
-  const ordered = sections.sort((a, b) => a.planIndex - b.planIndex).map(({ planIndex, proposals, value }) => {
+  const componentContext = (sectionId) => {
+    const { section: planSection } = planned.get(sectionId);
+    return {
+      bolum: { kimlik: sectionId, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
+      izinli: componentPlan.get(sectionId) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
+    };
+  };
+  const written = sections.sort((a, b) => a.planIndex - b.planIndex).map(({ proposals, value }) => {
     if (!componentPlan) return value;
-    const planSection = plan.bolumler[planIndex];
-    const assembled = assembleSectionComponents(proposals, {
-      bolum: { kimlik: value.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
-      izinli: componentPlan.get(value.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
-    });
+    const assembled = assembleSectionComponents(proposals, componentContext(value.kimlik));
     pendingComponents.push(...assembled.sorunlar);
     return Object.freeze({ ...value, bilesenler: Object.freeze(assembled.bilesenler) });
   });
+  const ordered = componentPlan
+    ? completeSectionCharts(written, { gorseller: plan.bilesenler.gorseller, sorunlar: pendingComponents,
+      context: (sectionId) => ({ ...componentContext(sectionId), knownRefs: reportCompositionKnownRefs(evidencePackage) }) }) : written;
 
   // Kapanış istemiyle uyumlu olarak iddia eki zorunludur ve boş bırakılamaz.
   if (!Array.isArray(parsed.iddialar) || parsed.iddialar.length === 0 || parsed.iddialar.length > REPORT_DRAFT_LIMITS.maxClaims) {

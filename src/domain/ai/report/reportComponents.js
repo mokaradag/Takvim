@@ -65,24 +65,36 @@ export const REPORT_COMPONENT_CELL_KINDS = Object.freeze(['metin', 'deger', 'gon
 export const REPORT_HIGHLIGHT_KINDS = Object.freeze(['tespit', 'risk', 'karar_ihtiyaci', 'bilgi']);
 export const REPORT_CHART_KINDS = Object.freeze([
   'cubuk', 'yatay_cubuk', 'cizgi', 'pasta', 'halka',
-  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk'
+  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk', 'yigilmis_alan', 'zaman_cizelgesi'
 ]);
+/** Yalnızca sunucunun kurduğu türler; modele önerilmez ve başka bir grafikten dönüştürülmez. */
+export const REPORT_SERVER_CHART_KINDS = Object.freeze(['yigilmis_alan', 'zaman_cizelgesi']);
 /**
- * Son kabul kapısı: çizim türlerinin ortak biçim özellikleri. Dokuz tür tek seri×nokta yükünü paylaşır; tür yalnızca
+ * Belgedeki bütün grafiklerin ölçüsü (`sunum.grafik_olcusu`): `normal` türün olağan boyutudur; `uyarlanir` az bilgi taşıyan
+ * grafiği alçaltır ve uygun iki grafiği yan yana koyar; `kompakt` aynı kuralları daha dar ölçülerle uygular. Yöneticinin
+ * tek grafik için seçtiği boyut hepsinden önce gelir.
+ */
+export const REPORT_CHART_SCALES = Object.freeze(['uyarlanir', 'normal', 'kompakt']);
+/**
+ * Son kabul kapısı: çizim türlerinin ortak biçim özellikleri. Bütün türler tek seri×nokta yükünü paylaşır; tür yalnızca
  * yönü (dikey/yatay), yığılmayı (toplam ya da yüzde) ve dilimli parça–bütün gösterimini belirler.
  *   - `dilim`: pasta ve halka; tek seri, 2–6 dilim, her dilim sunucunun ilan ettiği bir bölüntünün parçasıdır.
+ *   - `zaman`: yatay eksen zamandır, değer ekseni çizilir.
+ *   - `cizelge`: her satır bir görevdir; çubuk veri anından görevin hedef tarihine uzanır.
  *   - `yigin`: seriler aynı bütünün birbirini dışlayan parçalarıdır; `yuzde` yığında parçalar bütünü tamamlar.
  */
 export const REPORT_CHART_SHAPES = Object.freeze({
   cubuk: Object.freeze({ yon: 'dikey', yigin: null, dilim: false }),
   yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: null, dilim: false }),
-  cizgi: Object.freeze({ yon: 'dikey', yigin: null, dilim: false }),
+  cizgi: Object.freeze({ yon: 'dikey', yigin: null, dilim: false, zaman: true }),
   pasta: Object.freeze({ yon: null, yigin: null, dilim: true }),
   halka: Object.freeze({ yon: null, yigin: null, dilim: true }),
   yigilmis_cubuk: Object.freeze({ yon: 'dikey', yigin: 'toplam', dilim: false }),
   yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'toplam', dilim: false }),
   yuzde_yigilmis_cubuk: Object.freeze({ yon: 'dikey', yigin: 'yuzde', dilim: false }),
-  yuzde_yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'yuzde', dilim: false })
+  yuzde_yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'yuzde', dilim: false }),
+  yigilmis_alan: Object.freeze({ yon: 'dikey', yigin: 'toplam', dilim: false, zaman: true }),
+  zaman_cizelgesi: Object.freeze({ yon: 'yatay', yigin: null, dilim: false, cizelge: true })
 });
 /** Parça–bütün gösterimleri (dilimli ya da yığılmış): yalnızca toplanabilir sayım (`adet`) taşır. */
 export function reportChartIsPartWhole(kind) {
@@ -427,6 +439,7 @@ function chartPayload(value, path, context) {
   // Dilimli grafik tek seridir ve 2–6 dilim taşır; yığılmış grafik en az iki parça (seri) ister.
   if (shape.dilim && (series.length !== 1 || labels.length < 2 || labels.length > REPORT_COMPONENT_LIMITS.chartSlices)) fail('YAPI', `${path}.seriler`);
   if (shape.yigin && series.length < 2) fail('YAPI', `${path}.seriler`);
+  if (shape.cizelge && (series.length !== 1 || value.birim !== 'gun')) fail('YAPI', `${path}.seriler`);
   return Object.freeze({
     baslik: text(value.baslik, REPORT_COMPONENT_LIMITS.captionChars, `${path}.baslik`), cizim: value.cizim, birim: value.birim, seriler: Object.freeze(series),
     ...(Object.hasOwn(value, 'boyut') ? { boyut: value.boyut } : {})

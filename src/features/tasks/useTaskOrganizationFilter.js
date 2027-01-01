@@ -13,12 +13,15 @@ import {
   organizationPeopleForTasks
 } from '../../domain/organization/taskOrganizationFilter.js';
 
-/** Görev görünümlerinin ortak kurumsal süzgeci. */
-export function useTaskOrganizationFilter(tasks, people, selection, onSelectionChange) {
+/**
+ * Görev görünümlerinin ortak kurumsal süzgeci. Seçenekler ve seçimin geçerliliği görevlerin
+ * sorumlularından okunur; `scopePeople` verilirse o kişilerden, işi olmayan birim de seçili kalır.
+ */
+export function useTaskOrganizationFilter(tasks, people, selection, onSelectionChange, scopePeople = null) {
   const peopleIndex = useMemo(() => createTaskAssigneeOrganizationIndex(people), [people]);
   const organizationPeople = useMemo(
-    () => organizationPeopleForTasks(tasks, peopleIndex),
-    [tasks, peopleIndex]
+    () => scopePeople ?? organizationPeopleForTasks(tasks, peopleIndex),
+    [scopePeople, tasks, peopleIndex]
   );
   const safeSelection = useMemo(
     () => pruneOrgSelectionForPeople(selection, organizationPeople),

@@ -1922,3 +1922,26 @@ test('şablon denetimi alt başlıkla birlikte silinen başlığı ve eksik ek g
     assert.throws(() => validateExecutiveReportTemplate(invalid, style), (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE);
   }
 });
+
+test('yer tutucusuz son kaynak notu taşıyan şablon da değişen kayıt uyarısını notun önüne yazar', () => {
+  const legacyStyle = { ...style, yapi: { ...style.yapi, bolumler: style.yapi.bolumler.filter(({ kimlik }) => kimlik !== 'kaynak_ve_yontem') } };
+  const reportTemplate = patchedTemplate((entries) => {
+    const xml = entries.get('word/document.xml').toString('utf8');
+    const slot = xml.indexOf('{{KAYNAK_VE_YONTEM_NOTU}}');
+    const start = xml.lastIndexOf('<w:p>', slot);
+    const end = xml.indexOf('</w:p>', slot) + '</w:p>'.length;
+    const note = xml.slice(start, end).replace('{{KAYNAK_VE_YONTEM_NOTU}}', 'Bu rapor kurumsal kayıtlara dayanır.');
+    const rest = xml.slice(0, start) + xml.slice(end);
+    const section = rest.lastIndexOf('<w:sectPr');
+    entries.set('word/document.xml', Buffer.from(rest.slice(0, section) + note + rest.slice(rest.indexOf('</w:sectPr>', section) + '</w:sectPr>'.length)));
+  });
+  for (const [kayitlarDegisti, sentence] of [[true, 'bu andan sonra değişmiştir'], [null, 'karşılaştırma tamamlanamadı'], [false, null]]) {
+    const { parts } = render('S07', { reportStyle: legacyStyle, reportTemplate, secenekler: { kayitlarDegisti } });
+    const paragraphs = all(xmlOf(parts, 'word/document.xml'), 'w:p');
+    const at = paragraphs.findIndex((item) => paragraphStyle(item) === 'BilginKaynakNotu');
+    assert.ok(paragraphText(paragraphs[at]).endsWith('Bu rapor kurumsal kayıtlara dayanır.'));
+    const before = paragraphText(paragraphs[at - 1]);
+    if (sentence) assert.ok(before.includes('verileriyle yazılmıştır') && before.includes(sentence), before);
+    else assert.ok(!before.includes('verileriyle yazılmıştır'), before);
+  }
+});

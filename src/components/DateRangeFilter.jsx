@@ -2,6 +2,7 @@
 import { useEffect, useMemo } from 'react';
 import { DateInput } from './DateInput';
 import { Icons } from './icons';
+import { OptionIcon } from './Segmented.jsx';
 import { DATE_RANGE_FIELDS, DATE_RANGE_PRESETS } from '../features/shared/dateRangeFilter.js';
 import { useAllPeople, useTasks } from '../state/hooks';
 import { createEmptyOrgFilter, hasOrgSelection } from '../domain/organization/organizationHierarchy.js';
@@ -34,7 +35,7 @@ function DateRangePresets({ preset, label, onSelect, onKeyDown }) {
             onKeyDown={onKeyDown}
             onClick={() => onSelect(item.id)}
           >
-            {item.id === 'custom' && <Icons.CalendarRange size={13} aria-hidden="true" />}{item.label}
+            <OptionIcon name={item.icon} size={13} />{item.label}
           </button>
         );
       })}
@@ -87,7 +88,7 @@ function DateRangeLeading({ onFieldChange, field, compact, label }) {
  * sayfada aralığın hangi tarihe bakacağı da seçilir. `compact`, sekmelerle aynı
  * satırı paylaşan şeritte görünen etiketi bırakır ve kurumsal seçimi katlar.
  */
-export function DateRangeFilter({ hidden = false, value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, compact = false, field = null, onFieldChange = null }) {
+export function DateRangeFilter({ hidden = false, value, onChange, label = 'Tarih aralığı', summary = null, compact = false, field = null, onFieldChange = null }) {
   const preset = value?.preset || 'all';
   const keys = DATE_RANGE_PRESETS.map((item) => item.id);
   const allTasks = useTasks();
@@ -128,7 +129,7 @@ export function DateRangeFilter({ hidden = false, value, onChange, label = 'Tari
   const showCustomHint = preset === 'custom' && !(value?.start && value?.end);
 
   return (
-    <div hidden={hidden} className={`date-range-filter${sticky ? ' workspace-sticky' : ''}`}>
+    <div hidden={hidden} className="date-range-filter">
       <DateRangeLeading onFieldChange={onFieldChange} field={field} compact={compact} label={label} />
       <DateRangePresets preset={preset} label={label} onSelect={(id) => onChange({ ...value, preset: id })} onKeyDown={onKeyDown} />
       {preset === 'custom' && <DateRangeCustomInputs value={value} onChange={onChange} />}

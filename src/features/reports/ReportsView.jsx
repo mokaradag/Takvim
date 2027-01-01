@@ -1,8 +1,8 @@
 'use client';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { Icons } from '../../components/icons.jsx';
-import { appZoom } from '../../lib/zoom.js';
+import { StickyTop } from '../../components/StickyTop.jsx';
 import { countUnknownCompletionDates, taskCompletionDate } from '../../scheduling/metrics';
 import { WidgetPage } from '../dashboard/WidgetPage.jsx';
 import { useBoardData } from '../dashboard/useBoardData.js';
@@ -26,45 +26,17 @@ const REPORT_TABS = [
 
 /**
  * Raporlar: kullanıcının seçtiği bileşenlerden oluşan Çözümleme ve görevlerin
- * işlem geçmişi. Sekmeler ile dönem süzgeci tek yapışkan şerittedir.
+ * işlem geçmişi. Sekmeler, dönem süzgeci ve Çözümleme'nin sayfa seçimi sabit üst alandadır.
  */
 export function ReportsView({ activityView, layout = '', onLayoutChange, widgetStyle = 'levha', onWidgetStyleChange, onNavigate }) {
   const [tab, setTab] = useState('analysis');
   const [activityVisited, setActivityVisited] = useState(false);
   const [page, setPage] = useState(REPORT_PAGES[0].id);
   const tabsRef = useRef(null);
-  const moduleRef = useRef(null);
-  const barRef = useRef(null);
+  const [headSlot, setHeadSlot] = useState(null);
   const [filterSlot, setFilterSlot] = useState(null);
   const source = useBoardData();
   const { workspaceTasks: allTasks, today: today_ } = source;
-
-  // Yapışkan rapor şeridi yalnızca içerik için yeterli yükseklik kaldığında sabitlenir;
-  // aksi hâlde sayfa ile birlikte kayar ve odak kaydırma payı sıfırlanır.
-  useLayoutEffect(() => {
-    const container = moduleRef.current;
-    const bar = barRef.current;
-    const workspace = container?.closest('.content');
-    if (!container || !bar || !workspace || typeof ResizeObserver !== 'function') return undefined;
-    const apply = () => {
-      const zoom = appZoom();
-      const barHeight = bar.offsetHeight;
-      const workspaceHeight = workspace.clientHeight;
-      const fits = workspaceHeight > 0 && (barHeight + 220 < workspaceHeight) && (barHeight * zoom < workspaceHeight * zoom * 0.52);
-      const stickyHeight = fits ? barHeight : 0;
-      container.dataset.stickyFits = String(fits);
-      container.style.setProperty('--report-bar-height', `${stickyHeight}px`);
-      workspace.style.setProperty('--reports-sticky-height', stickyHeight ? `${stickyHeight + 12}px` : '0px');
-    };
-    apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(bar);
-    observer.observe(workspace);
-    return () => {
-      observer.disconnect();
-      workspace.style.removeProperty('--reports-sticky-height');
-    };
-  }, [tab]);
 
   // Aralık bütün ölçümlerin ÖNÜNDE uygulanır; her bileşen aynı kümeyi anlatır.
   const [dateRange, setDateRange] = useState({ preset: DEFAULT_DATE_RANGE_PRESET, start: '', end: '' });
@@ -91,34 +63,37 @@ export function ReportsView({ activityView, layout = '', onLayoutChange, widgetS
   };
 
   return (
-    <div className="reports-module" data-report-tab={tab} ref={moduleRef}>
-      <div className="report-bar workspace-sticky" ref={barRef}>
-        <div className="request-tabs" role="tablist" aria-label="Rapor türü" ref={tabsRef}>
-          {REPORT_TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              id={`report-tab-${item.id}`}
-              aria-controls={`report-panel-${item.id}`}
-              aria-selected={tab === item.id}
-              tabIndex={tab === item.id ? 0 : -1}
-              onClick={() => select(item.id)}
-              onKeyDown={onTabKey}
-            >
-              <item.Icon size={15} aria-hidden="true" />
-              {item.label}
-            </button>
-          ))}
+    <div className="reports-module" data-report-tab={tab}>
+      <StickyTop>
+        <div className="report-bar">
+          <div className="request-tabs" role="tablist" aria-label="Rapor türü" ref={tabsRef}>
+            {REPORT_TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                id={`report-tab-${item.id}`}
+                aria-controls={`report-panel-${item.id}`}
+                aria-selected={tab === item.id}
+                tabIndex={tab === item.id ? 0 : -1}
+                onClick={() => select(item.id)}
+                onKeyDown={onTabKey}
+              >
+                <item.Icon size={15} aria-hidden="true" />
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <DateRangeFilter
+            hidden={tab !== 'analysis'} compact
+            value={dateRange}
+            onChange={setDateRange}
+            summary={activeRange ? `${describeDateRange(activeRange)} · ${tasks.length}/${allTasks.length} görev` : null}
+          />
+          <div className="report-bar-filters" ref={setFilterSlot} hidden={tab !== 'activities'} />
         </div>
-        <DateRangeFilter
-          hidden={tab !== 'analysis'} compact
-          value={dateRange}
-          onChange={setDateRange}
-          summary={activeRange ? `${describeDateRange(activeRange)} · ${tasks.length}/${allTasks.length} görev` : null}
-        />
-        <div className="report-bar-filters" ref={setFilterSlot} hidden={tab !== 'activities'} />
-      </div>
+        <div ref={setHeadSlot} hidden={tab !== 'analysis'} />
+      </StickyTop>
       <div role="tabpanel" id="report-panel-analysis" aria-labelledby="report-tab-analysis" className="board-page" hidden={tab !== 'analysis'}>
         <WidgetPage
           data={board}
@@ -129,6 +104,7 @@ export function ReportsView({ activityView, layout = '', onLayoutChange, widgetS
           onLayoutChange={onLayoutChange}
           widgetStyle={widgetStyle}
           onWidgetStyleChange={onWidgetStyleChange}
+          headSlot={headSlot}
           head={<ReportHead page={page} onPageChange={setPage} />}
         />
       </div>

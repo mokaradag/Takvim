@@ -550,8 +550,8 @@ const CHART_SIZES = ['otomatik', 'kompakt', 'standart', 'tam'];
 /** Grafik boyutu: değerleri ve kanıtı değiştirmez, model çağrısı yapmaz; tercih düzen girdisinde saklanır. */
 function SizeOptions({ editing, entry, chart }) {
   const current = entry.boyut ?? 'otomatik';
-  const { nameOf } = React.useContext(MeasureLookup);
-  const automatic = chart ? reportChartLayout(reportChartEvidenceLabels({ ...chart, boyut: undefined }, nameOf)).boyut : null;
+  const { nameOf, grafikOlcusu } = React.useContext(MeasureLookup);
+  const automatic = chart ? reportChartLayout({ ...reportChartEvidenceLabels({ ...chart, boyut: undefined }, nameOf), yerlesim: { olcu: grafikOlcusu } }).boyut : null;
   return <div className="ers-cp-sizes" role="radiogroup" aria-label="Grafik boyutu">
     {CHART_SIZES.map((size) => {
       const active = size === current;
@@ -743,7 +743,7 @@ export function ComponentPanel({ editing, sections, adding, onAddingDone, eviden
     <section className="ers-cp-group" aria-label="Gösterim biçimi"><h4>Gösterim</h4><ConversionButtons editing={editing} entry={entry} /></section>
     {type === 'grafik' && component && <section className="ers-cp-group" aria-label="Grafik boyutu"><h4>Boyut</h4>
       <SizeOptions editing={editing} entry={entry} chart={component.veri} />
-      <small className="ers-hint">Boyut Stüdyo ve Word belgesinde aynı uygulanır; değerler, kanıt ve sıralama değişmez.</small>
+      <small className="ers-hint">Boyut Stüdyo ve Word belgesinde aynı uygulanır; değerler, kanıt ve sıralama değişmez. Belgenin grafik ölçüsü izin veriyorsa otomatik boyuttaki iki kısa grafik incelemede ve Word’de yan yana gelir.</small>
     </section>}
     <section className="ers-cp-group" aria-label="Konum"><h4>Konum</h4>
       <div className="ers-cp-row">

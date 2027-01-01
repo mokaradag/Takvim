@@ -1,6 +1,10 @@
-import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextBlockText, richTextLayoutPositionValid } from './reportRichText.js';
-import { isSnapshotProjectRow, parseIsoTimestampNanos, REPORT_SCOPE_TYPES, roundPercent, snapshotBusinessDay } from './reportRequest.js';
+import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextBlockText, richTextLayoutPositionValid, visibleReportText } from './reportRichText.js';
+import {
+  isSnapshotProjectRow, isTimelineMeasure, isTrendMeasure, parseIsoTimestampNanos, REPORT_SCOPE_TYPES, REPORT_TIMELINE_MEASURES, REPORT_TIMELINE_ROWS,
+  REPORT_TREND_MEASURES, roundPercent, snapshotBusinessDay
+} from './reportRequest.js';
 import { isIsoDay } from '../isoDay.js';
+import { shiftDay } from '../temporalWindow.js';
 import {
   REPORT_BLOCK_CONTENT_RULES,
   REPORT_COMPOSITION_SCHEMA,
@@ -19,6 +23,7 @@ import {
   ReportComponentError,
   reportChartIsPartWhole,
   isReportProjectLabel,
+  nextReportComponentId,
   validateReportComponent,
   validateReportSectionComponents
 } from './reportComponents.js';
@@ -49,7 +54,7 @@ export { REPORT_COMPONENT_MAX_PER_SECTION };
 // 4I-E4A düzen modülü bileşen sözleşmesine bu tek giriş noktasından erişir.
 export { REPORT_COMPONENT_FREE_CONTENT, ReportComponentError, validateReportComponent } from './reportComponents.js';
 export { COLUMN_ID, REPORT_COMPONENT_LIMITS } from './reportComponents.js';
-export { REPORT_CHART_KINDS, REPORT_CHART_SHAPES, REPORT_CHART_SIZES, reportChartIsPartWhole } from './reportComponents.js';
+export { REPORT_CHART_KINDS, REPORT_SERVER_CHART_KINDS, REPORT_CHART_SCALES, REPORT_CHART_SHAPES, REPORT_CHART_SIZES, reportChartIsPartWhole } from './reportComponents.js';
 export { REPORT_DATA_COMPONENT_TYPES, sectionPresentationConflicts } from './reportSectionPresentation.js';
 /** Modelin önerebileceği serbest bileşenler. Anlatı paragrafları `paragraflar` alanındadır; serbest paragraf önerilmez. */
 export const REPORT_MODEL_COMPONENT_TYPES = Object.freeze(['alt_baslik', 'madde_listesi', 'numarali_liste', 'tablo', 'gosterge_karti', 'grafik', 'vurgu_kutusu']);
@@ -97,12 +102,16 @@ export const REPORT_HIGHLIGHT_LABELS = Object.freeze({ tespit: 'Tespit', risk: '
 export const REPORT_MEASURE_PARTITIONS = Object.freeze([
   Object.freeze({ butun: 'acik', parcalar: Object.freeze(['geciken', 'yaklasan_7_gun', 'acik_diger']) }),
   Object.freeze({ butun: 'acik', parcalar: Object.freeze(['geciken', 'acik/geciken']) }),
-  Object.freeze({ butun: 'acik', parcalar: Object.freeze(['yaklasan_7_gun', 'acik/yaklasan_7_gun']) })
+  Object.freeze({ butun: 'acik', parcalar: Object.freeze(['yaklasan_7_gun', 'acik/yaklasan_7_gun']) }),
+  Object.freeze({ butun: 'acik', parcalar: Object.freeze([REPORT_TREND_MEASURES.geciken, REPORT_TREND_MEASURES.gecikmeyen]) })
 ]);
 export const MEASURE_CATALOG_LABELS = Object.freeze({
   'acik/geciken': 'Gecikmeyen açık', 'acik/yaklasan_7_gun': '7 gün içinde terminli olmayan açık',
   tamamlanan: 'Tamamlanan görev', hareket: 'Dönem hareketi', acik: 'Açık görev', geciken: 'Geciken görev',
-  yaklasan_7_gun: '7 gün içinde terminli', acik_diger: 'Diğer açık görev', 'history.undatedDone': 'Tarihsiz tamamlanan'
+  yaklasan_7_gun: '7 gün içinde terminli', acik_diger: 'Diğer açık görev', 'history.undatedDone': 'Tarihsiz tamamlanan',
+  [REPORT_TREND_MEASURES.acik]: 'Açık görev', [REPORT_TREND_MEASURES.geciken]: 'Geciken', [REPORT_TREND_MEASURES.gecikmeyen]: 'Gecikmeyen açık',
+  [REPORT_TIMELINE_MEASURES.gorev]: 'Görev', [REPORT_TIMELINE_MEASURES.kilometreTasi]: 'Kilometre taşı',
+  [REPORT_TREND_MEASURES.termin]: 'Termini gelen', [REPORT_TREND_MEASURES.tamamlanan]: 'Tamamlanan'
 });
 const UNIT_SUFFIX = Object.freeze({ adet: '', yuzde: '', gun: ' gün', is_gunu: ' iş günü', saat: ' saat' });
 
@@ -195,7 +204,7 @@ export function countMeasure(ref, index, evidencePackage) {
     || isSnapshotProjectRow(item, evidencePackage);
   const kapsam = codes.length === 1 && projectRow ? { tur: 'proje', kimlik: project } : { tur: 'rapor' };
   const known = Number.isSafeInteger(item.deger) && item.deger >= 0 && (item.tamlik === 'complete' || item.tamlik === 'partial');
-  const olcu = known ? { tur: 'deger', deger: item.deger, birim: 'adet', donem, kapsam, kaynak: 'rota', kanitlar: [ref] } : { tur: 'bos' };
+  const olcu = known ? { tur: 'deger', deger: item.deger, birim: isTimelineMeasure(item.olcu) ? 'gun' : 'adet', donem, kapsam, kaynak: 'rota', kanitlar: [ref] } : { tur: 'bos' };
   return { olcu, donem, kapsam, item, instant: item.donem ? null : parseIsoTimestampNanos(instant) };
 }
 
@@ -319,11 +328,17 @@ export function formatReportMeasure(cell, parts) {
   return `${number}${UNIT_SUFFIX[cell.birim] ?? ''}`;
 }
 
+const MONTH_ABBREVIATIONS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
 function formatDay(isoDay) {
   const [year, month, day] = isoDay.slice(0, 10).split('-').map(Number);
   return `${day} ${MONTHS[month - 1]} ${year}`;
+}
+
+/** Kısa gün etiketi: "14 Oca". */
+export function formatShortReportDay(isoDay) {
+  return `${Number(isoDay.slice(8, 10))} ${MONTH_ABBREVIATIONS[Number(isoDay.slice(5, 7)) - 1]}`;
 }
 
 /** ISO gününün ertesi gün (UTC takvimi); geçersiz girdide `null`. */
@@ -372,9 +387,18 @@ export function formatReportShare({ pay, deger, toplam }) {
   return pay === 0 && deger > 0 ? '%0,1’den az' : `%${DECIMAL.format(pay)}`;
 }
 
+/** %100 yığında kategorinin toplamı adının yanında yazılır; çubuklar aynı boyda olduğundan büyüklük ancak buradan okunur. */
+export function reportCategoryAxisLabel(etiket, category) {
+  return category.toplam === null ? etiket : `${etiket} (${INTEGER.format(category.toplam)})`;
+}
+export const REPORT_SHARE_SCALE_NOTE = 'Her çubuk kendi toplamının yüzdesidir; etiketler görev sayısı, parantez içi toplamdır.';
+
 /** Grafiğin erişilebilir metin açıklaması (Word `descr` ve Stüdyo `aria-label` aynıdır). */
 export function reportChartDescription(chart, partialRefs, valueOf) {
   const label = ({ olcu, etiket }) => olcu.kapsam?.kimlik && olcu.kapsam.kimlik !== etiket ? `${etiket} (${olcu.kapsam.kimlik})` : etiket;
+  if (REPORT_CHART_SHAPES[chart.cizim]?.cizelge) {
+    return `${chart.baslik}: ${chart.seriler[0].noktalar.map((point) => `${label(point)}${point.kilometreTasi ? ', kilometre taşı' : ''} ${formatDay(point.olcu.donem.bitis)} (${formatReportMeasure(point.olcu)})`).join('; ')}`;
+  }
   const base = `${chart.baslik}: ${chart.seriler.map((entry) => `${entry.ad} — ${entry.noktalar.map((point) => `${label(point)} ${formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}`).join(', ')}`).join('; ')}`;
   const shares = reportChartShares(chart, partialRefs);
   if (!shares) return base;
@@ -391,10 +415,28 @@ export function reportChartDescription(chart, partialRefs, valueOf) {
 export const REPORT_CHART_KIND_LABELS = Object.freeze({
   cubuk: 'Sütun grafik', yatay_cubuk: 'Yatay çubuk grafik', cizgi: 'Çizgi grafik', pasta: 'Pasta grafik', halka: 'Halka grafik',
   yigilmis_cubuk: 'Yığılmış sütun grafik', yigilmis_yatay_cubuk: 'Yığılmış yatay çubuk grafik',
-  yuzde_yigilmis_cubuk: '%100 yığılmış sütun grafik', yuzde_yigilmis_yatay_cubuk: '%100 yığılmış yatay çubuk grafik'
+  yuzde_yigilmis_cubuk: '%100 yığılmış sütun grafik', yuzde_yigilmis_yatay_cubuk: '%100 yığılmış yatay çubuk grafik',
+  yigilmis_alan: 'Yığılmış alan grafiği', zaman_cizelgesi: 'Zaman çizelgesi'
 });
 export const REPORT_CHART_SIZE_LABELS = Object.freeze({ otomatik: 'Otomatik', kompakt: 'Kompakt', standart: 'Standart', tam: 'Tam genişlik' });
 const CHART_SIZE_WIDTH = Object.freeze({ kompakt: 0.55, standart: 0.75, tam: 1 });
+
+/** Metin alanının genişliği (EMU). */
+export const REPORT_TEXT_WIDTH_EMU = 5731510;
+/** Yan yana iki grafikten birinin metin genişliğine oranı. */
+export const REPORT_CHART_HALF_WIDTH = 0.485;
+// Yükseklikler EMU'dur. `cerceve` eksen, gösterge ve kenar payıdır; satır payı 8,5 puntoluk etiketin çubuğa sığdığı en küçük değerdir.
+const CHART_HEIGHTS = Object.freeze({
+  uyarlanir: Object.freeze({ zaman: 1850000, yarim: 1700000, dikey: 1900000, dilim: 1700000, cerceve: 570000, satir: 300000, cizelge: 205000 }),
+  kompakt: Object.freeze({ zaman: 1650000, yarim: 1550000, dikey: 1650000, dilim: 1450000, cerceve: 540000, satir: 270000, cizelge: 180000 })
+});
+/** Yatay grafiğin en çok yüksekliği (20 cm): başlığı ve notlarıyla birlikte A4 sayfanın metin alanına sığar. */
+const CHART_MAX_HEIGHT = 7200000;
+/** Yatay grafikte çubuklara kalan yükseklik (EMU). */
+export function reportChartRowsHeight(chart, height) {
+  const heights = CHART_HEIGHTS[chart.yerlesim?.olcu];
+  return heights && !chart.boyut ? height - heights.cerceve : height * 0.65;
+}
 
 /**
  * Parça–bütün grafiğinin belirlenimci payları: her kategori için toplam ve her parçanın yüzdesi (bir ondalık, gecikme
@@ -422,7 +464,8 @@ export function reportChartShares(chart, partialRefs) {
 /**
  * Grafik yerleşimi (Stüdyo ve Word ortak): yönetici boyut seçmediyse ("Otomatik") boyut tür, kategori ve seri sayısı ile
  * etiket uzunluğundan belirlenimci olarak seçilir. Seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişliktedir.
- * `genislik` metin genişliğine oranıdır.
+ * `genislik` metin genişliğine oranıdır, `yukseklik` EMU'dur. `chart.yerlesim`, belgenin grafik ölçüsünü ve grafiğin yan
+ * yana dizilip dizilmediğini taşır; yoksa olağan ölçü geçerlidir.
  */
 export function reportChartLayout(chart) {
   const shape = REPORT_CHART_SHAPES[chart.cizim] ?? REPORT_CHART_SHAPES.cubuk;
@@ -430,22 +473,114 @@ export function reportChartLayout(chart) {
   const series = chart.seriler.length;
   const longest = Math.max(0, ...chart.seriler[0].noktalar.map((point) => Array.from(point.etiket).length), ...chart.seriler.map((entry) => Array.from(entry.ad).length));
   let automatic;
-  if (shape.dilim) automatic = 'kompakt';
+  // Dilimli grafikte ad, sayı ve pay göstergede tek satıra sığar.
+  if (shape.dilim) automatic = 'standart';
   else if (shape.yon === 'yatay') automatic = longest > 24 || (shape.yigin ? points : points * series) > 8 ? 'tam' : 'standart';
   else {
-    const marks = shape.yigin || chart.cizim === 'cizgi' ? points : points * series;
+    const marks = shape.yigin || shape.zaman ? points : points * series;
     automatic = marks <= 3 && longest <= 18 ? 'kompakt' : marks <= 6 ? 'standart' : 'tam';
   }
+  const { olcu, yarim = false } = chart.yerlesim ?? {};
+  const heights = chart.boyut ? null : CHART_HEIGHTS[olcu];
+  const rows = shape.yigin || shape.cizelge ? points : points * Math.max(1, series);
+  if (heights) {
+    if (shape.cizelge) automatic = 'tam';
+    // Az serili zaman grafiği bütün satırı kaplamaz; satırları uzun adlı yatay grafik genişliğini korur.
+    else if (shape.zaman) automatic = olcu === 'kompakt' ? 'kompakt' : 'standart';
+    else if (olcu === 'kompakt' && !shape.dilim && automatic === 'tam') automatic = 'standart';
+  }
   const boyut = REPORT_CHART_SIZE_LABELS[chart.boyut] && chart.boyut !== 'otomatik' ? chart.boyut : automatic;
-  return Object.freeze({ boyut, otomatik: !chart.boyut, genislik: CHART_SIZE_WIDTH[boyut] });
+  const genislik = heights && yarim ? REPORT_CHART_HALF_WIDTH : CHART_SIZE_WIDTH[boyut];
+  let yukseklik;
+  if (heights) {
+    if (shape.dilim) yukseklik = heights.dilim;
+    else if (shape.cizelge) yukseklik = 380000 + points * heights.cizelge;
+    else if (shape.yon === 'yatay') yukseklik = Math.min(CHART_MAX_HEIGHT, heights.cerceve + rows * (shape.yigin ? heights.satir : Math.round(heights.satir * 0.8)));
+    else yukseklik = shape.zaman ? (yarim ? heights.yarim : heights.zaman) : (yarim ? heights.yarim : heights.dikey);
+  } else if (shape.dilim) yukseklik = Math.min(2880000, Math.max(2160000, Math.round(Math.round(REPORT_TEXT_WIDTH_EMU * genislik) * 0.5)));
+  else if (shape.yon === 'yatay') yukseklik = Math.min(4320000, Math.max(1764000, 600000 + rows * 230000 + (shape.yigin ? 300000 : 0)));
+  else yukseklik = boyut === 'kompakt' ? 2160000 : shape.zaman ? 2340000 : 2520000;
+  return Object.freeze({ boyut, otomatik: !chart.boyut, genislik, yukseklik: (heights && chart.yerlesim.yukseklik) || yukseklik });
+}
+
+/** Grafik yarım genişlikte okunur mu? Halka göstergesini, çizelge görev adlarını yan yana sığdıramaz. */
+function fitsHalfWidth(chart) {
+  const shape = REPORT_CHART_SHAPES[chart.cizim];
+  if (chart.boyut || shape.dilim || shape.cizelge) return false;
+  const length = (label) => Array.from(label).length;
+  const points = chart.seriler[0].noktalar;
+  if (chart.seriler.reduce((sum, { ad }) => sum + length(ad) + 4, 0) > 44) return false;
+  if (shape.zaman) return true;
+  const longest = Math.max(...points.map(({ etiket }) => length(etiket)));
+  return shape.yon === 'yatay' ? points.length * (shape.yigin ? 1 : chart.seriler.length) <= 6 && longest <= 14
+    : points.length * (shape.yigin ? 1 : chart.seriler.length) <= 8 && longest <= 9;
 }
 
 /**
- * Seyrek çizgi grafikte (en çok 24 nokta) değerler noktaların üstüne yazılır; yoğun çizgide etiket yerine değer ekseni
- * gösterilir. Stüdyo ve Word aynı eşiği kullanır.
+ * Bileşenlerin satırları (Stüdyo ve Word ortak): art arda gelen, anlatıda aynı yerde duran ve yarım genişlikte okunan iki
+ * grafik yan yana ve eşit yükseklikte dizilir; ötekiler kendi satırındadır. Her öğe bileşeni ve grafiğe verilecek
+ * `yerlesim` bilgisini taşır. `present(component)` grafiğin çizilen verisini verir.
  */
-export function reportLineChartLabelled(chart) {
-  return chart?.cizim === 'cizgi' && (chart.seriler[0]?.noktalar.length ?? 0) * chart.seriler.length <= 24;
+export function reportComponentRows(components, olcu, present = (component) => component.veri) {
+  const scaled = Boolean(CHART_HEIGHTS[olcu]);
+  const rows = [];
+  for (const bilesen of components) {
+    const chart = scaled && bilesen.tur === 'grafik' ? present(bilesen) : null;
+    const half = chart && fitsHalfWidth(chart) ? chart : null;
+    const [first] = rows.at(-1) ?? [];
+    if (half && first?.half && rows.at(-1).length === 1 && first.bilesen.konum === bilesen.konum) {
+      const yerlesim = { olcu, yarim: true };
+      yerlesim.yukseklik = Math.max(...[first.half, half].map((item) => reportChartLayout({ ...item, yerlesim }).yukseklik));
+      first.yerlesim = yerlesim;
+      rows.at(-1).push({ bilesen, yerlesim });
+    } else rows.push([{ bilesen, yerlesim: chart ? { olcu } : null, half }]);
+  }
+  return rows.map((row) => row.map(({ bilesen, yerlesim }) => ({ bilesen, yerlesim })));
+}
+
+/** Zaman çizelgesinin ekseni: veri anından başlar, birkaç gün ya da haftalık adımlarla son hedef tarihini aşar. */
+export function reportTimelineAxis(chart) {
+  const points = chart.seriler[0].noktalar;
+  const longest = Math.max(1, ...points.map(({ olcu }) => olcu.deger ?? 0));
+  const adim = longest <= 10 ? 2 : 7;
+  const baslangic = points.find(({ olcu }) => olcu.tur === 'deger')?.olcu.donem.baslangic;
+  const en_fazla = Math.ceil((longest * 1.08) / adim) * adim;
+  const gunler = Array.from({ length: baslangic ? en_fazla / adim + 1 : 0 }, (_, i) => Object.freeze({ konum: i * adim, etiket: formatShortReportDay(shiftDay(baslangic, i * adim)) }));
+  return Object.freeze({ baslangic, adim, en_fazla, gunler: Object.freeze(gunler) });
+}
+
+/**
+ * Çizgi grafikte ara değerler eksenden okunur; noktanın üstüne kısa çizgide her değer, uzun çizgide yalnızca ilk ve son
+ * değer yazılır (Stüdyo ve Word ortak).
+ */
+export function reportLinePointLabelled(chart, index) {
+  const count = chart.seriler[0].noktalar.length;
+  return count <= 4 || index === 0 || index === count - 1;
+}
+
+/** Zaman grafiğinin değer ekseni (Stüdyo ve Word ortak): sıfırdan başlar, 1-2-5 katlarıyla ilerler, en çok beş aralıktır. */
+export function reportValueAxis(chart) {
+  const columns = chart.seriler[0].noktalar.map((_, j) => chart.seriler.map((series) => series.noktalar[j].olcu.deger ?? 0));
+  const max = Math.max(1, ...columns.map((values) => (REPORT_CHART_SHAPES[chart.cizim].yigin ? values.reduce((sum, value) => sum + value, 0) : Math.max(...values))));
+  const magnitude = 10 ** Math.floor(Math.log10(max / 5));
+  const adim = Math.max(1, magnitude * [1, 2, 5, 10].find((factor) => factor * magnitude * 5 >= max));
+  // En yüksek noktanın etiketine yer kalır; yüzde ekseni yüzü aşmaz.
+  const top = Math.ceil(max * (chart.cizim === 'cizgi' ? 1.1 : 1) / adim) * adim;
+  return Object.freeze({ adim, en_fazla: chart.birim === 'yuzde' && max <= 100 ? Math.min(top, 100) : top, baslik: AXIS_TITLES[chart.birim] ?? null });
+}
+const AXIS_TITLES = Object.freeze({ adet: 'Görev sayısı', yuzde: 'Yüzde', gun: 'Gün', is_gunu: 'İş günü', saat: 'Saat' });
+
+/** Zaman ekseninin kısa etiketleri: gün sonu ve birikimli değerlerde yalnızca gün ve ay yazılır; yıl üst bilgidedir. */
+export function reportTimeAxisLabels(chart) {
+  const points = chart.seriler[0].noktalar;
+  const labels = points.map(({ etiket }) => etiket);
+  if (!points.every(({ etiket, olcu }) => etiket === formatReportMeasurePeriod(olcu))) return labels;
+  const periods = points.map(({ olcu }) => olcu.donem);
+  if (!periods.every(({ baslangic, bitis }) => baslangic === bitis) && !periods.every(({ baslangic }) => baslangic === periods[0].baslangic)) return labels;
+  // Alçak grafikte ay adı yalnızca ilk günde ve ay değişince yazılır; etiketler iki satıra kırılmaz ve eğilmez.
+  if (chart.yerlesim) return periods.map(({ bitis }, i) => (bitis.slice(0, 7) === periods[i - 1]?.bitis.slice(0, 7) ? `${Number(bitis.slice(8))}` : formatShortReportDay(bitis)));
+  const sameYear = periods.every(({ bitis }) => bitis.slice(0, 4) === periods[0].bitis.slice(0, 4));
+  return periods.map(({ bitis }) => (sameYear ? `${Number(bitis.slice(8))} ${MONTHS[Number(bitis.slice(5, 7)) - 1]}` : formatDay(bitis)));
 }
 
 // Koordinatlar etiket merkezidir. Yalnızca görünür etiketler sonraki noktaların alanını kaplar.
@@ -468,7 +603,7 @@ export function reportChartSparseReason(chart) {
   if (!shape || !Array.isArray(chart.seriler) || !chart.seriler.length) return null;
   const known = (point) => point?.olcu?.tur === 'deger';
   const categories = chart.seriler[0].noktalar.filter((_, j) => chart.seriler.some((series) => known(series.noktalar[j]))).length;
-  if (chart.cizim === 'cizgi') {
+  if (shape.zaman) {
     if (categories < 3) return 'Çizgi grafik en az üç dönem ister; iki dönem önceki dönem karşılaştırmalı gösterge kartıyla verilir.';
     const axis = chart.seriler[0].noktalar;
     const temporal = chart.seriler.every(({ noktalar }) => noktalar.length === axis.length && noktalar.every((point, i) => {
@@ -476,16 +611,24 @@ export function reportChartSparseReason(chart) {
       const aligned = axis[i].olcu?.donem;
       return known(point) && isIsoDay(period?.baslangic) && isIsoDay(period?.bitis) && period.baslangic <= period.bitis
         && period.baslangic === aligned?.baslangic && period.bitis === aligned.bitis
-        && (i === 0 || nextIsoDay(axis[i - 1].olcu?.donem?.bitis) === period.baslangic);
+        && (i === 0 || followsPeriod(axis[i - 1].olcu?.donem, period));
     }));
     return temporal ? null : 'Çizgi grafik yalnızca dönemler boyunca eğilim gösterir; kategorileri karşılaştırmak için sütun ya da çubuk grafik kullanılır.';
   }
+  if (shape.cizelge) return categories < REPORT_TIMELINE_ROWS.enAz ? 'Zaman çizelgesi en az üç görev ister.' : null;
   if (shape.dilim) return chart.seriler[0].noktalar.filter((point) => known(point) && point.olcu.deger > 0).length < 3 ? 'Pasta ve halka grafik en az üç pozitif dilim ister; iki parça gösterge kartıyla daha açık okunur.' : null;
   if (shape.yigin && !chart.seriler.some(({ noktalar }) => noktalar.some((point) => known(point) && point.olcu.deger > 0))) return 'Yığılmış grafik en az bir pozitif değer ister.';
   if (shape.yigin) return categories < 2 ? 'Yığılmış grafik en az iki kategoriyi karşılaştırır; tek kategorinin parçaları gösterge kartıyla verilir.' : null;
   const values = chart.seriler.flatMap((series) => series.noktalar.filter(known));
   const distinct = new Set(values.map(({ olcu }) => olcu.kanitlar?.join('/') ?? olcu));
   return distinct.size < 3 ? 'Sütun ve çubuk grafik en az üç değer ister; bir ya da iki değer gösterge kartıyla daha açık okunur.' : null;
+}
+
+/** Zaman ekseninde sıradaki nokta: ardışık dönem, sonraki bir gün sonu ya da aynı günden başlayan birikimli değer. */
+function followsPeriod(previous, next) {
+  if (!isIsoDay(previous?.bitis) || previous.bitis >= next.bitis) return false;
+  return nextIsoDay(previous.bitis) === next.baslangic || previous.baslangic === next.baslangic
+    || (previous.baslangic === previous.bitis && next.baslangic === next.bitis);
 }
 
 /** Bileşende gösterilen değerlerin kimlikleri: her dolu ölçü hücresi için kanıt göndergeleri (`E1` ya da fark `E1/E2`). */
@@ -554,10 +697,11 @@ export function openTaskRemainder(facts, cardMeasures) {
  * kanonik stil). Kartlar dönemde tamamlananı ve varsa önceki dönem değerini, anlık açık, geciken ve yaklaşan sayımları
  * ile gecikme payını gösterir. Diğer açık görevler yalnızca Şekil 1 çizildiğinde görünür.
  * Sunucunun proje tablosu (Tablo 1, kapsamda en az iki proje varken) proje bazında dönemde tamamlananları gösterir; bu
- * değerler de kümededir. Model tabloları kesin değeri karar bağlamıyla veren ayrı roldedir ve kurala girmez.
+ * değerler de kümededir. `comparisonTable` verildiğinde bu tablonun yerini seçilen karşılaştırma tablosu alır: yalnızca onun
+ * gerçekten yazdığı toplam ve proje satırları sayılır; tablo kurulmadıysa hiçbir proje değeri gösterilmiş olmaz. Model tabloları kesin değeri karar bağlamıyla veren ayrı roldedir ve kurala girmez.
  * Kimlikler yalnızca kanıt paketinin tipli alanlarından (ölçü adı, dönem, kapsam) çıkarılır; Türkçe metin yorumlanmaz.
  */
-export function reportServerShownValues(evidencePackage, cardMeasures = ['tamamlanan', ...REPORT_OPEN_TASK_CARD_MEASURES]) {
+export function reportServerShownValues(evidencePackage, cardMeasures = ['tamamlanan', ...REPORT_OPEN_TASK_CARD_MEASURES], comparisonTable = false) {
   const shown = new Set();
   const pkg = evidencePackage;
   if (!pkg?.istek?.donem || !Array.isArray(pkg.kanitlar)) return shown;
@@ -581,7 +725,13 @@ export function reportServerShownValues(evidencePackage, cardMeasures = ['tamaml
   if (cardMeasures.includes('geciken') && share) shown.add(share.kanitlar.join('/'));
   // Tablo 1 (en az iki proje varsa) proje bazında dönemde tamamlananları gösterir; aynı değerler kart ya da grafikle
   // yeniden çizilmez. Model tablosu bu kurala girmez.
-  if (completions.projects?.length >= 2) {
+  if (comparisonTable) {
+    const { toplam, gruplar = [] } = pkg.karsilastirmalar ?? {};
+    // Toplu satır (`toplu`) hiçbir projenin kendi satırı değildir; adı gerçek bir projeninkine benzeyebilir.
+    const listed = gruplar.find(({ boyut }) => boyut === 'proje')?.satirlar ?? [];
+    if (completions.total && completions.total.deger === toplam?.tamamlanan) shown.add(completions.total.id);
+    for (const item of completions.projects ?? []) if (listed.some(({ ad, tamamlanan, toplu }) => !toplu && ad === item.kapsam[0] && tamamlanan === item.deger)) shown.add(item.id);
+  } else if (completions.projects?.length >= 2) {
     if (completions.total) shown.add(completions.total.id);
     for (const item of completions.projects) shown.add(item.id);
   }
@@ -671,7 +821,7 @@ export function reportCardVariant(card, nameOf = () => null) {
  * içinde terminli yaklaşan, diğer açık görevler ve gecikmemiş açık görevler nötr tondadır. Ton yalnızca ölçü adından
  * gelir; bilinmeyen parça sıradaki seri rengini alır. `nameOf(ref)` kanıt göndergesinin ölçü adını verir.
  */
-const PART_TONES = Object.freeze({ geciken: 'dikkat', yaklasan_7_gun: 'yaklasan', acik_diger: 'diger', 'acik/geciken': 'diger', 'acik/yaklasan_7_gun': 'diger' });
+const PART_TONES = Object.freeze({ [REPORT_TREND_MEASURES.acik]: 'diger', [REPORT_TREND_MEASURES.geciken]: 'dikkat', [REPORT_TREND_MEASURES.gecikmeyen]: 'diger', geciken: 'dikkat', yaklasan_7_gun: 'yaklasan', acik_diger: 'diger', 'acik/geciken': 'diger', 'acik/yaklasan_7_gun': 'diger' });
 export function reportChartPartTone(cell, nameOf = () => null) {
   if (cell?.tur !== 'deger') return null;
   return PART_TONES[cell.kanitlar.map((ref) => nameOf(ref)).join('/')] ?? null;
@@ -679,12 +829,12 @@ export function reportChartPartTone(cell, nameOf = () => null) {
 
 /**
  * Grafiğin parça tonları (Stüdyo ve Word ortak): pasta/halka dilimleri ya da yığın katmanları farklı anlamsal parçalarsa
- * (geciken, yaklaşan, diğer) her parça kendi tonunu alır. Parçalar aynı ölçünün proje kırılımıysa ya da bir parçanın
+ * (geciken, yaklaşan, diğer) her parça kendi tonunu alır; çizgi grafikte açık ve geciken eğrileri de aynı kuralı izler. Parçalar aynı ölçünün proje kırılımıysa ya da bir parçanın
  * tonu yoksa tonlar kullanılmaz ve sıradaki palet rengi geçerlidir; projelere göre geciken görevler tek renge boyanmaz.
  */
 export function reportChartPartTones(chart, nameOf = () => null) {
   const shape = REPORT_CHART_SHAPES[chart?.cizim];
-  if (!shape || (!shape.dilim && !shape.yigin)) return null;
+  if (!shape || (!shape.dilim && !shape.yigin && !(shape.zaman && chart.seriler.length > 1))) return null;
   const cells = shape.dilim ? chart.seriler[0].noktalar.map((point) => point.olcu)
     : chart.seriler.map((series) => series.noktalar.find((point) => point.olcu?.tur === 'deger')?.olcu);
   const tones = cells.map((cell) => reportChartPartTone(cell, nameOf));
@@ -739,9 +889,17 @@ export function reportShareParts(cell, valueOf = () => null) {
   return Number.isSafeInteger(part) && Number.isSafeInteger(whole) && whole > 0 && part <= whole ? Object.freeze({ pay: part, payda: whole }) : null;
 }
 
-/** Grafik, açıklama ve çalışma kitabı aynı sayımları kullanır. Yuvarlama payı yok etmemeli veya bütüne eşitlememeli. */
-export function reportChartPresentation(data, nameOf, valueOf) {
-  const chart = reportChartEvidenceLabels(data, nameOf);
+/**
+ * Grafik, açıklama ve çalışma kitabı aynı sayımları kullanır. Yuvarlama payı yok etmemeli veya bütüne eşitlememeli.
+ * `yerlesim`, belgenin grafik ölçüsü ve yan yana dizilimdir (`reportChartLayout`).
+ */
+export function reportChartPresentation(data, nameOf, valueOf, yerlesim = null) {
+  const labelled = reportChartEvidenceLabels(data, nameOf);
+  const chart = CHART_HEIGHTS[yerlesim?.olcu] ? { ...labelled, yerlesim } : labelled;
+  if (REPORT_CHART_SHAPES[chart.cizim]?.cizelge) {
+    const milestone = ({ olcu }) => nameOf(olcu.kanitlar?.[0]) === REPORT_TIMELINE_MEASURES.kilometreTasi;
+    return { ...chart, seriler: chart.seriler.map((series) => ({ ...series, noktalar: series.noktalar.map((point) => (milestone(point) ? { ...point, kilometreTasi: true } : point)) })) };
+  }
   if (chart.birim !== 'yuzde') return chart;
   const pointValue = (point) => {
     const parts = reportShareParts(point.olcu, valueOf);
@@ -793,6 +951,15 @@ function partialMeasureLabels(component, cells, partialRefs, labeled) {
     : component.veri.seriler[0].noktalar.flatMap(({ etiket, olcu }) => label(etiket, olcu));
 }
 
+const TIMELINE_NOTE = `En çok ${REPORT_TIMELINE_ROWS.enCok} yaklaşan görev; kilometre taşları (◆) ve yüksek öncelikliler önce seçilir.`;
+
+/** Gün sonu sayılarının temeli; alan grafiğinin etiketsiz uçları da burada yazılır. */
+function trendNote(chart) {
+  const ends = chart.cizim === 'yigilmis_alan'
+    ? `${chart.seriler.map(({ ad, noktalar }) => `${ad} ${formatReportMeasure(noktalar[0].olcu)} → ${formatReportMeasure(noktalar.at(-1).olcu)}`).join(' · ')}. ` : '';
+  return `${ends}Gün sonu sayıları. Görevler rapor günündeki projesinde sayılır; silinenler yer almaz, yeniden açılıp kapananlar son kapanışına kadar açık sayılır.`;
+}
+
 /**
  * Veri bileşeninin altındaki okuma notu (tablo, gösterge kartı, grafik). Stüdyo ve Word aynı metni gösterir. Kaynak,
  * yöntem, dönem ve veri anı belgede yalnızca Kaynak ve Yöntem Notu'nda yazılır; burada yalnızca bileşeni doğru okumak
@@ -802,7 +969,8 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), re
   const cells = componentValues(component);
   const notes = [];
   const catalog = entry?.kaynak.tur === 'olcu';
-  if (component.tur === 'grafik') {
+  const shape = component.tur === 'grafik' ? REPORT_CHART_SHAPES[component.veri.cizim] : null;
+  if (shape && !shape.cizelge) {
     const series = component.veri.seriler;
     const mappings = new Set();
     const mapLabel = (label, cells, category = false) => {
@@ -817,7 +985,12 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), re
   if (component.tur !== 'gosterge_karti') {
     const stated = statedMeasurePeriods(report);
     const periods = [...new Set(cells.map(formatReportMeasurePeriod))];
-    if (periods.some((period) => !stated.has(period))) notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
+    // Zaman grafiğinin ekseni dönemleri zaten yazar.
+    const onAxis = component.tur === 'grafik' && component.veri.seriler.every(({ noktalar }) => (
+      noktalar.every(({ etiket, olcu }) => etiket === formatReportMeasurePeriod(olcu))));
+    if (shape?.cizelge) notes.push(TIMELINE_NOTE, ...(cells.some(({ kanitlar }) => kanitlar.some((ref) => partialRefs.has(ref))) ? ['Yalnızca görünür görevler arasından seçilir.'] : []));
+    else if (shape?.zaman && cells.length && cells.every(({ donem }) => donem.baslangic === donem.bitis)) notes.push(trendNote(component.veri));
+    if (!onAxis && !shape?.cizelge && periods.some((period) => !stated.has(period))) notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
   }
   if (component.tur === 'tablo') {
     // Satırları farklı kaynaklara dayanan tablolarda satır düzeyinde kaynak ayrımı korunur.
@@ -836,7 +1009,7 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), re
     }
   }
   const fromCards = entry?.kaynak.tur === 'taslak' && parseRichTextLayoutId(entry.kaynak.bilesen)?.tur === 'gosterge_karti';
-  const partial = partialMeasureLabels(component, cells, partialRefs, catalog || fromCards);
+  const partial = shape?.cizelge ? [] : partialMeasureLabels(component, cells, partialRefs, catalog || fromCards);
   if (partial.length) notes.push(`${partial.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
   return notes.join(' ');
 }
@@ -895,6 +1068,7 @@ function measureContext(index, pkg) {
   const explicit = new Set();
   const breakdowns = new Set();
   const periods = new Set();
+  const days = new Set();
   const counts = new Map();
   const add = (label, code, exact) => {
     if (exact) explicit.add(label);
@@ -907,7 +1081,7 @@ function measureContext(index, pkg) {
       counts.set(item.id, count);
       for (const code of item.kapsam ?? []) add(code, code, true);
       if (count.kapsam.tur === 'proje') breakdowns.add(item.olcu);
-      periods.add(formatPeriod(count.donem));
+      (isTrendMeasure(item.olcu) ? days : periods).add(formatPeriod(count.donem));
     }
     if (item.tur !== 'gorev' || item.kesit_sonrasi_degisti || !item.proje) continue;
     add(item.proje, item.proje, true);
@@ -927,9 +1101,12 @@ function measureContext(index, pkg) {
     if (values.every((value) => value.project === first.project) && values.some((value) => value.quantity !== first.quantity)) return undefined;
     return code;
   }
+  // Zaman grafiğinin günü sıradan bir tarihle aynı yazılabilir; yalnızca o grafiğin değerini gösteren satır ve noktada dönem adı sayılır.
+  const isPeriod = (label, values) => periods.has(label)
+    || (days.has(label) && values.some((value) => isTrendMeasure(value?.quantity)));
   const reserved = new Map(labels);
   for (const period of periods) reserved.set(period, null);
-  return { reserved, projectOf, periods, counts, comparison: pkg.istek?.karsilastirma_donemi };
+  return { reserved, projectOf, isPeriod, counts, comparison: pkg.istek?.karsilastirma_donemi };
 }
 
 // Dolu hücrenin sunucu göndergelerini, boş hücrede yalnız üretim sırasında bilinen öneriyi kullan.
@@ -941,7 +1118,7 @@ function measureIdentity(cell, index, counts) {
   const share = cell.tur === 'oran' || first.tur === 'gecikme_payi';
   const count = counts.get(first.tur === 'gecikme_payi' ? first.girdiler[0] : first.id);
   const quantity = share ? 'gecikme_payi' : refs.map((ref) => index.get(ref).olcu).join('/');
-  return { ...count, refs, quantity, unit: share ? 'yuzde' : 'adet', project: count.kapsam.kimlik,
+  return { ...count, refs, quantity, unit: share ? 'yuzde' : isTimelineMeasure(quantity) ? 'gun' : 'adet', project: count.kapsam.kimlik,
     period: cell.tur === 'deger' ? formatReportMeasurePeriod(cell) : formatPeriod(count.donem) };
 }
 
@@ -1163,6 +1340,8 @@ export function tableChartLabels(components, index, pkg) {
 
 export function reportChartEvidenceLabels(chart, nameOf, reserved) {
   const shape = REPORT_CHART_SHAPES[chart.cizim];
+  // Çizelgenin satırı görevin adıdır; proje kodu ya da ölçü adı onun yerine geçmez.
+  if (shape?.cizelge) return chart;
   const quantity = (cell) => cell?.kanitlar?.map(nameOf).join('/');
   const common = (cells) => {
     const quantities = new Set(cells.filter((cell) => cell.tur === 'deger').map(quantity));
@@ -1173,7 +1352,7 @@ export function reportChartEvidenceLabels(chart, nameOf, reserved) {
   const codes = rows.map((row) => row.find(Boolean));
   const bySeries = new Set(codes.filter(Boolean)).size > 1 && rows.every((row) => new Set(row.filter(Boolean)).size <= 1);
   const projectAxis = !bySeries && new Set(columns.filter(Boolean)).size > 1;
-  if (reserved && chart.cizim === 'cizgi') {
+  if (reserved && shape?.zaman) {
     const periods = chart.seriler[0].noktalar.map(({ olcu }) => formatReportMeasurePeriod(olcu));
     chart = { ...chart, seriler: chart.seriler.map((series) => ({ ...series,
       noktalar: series.noktalar.map((point, i) => ({ ...point, etiket: periods[i] || point.etiket }))
@@ -1240,12 +1419,12 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
       const labels = row.hucreler.filter((cell) => cell.tur === 'metin').map((cell) => cell.metin);
       const projects = labels.map((label) => context.projectOf(label, values)).filter((code) => code !== undefined);
       // Karşılaştırma satırı birden çok dönem içerebilir. Her açık dönem en az bir ölçüye karşılık gelmeli.
-      if (values.length && labels.some((label) => context.periods.has(label) && !values.some((value) => value.period === label))) return 'OLCU';
+      if (values.length && labels.some((label) => context.isPeriod(label, values) && !values.some((value) => value.period === label))) return 'OLCU';
       const single = cited.length === 1 && row.hucreler.filter((cell) => cell.tur === 'deger').length === 1;
       for (const [j, value] of columns.entries()) {
         if (!value) continue;
         const column = veri.sutunlar[j];
-        if (context.periods.has(column.baslik) && column.baslik !== value.period) return 'OLCU';
+        if (context.isPeriod(column.baslik, [value]) && column.baslik !== value.period) return 'OLCU';
         const project = context.projectOf(column.baslik, values, projects.length > 0 && values.length === 1);
         if (column.birim !== value.unit || (project !== undefined && project !== value.project)) return 'OLCU';
         const total = !value.project && value.refs.some((ref) => row.kanitlar.includes(ref))
@@ -1260,6 +1439,8 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
   if (index && tur === 'grafik') {
     const matrix = veri.seriler.map((series, i) => series.noktalar.map(({ olcu }, j) =>
       identity(olcu, proposal?.seriler[i].noktalar[j].olcu)));
+    // Çizelgenin satırları ayrı görevlerdir; ortak dönem ya da proje ekseni aranmaz.
+    if (REPORT_CHART_SHAPES[veri.cizim]?.cizelge) return matrix[0].every((value) => value && isTimelineMeasure(value.quantity)) ? null : 'OLCU';
     // Eski üç çizimin kayıtlı yükleri önceki dönem ve kapsam kurallarını korur. Yeni çizim, öneri ve
     // dönüşümler bu aşamadan önce proje eksenleriyle birlikte doğrulanır.
     const existing = stored && !reportChartIsPartWhole(veri.cizim);
@@ -1268,7 +1449,7 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
       const values = matrix[i].filter(Boolean);
       const first = values[0];
       const acrossProjects = values.some((value) => value.project !== first.project);
-      if (!chartSeriesCompatible(veri.cizim === 'cizgi' ? values : values.filter((value) => value.olcu.tur === 'deger'), veri.cizim, series.noktalar.some(({ etiket }) => context.periods.has(etiket)), sameScope, existing)) return 'OLCU';
+      if (!chartSeriesCompatible(veri.cizim === 'cizgi' ? values : values.filter((value) => value.olcu.tur === 'deger'), veri.cizim, series.noktalar.some(({ etiket }) => context.isPeriod(etiket, values)), sameScope, existing)) return 'OLCU';
       for (const [j, { etiket }] of series.noktalar.entries()) {
         const value = matrix[i][j];
         if (!value) continue;
@@ -1277,7 +1458,7 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
         const legend = !proposal && series.ad === MEASURE_CATALOG_LABELS[value.quantity];
         const name = legend ? undefined : context.projectOf(series.ad, column, acrossProjects);
         if (veri.birim !== value.unit || [category, name].some((code) => code !== undefined && code !== value.project)) return 'OLCU';
-        if ([etiket, series.ad].some((label) => context.periods.has(label) && label !== value.period)) return 'OLCU';
+        if ([etiket, series.ad].some((label) => context.isPeriod(label, [value]) && label !== value.period)) return 'OLCU';
       }
     }
     const values = matrix.map((points, i) => points.map((value, j) => (value ? { ...value, olcu: veri.seriler[i].noktalar[j].olcu } : null)));
@@ -1444,6 +1625,131 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
   if (heading) issue('YAPI', heading.component);
   const ordered = kept.map((block, index) => Object.freeze({ ...block, sira: index + 1 }));
   return { bilesenler: ordered, sorunlar: issues };
+}
+
+/** Model yeterli grafik önermediğinde sunucunun tamamladığı grafik sayısı: Dengeli sunumda bir, Veri zengin sunumda dört. */
+const SERVER_CHART_FLOOR = Object.freeze({ temel: 1, ayrintili: 4 });
+
+/**
+ * Kanıt paketindeki ölçülerden kurulabilen grafik önerileri; `bolumler` grafiğin yakıştığı bölümlerin sırasıdır. `yedek`
+ * öneri kartlardaki sayıların dağılımını yineler; yalnızca rapor iki grafikten az taşıyorsa eklenir.
+ */
+function serverChartProposals(pkg) {
+  const measure = (ref) => ({ tur: 'gonderge', gonderge: ref.id });
+  const rows = (name) => new Map(pkg.kanitlar.filter((item) => item?.olcu === name && isSnapshotProjectRow(item, pkg)).map((item) => [item.kapsam[0], item]));
+  const [open, overdue, dueSoon, other] = ['acik', 'geciken', 'yaklasan_7_gun', 'acik_diger'].map(rows);
+  const share = ([code, item]) => overdue.get(code).deger / item.deger;
+  const projects = [...open].filter(([code, item]) => item.deger > 0 && overdue.has(code)).sort((a, b) => share(b) - share(a) || b[1].deger - a[1].deger);
+  const codes = projects.map(([code]) => code);
+  // Eksene sığmayan kod kısaltılır; grafiğin bütünü bu yüzden düşmez.
+  const labels = axisLabels(codes, codes, null, true);
+  const points = (cell) => projects.map(([code, item], index) => ({ etiket: labels[index], olcu: cell(item, overdue.get(code), code) }));
+  const chart = (baslik, cizim, seriler, birim = 'adet') => ({ tur: 'grafik', veri: { baslik, cizim, birim, seriler } });
+  const projectChart = () => {
+    const attention = projects.some(([code]) => overdue.get(code).deger + (dueSoon.get(code)?.deger ?? 0) > 0);
+    if (!attention) return chart('Projelere göre açık görevler', 'yatay_cubuk', [{ ad: 'Açık görev', noktalar: points((item) => measure(item)) }]);
+    // Projelerin büyüklüğü değil, açık işinin durumu karşılaştırılır; toplam sayı proje adının yanında yazılıdır.
+    if (projects.every(([code, item]) => dueSoon.has(code) && other.has(code) && completeCount(item))) {
+      return chart('Projelere göre açık görevlerin termin durumu', 'yuzde_yigilmis_yatay_cubuk', [
+        { ad: MEASURE_CATALOG_LABELS.geciken, noktalar: points((_, late) => measure(late)) },
+        { ad: MEASURE_CATALOG_LABELS.yaklasan_7_gun, noktalar: points((_item, _late, code) => measure(dueSoon.get(code))) },
+        { ad: MEASURE_CATALOG_LABELS.acik_diger, noktalar: points((_item, _late, code) => measure(other.get(code))) }
+      ]);
+    }
+    return chart('Projelere göre açık görevlerin gecikme durumu', 'yigilmis_yatay_cubuk', [
+      { ad: 'Geciken', noktalar: points((_, late) => measure(late)) },
+      { ad: 'Gecikmeyen', noktalar: points((item, late) => ({ tur: 'fark', eksilen: item.id, cikan: late.id })) }
+    ]);
+  };
+  const facts = reportVisualFacts(pkg);
+  const parts = [facts.overdue, facts.dueSoon, snapshotMeasure(pkg, 'acik_diger')];
+  const trend = (key) => {
+    const items = pkg.kanitlar.filter((item) => item?.olcu === REPORT_TREND_MEASURES[key]);
+    return { items, son: items.at(-1)?.deger ?? 0, degisir: new Set(items.map((item) => item.deger)).size > 1,
+      seri: { ad: MEASURE_CATALOG_LABELS[REPORT_TREND_MEASURES[key]], noktalar: items.map((item) => ({ etiket: formatPeriod(item.donem), olcu: measure(item) })) } };
+  };
+  const [total, late, due, done] = ['acik', 'geciken', 'termin', 'tamamlanan'].map(trend);
+  const upcoming = pkg.kanitlar.filter((item) => isTimelineMeasure(item?.olcu));
+  return [
+    // İki seri için alan doldurmak bilgi eklemez; ince çizgi yeter. Dönem boyunca hiç değişmeyen stok eğri göstermez.
+    ...(late.degisir || total.degisir ? [{
+      bolumler: ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'riskler'],
+      oneri: chart('Açık ve geciken görevlerin seyri', 'cizgi', [total.seri, late.seri])
+    }] : []),
+    // Model aynı projelerin açık ve geciken görevlerini zaten çizdiyse dağılım ikinci kez çizilmez.
+    ...(projects.length ? [{ bolumler: ['riskler', 'faaliyetler'], cizildi: projects.flatMap(([code, item]) => [item.id, overdue.get(code).id]), oneri: projectChart() }] : []),
+    // Bir iki görevlik fark hız karşılaştırması sayılmaz.
+    ...(due.son >= 5 && done.son >= 5 ? [{
+      bolumler: ['yonetici_degerlendirmesi', 'faaliyetler', 'one_cikan_gelismeler'],
+      oneri: chart('Termini gelen ve tamamlanan görevler (birikimli)', 'cizgi', [done.seri, due.seri])
+    }] : []),
+    ...(upcoming.length >= REPORT_TIMELINE_ROWS.enAz ? [{
+      bolumler: ['oncelikler', 'riskler', 'faaliyetler'],
+      oneri: chart('Yaklaşan görevlerin hedef tarihleri', 'zaman_cizelgesi', [{ ad: 'Hedefe kalan süre', noktalar: timelinePoints(upcoming, measure) }], 'gun')
+    }] : []),
+    ...(parts.every(Boolean) ? [{
+      yedek: true,
+      bolumler: ['yonetici_degerlendirmesi', 'faaliyetler'],
+      oneri: chart('Açık görevlerin termin dağılımı', 'halka', [{
+        ad: 'Açık görevler', noktalar: parts.map((item) => ({ etiket: MEASURE_CATALOG_LABELS[item.olcu], olcu: measure(item) }))
+      }])
+    }] : [])
+  ];
+}
+
+/** Çizelge satırları: görevin adı, sığmazsa kısaltılmış; aynı adı taşıyan görevler hedef günüyle, sonra sıra numarasıyla ayrılır. */
+function timelinePoints(items, measure) {
+  const used = new Set();
+  const fit = (text, suffix = '') => {
+    const chars = Array.from(text);
+    const room = REPORT_COMPONENT_LIMITS.chartLabelChars - Array.from(suffix).length;
+    return (chars.length > room ? `${chars.slice(0, room - 1).join('').trimEnd()}…` : text) + suffix;
+  };
+  return items.map((item) => {
+    const ad = visibleReportText(item.baslik) || 'Adsız görev';
+    let etiket = fit(ad);
+    if (used.has(etiket)) etiket = fit(ad, ` (${formatShortReportDay(item.donem.bitis)})`);
+    for (let n = 2; used.has(etiket); n += 1) etiket = fit(ad, ` (${n})`);
+    used.add(etiket);
+    return { etiket, olcu: measure(item) };
+  });
+}
+
+/**
+ * Model hiç ya da az grafik önerdiyse eksik grafikleri yetkili ölçülerden tamamlar. Önerilerin kabul kuralları modelinkiyle
+ * aynıdır (izin, seyreklik, yineleme, bölüntü); uymayan öneri sessizce düşer, değer uydurulmaz.
+ *
+ * @param {object[]} sections - Bileşenleri kabul edilmiş bölümler (plan sırası).
+ * @param {{ gorseller: string, sorunlar: object[], context: (sectionId: string) => object }} options - Sunum, model önerilerinin
+ *   sorunları (kullanılmış kimlikler) ve bölümün `assembleSectionComponents` bağlamı.
+ * @returns {object[]} Grafikleri tamamlanmış bölümler.
+ */
+export function completeSectionCharts(sections, { gorseller, sorunlar, context }) {
+  const result = new Map(sections.map((section) => [section.kimlik, section]));
+  const charts = (section) => section.bilesenler.filter((component) => component.tur === 'grafik').length;
+  const floor = SERVER_CHART_FLOOR[gorseller] ?? 0;
+  let count = sections.reduce((sum, section) => sum + charts(section), 0);
+  if (count >= floor) return sections;
+  const plotted = sections.flatMap(({ bilesenler }) => bilesenler).filter(({ tur }) => tur === 'grafik').map(({ kaynaklar }) => new Set(kaynaklar));
+  for (const { bolumler, oneri, yedek, cizildi } of serverChartProposals(context(sections[0].kimlik).evidencePackage)) {
+    if (count >= floor || (yedek && count >= 2)) break;
+    if (cizildi && plotted.some((refs) => cizildi.every((ref) => refs.has(ref)))) continue;
+    const order = [...new Set([...bolumler, ...sections.map((section) => section.kimlik)])];
+    // Bölümün üretilen bileşen sınırı doluysa grafik oraya eklenmez; aksi hâlde taslağın bütünü geçersiz sayılır.
+    const target = order.map((id) => result.get(id)).find((section) => section
+      && section.bilesenler.length < REPORT_GENERATED_COMPONENT_LIMITS.perSection
+      && charts(section) < (context(section.kimlik).izinli.find((choice) => choice.tur === 'grafik')?.en_cok ?? 0));
+    if (!target) break;
+    const [component] = assembleSectionComponents([oneri], context(target.kimlik)).bilesenler;
+    const used = sorunlar.filter((entry) => entry.bolum === target.kimlik).map((entry) => entry.bilesen);
+    const kimlik = component && nextReportComponentId(target.kimlik, 'grafik', target.bilesenler, used);
+    if (!kimlik) continue;
+    result.set(target.kimlik, Object.freeze({
+      ...target, bilesenler: Object.freeze([...target.bilesenler, Object.freeze({ ...component, kimlik, sira: target.bilesenler.length + 1 })])
+    }));
+    count += 1;
+  }
+  return sections.map((section) => result.get(section.kimlik));
 }
 
 // ------------------------------------------------------------------ B1: kanonik v3 kompozisyon

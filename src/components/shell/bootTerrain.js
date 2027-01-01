@@ -22,7 +22,7 @@ const SUMMIT = [46, -20, PEAK];
 
 /** Haritanın eğilip araziye dönüştüğü açılış hareketi ve çıkış süresi (ms). */
 export const INTRO_MS = 2300;
-export const LEAVE_MS = 560;
+export const LEAVE_MS = 820;
 
 const radians = (degrees) => degrees * Math.PI / 180;
 const clamp = (value) => Math.max(0, Math.min(1, value));

@@ -1,9 +1,10 @@
 'use client';
 import { Icons } from '../../components/icons';
 import { GANTT_ZOOMS, nextGanttZoom } from './ganttZooms.js';
+import { OptionIcon } from '../../components/Segmented.jsx';
 import { PlanStepper, PlanViewSwitch } from './PlanControls.jsx';
 
-const SCOPES = [['all', 'Tümü'], ['open', 'Açık'], ['critical', 'Kritik']];
+const SCOPES = [['all', 'Tümü', 'List'], ['open', 'Açık', 'Circle'], ['critical', 'Kritik', 'Critical']];
 
 /** Gantt'ın tek satırlık araç çubuğu; seyrek kullanılan seçimler “Görünüm” panelindedir. */
 export function GanttToolbar({
@@ -17,7 +18,7 @@ export function GanttToolbar({
         <input type="search" value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Görev veya sorumlu ara" aria-label="Görev veya sorumlu ara" />
       </label>
       <div className="seg" role="group" aria-label="Gösterilen görevler">
-        {SCOPES.map(([id, label]) => <button key={id} type="button" className={scope === id ? 'active' : ''} aria-pressed={scope === id} onClick={() => onScope(id)}>{label}</button>)}
+        {SCOPES.map(([id, label, icon]) => <button key={id} type="button" className={scope === id ? 'active' : ''} aria-pressed={scope === id} onClick={() => onScope(id)}><OptionIcon name={icon} />{label}</button>)}
       </div>
       {filtering && (
         <span className="plan-count">

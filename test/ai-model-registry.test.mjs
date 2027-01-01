@@ -126,6 +126,8 @@ for (const [source, document] of [['varsayılan', DEFAULT_AI_MODEL_REGISTRY], ['
       'chat.reasoning': 'Qwen4-35B-A3B',
       'chat.tools.reasoning': 'Qwen4-35B-A3B',
       'report.writer': 'DeepSeek-V4.1-Flash-1214',
+      'report.writer.balanced': 'Qwen4-35B-A3B',
+      'report.writer.fast': 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4',
       vision: 'Qwen3-VL-8B-Instruct',
       embedding: 'intfloat/multilingual-e5-large',
       rerank: 'Qwen3-Reranker-8B',
@@ -556,10 +558,10 @@ test('kayıt dosyasında aynı nesnede yinelenen alan adı sessizce son değere 
   assert.match(aiModelRegistryState().issues[0], /yinelenen alan adı: "maxConcurrency"/);
 });
 
-test('harici kayıtta eski profil kalsa bile tek rapor yazarı kaldırıldığında yedek kullanılmaz', async (t) => {
+test('harici kayıtta eski profil kalsa bile rapor yazarı kaldırıldığında yedek kullanılmaz', async (t) => {
   resetAiModelRegistryForTests();
   t.after(resetAiModelRegistryForTests);
-  assert.deepEqual(Object.values(AI_REPORT_PROFILES), ['report.writer']);
+  assert.deepEqual(Object.values(AI_REPORT_PROFILES), ['report.writer.fast', 'report.writer.balanced', 'report.writer']);
   const copy = structuredClone(operationalRegistry);
   copy.profiles['report.writer.quality'] = copy.profiles['report.writer'];
   for (const profile of Object.values(AI_REPORT_PROFILES)) delete copy.profiles[profile];
@@ -571,4 +573,49 @@ test('harici kayıtta eski profil kalsa bile tek rapor yazarı kaldırıldığı
     assert.equal(resolveModelProfile(loaded, profile).reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED);
   }
   assert.equal(resolveModelProfile(loaded, AI_PROFILES.CHAT_FAST).ok, true);
+});
+
+test('hızlı ve dengeli rapor yazarı Bilgin modellerini izler, açık eşleme ve kapatma önceliklidir', () => {
+  const resolve = (profiles, models = {}) => {
+    const { ok, registry: parsed, issues } = validateModelRegistry({
+      version: 1,
+      models: [
+        { id: 'standart', capabilities: ['chat', 'tools'], contextTokens: 30000, ...models.standart },
+        { id: 'derin', capabilities: ['chat', 'tools', 'reasoning'], ...models.derin },
+        { id: 'yazar', capabilities: ['chat'], contextTokens: 500000 }
+      ],
+      profiles
+    });
+    assert.ok(ok, JSON.stringify(issues));
+    return (profile) => resolveModelProfile(parsed, profile);
+  };
+  const chat = { 'chat.tools': { model: 'standart', maxOutputTokens: 512, timeoutMs: 60000 }, 'chat.tools.reasoning': { model: 'derin' } };
+  const writer = { 'report.writer': { model: 'yazar', maxOutputTokens: 65536, timeoutMs: 700000 } };
+
+  const followed = resolve({ ...chat, ...writer });
+  assert.deepEqual([followed('report.writer.fast').route.model, followed('report.writer.balanced').route.model], ['standart', 'derin']);
+  // Çıktı bağlam penceresinin üçte birini aşmaz; penceresi bildirilmeyen modelde yazarın sınırı geçerlidir. Süre yazarındır.
+  assert.deepEqual(['fast', 'balanced'].map((id) => followed(`report.writer.${id}`).route.maxOutputTokens), [10000, 65536]);
+  assert.deepEqual(['fast', 'balanced'].map((id) => followed(`report.writer.${id}`).route.timeoutMs), [700000, 700000]);
+
+  // Yazar kapalıysa öteki seçenekler de kapanır; hiç eşlenmemişse rapor yazımı bütünüyle kapanır.
+  const paused = resolve({ ...chat, 'report.writer': { model: 'yazar', enabled: false } });
+  assert.equal(paused('report.writer').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_DISABLED);
+  assert.equal(paused('report.writer.fast').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_DISABLED);
+  const override = { 'report.writer.fast': { model: 'derin' } };
+  assert.equal(resolve(override)('report.writer.fast').ok, false);
+  assert.equal(resolve({ ...override, ...writer }, { derin: { contextTokens: 8192 } })('report.writer.fast').route.maxOutputTokens, 2730);
+  const unmapped = resolve(chat);
+  for (const id of Object.values(AI_REPORT_PROFILES)) assert.equal(unmapped(id).reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED);
+
+  // İzlenen sohbet profili yoksa ya da kapalıysa seçenek de yoktur; açık eşleme izlemenin yerine geçer.
+  const partial = resolve({ 'chat.tools': { model: 'standart', enabled: false }, ...writer });
+  assert.equal(partial('report.writer.fast').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_DISABLED);
+  assert.equal(partial('report.writer.balanced').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED);
+  const explicit = resolve({ ...chat, ...writer, 'report.writer.fast': { model: 'derin', timeoutMs: 900000 }, 'report.writer.balanced': { model: 'derin', enabled: false } });
+  assert.deepEqual([explicit('report.writer.fast').route.model, explicit('report.writer.fast').route.timeoutMs], ['derin', 900000]);
+  // Açık eşlemede yazılmayan sınırlar da yazarındır.
+  const bare = resolve({ ...chat, ...writer, 'report.writer.fast': { model: 'derin' } })('report.writer.fast').route;
+  assert.deepEqual([bare.model, bare.timeoutMs, bare.maxOutputTokens], ['derin', 700000, 65536]);
+  assert.equal(explicit('report.writer.balanced').reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_DISABLED);
 });

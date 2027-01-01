@@ -283,7 +283,7 @@ test('belge: uzun geçerli model kimliği ve geçersiz dizin künyesi onaylı in
   const { ok, registry } = validateModelRegistry({
     version: 1,
     models: [{ id: model, provider: 'onprem', capabilities: ['chat'], contextTokens: 200000, maxConcurrency: null, enabled: true }],
-    profiles: { 'report.writer': { model, maxOutputTokens: 65536 } }
+    profiles: { 'report.writer': { model, maxOutputTokens: 65536 }, 'report.writer.balanced': { model } }
   });
   assert.ok(ok);
   const gateway = studioGateway((options) => ({ text: writerResponseFor(options.messages), model, configuredModel: model }));

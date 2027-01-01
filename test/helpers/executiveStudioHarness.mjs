@@ -16,8 +16,17 @@ const { validateModelRegistry } = await import('../../src/domain/ai/aiModelRegis
 export const STUDIO_TEST_REGISTRY = (() => {
   const result = validateModelRegistry({
     version: 1,
-    models: [{ id: 'yazar-model', provider: 'onprem', capabilities: ['chat'], contextTokens: 200000, maxConcurrency: null, enabled: true }],
-    profiles: { 'report.writer': { model: 'yazar-model', maxOutputTokens: 65536 } }
+    models: [
+      { id: 'yazar-model', capabilities: ['chat'], contextTokens: 200000 },
+      { id: 'standart-model', capabilities: ['chat', 'tools'], contextTokens: 120000 },
+      { id: 'dusunen-model', capabilities: ['chat', 'tools', 'reasoning'], contextTokens: 200000 }
+    ],
+    // Hızlı ve dengeli yazar, Bilgin'in standart ve Derin düşünme modellerini izler.
+    profiles: {
+      'chat.tools': { model: 'standart-model' },
+      'chat.tools.reasoning': { model: 'dusunen-model' },
+      'report.writer': { model: 'yazar-model', maxOutputTokens: 65536 }
+    }
   });
   if (!result.ok) throw new Error(result.issues.join('; '));
   return result.registry;

@@ -14,7 +14,8 @@ const NAME_PROBE_KEYS = new Set(['text', 'limit', 'projectId']);
 /** Kimliksiz geniş nüfustan aynı görünür görev nüfusuna geçişler. */
 const BROAD_FOLLOW_UPS = Object.freeze({
   rota_data_quality: ['rota_task_search', 'rota_task_analytics'],
-  rota_portfolio_summary: ['rota_task_analytics']
+  rota_portfolio_summary: ['rota_task_analytics'],
+  rota_work_forecast: ['rota_task_search', 'rota_task_analytics']
 });
 /**
  * Takip çağrısına açık, sunucunun döndürdüğü görev satırı kimlikleri. Toplu
@@ -30,7 +31,8 @@ const FOLLOW_UP_TASK_PATHS = Object.freeze({
   rota_assignment_requests: ['items.*.task.taskId'],
   rota_outlook_status: ['task.taskId', 'items.*.task.taskId'],
   rota_notifications: ['scheduleRequests.latest.*.taskId', 'assignmentCoordination.latest.*.taskId', 'taskEvents.latest.*.taskId'],
-  rota_baseline_compare: ['mostSlipped.*.taskId']
+  rota_baseline_compare: ['mostSlipped.*.taskId'],
+  rota_work_forecast: ['atRisk.*.taskId']
 });
 
 export function followUpTaskPaths(name) {
@@ -190,7 +192,7 @@ export function createToolScope({ today = businessDate(new Date()), userText = '
   let established = false;
   let broadProjects = false;
   let projectScope = false;
-  const broadRoots = new Set();
+  const broadRoots = new Map();
   const textFields = new Set();
   const trustedTexts = new Set();
   const trustedWindows = [];
@@ -300,7 +302,9 @@ export function createToolScope({ today = businessDate(new Date()), userText = '
           if (WINDOW_TOOLS.has(call.name)) trustedWindows.push({ dateFrom: normalized.dateFrom, dateTo: normalized.dateTo });
           if (call.name === 'rota_portfolio_summary') broadProjects = true;
           if (args.projectId || ['rota_project_search', 'rota_portfolio_summary'].includes(call.name)) projectScope = true;
-          if (broadRoot(call.name, normalized)) broadRoots.add(call.name);
+          if (Object.hasOwn(BROAD_FOLLOW_UPS, call.name) && broadRoot(call.name, normalized)) {
+            broadRoots.set(call.name, [...(broadRoots.get(call.name) || []), { text: '', assignee: normalized.assignee, teamLevel: normalized.teamLevel }]);
+          }
         }
         // Belirsiz ya da kısmi aramanın adayları kimlik olarak yakalanmaz; kullanıcıya sorulur.
         for (const [key, population] of Object.entries(IDENTITY_ARGUMENTS)) {
@@ -369,7 +373,9 @@ export function createToolScope({ today = businessDate(new Date()), userText = '
       }
       if (!sameRoot && !taskPopulation && args.text != null && !textTrusted(args.text)) fail();
       if (!sameRoot && WINDOW_TOOLS.has(name) && !windowTrusted(name, normalized, trustedWindows, today)) fail();
-      const broadFollowUp = Object.entries(BROAD_FOLLOW_UPS).some(([tool, next]) => broadRoots.has(tool) && next.includes(name));
+      // Kök yalnızca kullanıcının ya da ekibinin işleriyse takip çağrısı da o nüfusta kalır.
+      const broadFollowUp = Object.entries(BROAD_FOLLOW_UPS).some(([tool, next]) => next.includes(name)
+        && (broadRoots.get(tool) || []).some((root) => contains(root, normalized, { textTrusted })));
       const trustedSearch = args.text != null && textTrusted(args.text);
       if (!sameRoot && !taskPopulation && !args.taskId && !args.projectId && !args.personSicil && !broadFollowUp && !trustedSearch
         && !(broadProjects && name === 'rota_portfolio_summary')) fail();

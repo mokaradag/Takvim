@@ -11,7 +11,7 @@ import { TOOL_LIMITS } from './toolLimits.js';
 import { requestSchema, populationShape, SERVER_EXPANDED_METRICS } from './requestDeclaration.js';
 import { getRotaTool } from './toolRegistry.js';
 import { effectiveCollection, effectiveSort, readKey } from './requestPopulation.js';
-import { analysisSchema, analysisWindows, ANALYSIS_LIMITS, canonicalFocus, expandAnalysis, normalizedBrief, parseAnalysis, resolveAnalysisBrief, TEMPORAL_FOCUS } from './analysisPlan.js';
+import { analysisSchema, analysisWindows, ANALYSIS_LIMITS, canonicalFocus, expandAnalysis, normalizedBrief, parseAnalysis, plannedReads, resolveAnalysisBrief, TEMPORAL_FOCUS } from './analysisPlan.js';
 import { expandedAnswerDetail } from '../../../domain/ai/answerDetail.js';
 
 /**
@@ -394,18 +394,29 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
     } });
     // Açık istekler için yer ayrılır (tek ya da çok kapsamlı özette): isteğe bağlı okumalar (grafik, bütünleyici, alt birim kırılımı,
     // dağılım yönleri) kalan bütçeyle eklenir. Ayrılan yer açılımı değiştirip bir isteğin kapsanmasını bozabilir; ayrılan yer kalan
-    // istek sayısına ulaşana dek yeniden hesaplanır (yer yalnızca büyür; en çok `maxParts` tur).
+    // isteklerin eklediği okuma sayısına ulaşana dek yeniden hesaplanır (yer yalnızca büyür; en çok `maxParts` tur). Aynı öngörüyü
+    // paylaşan istekler tek okumadır.
     let reserve = 0;
     const initial = expand(reserve);
     let expanded = initial;
     let { parts: analysisParts, kept, merged } = merge(expanded);
-    while (kept.length > reserve && analysisParts.length + kept.length > ANALYSIS_LIMITS.maxParts && reserve < ANALYSIS_LIMITS.maxParts) {
-      reserve = kept.length;
+    const keptReads = () => plannedReads([...analysisParts, ...kept]) - plannedReads(analysisParts);
+    while (keptReads() > reserve && plannedReads([...analysisParts, ...kept]) > ANALYSIS_LIMITS.maxParts && reserve < ANALYSIS_LIMITS.maxParts) {
+      reserve = keptReads();
       expanded = expand(reserve);
       ({ parts: analysisParts, kept, merged } = merge(expanded));
     }
+    // Birden çok varlığın öngörüsü varlık başına okunur: açık istekler kesin bütçeye sığana dek yer büyür. Daha çok yer bir kapsamı
+    // okumasız bırakacaksa durulur; kesin bütçe denetimi öncelik sorar.
+    for (let wider = reserve + 1; kept.length && wider < ANALYSIS_LIMITS.maxParts && !optionalFits([...analysisParts, ...kept]); wider += 1) {
+      try { expanded = expand(wider); } catch (error) {
+        if (error?.code !== TOOL_ERROR_CODES.INVALID_ARGUMENTS) throw error;
+        break;
+      }
+      ({ parts: analysisParts, kept, merged } = merge(expanded));
+    }
     const sections = [...analysisParts, ...kept];
-    if (sections.length > ANALYSIS_LIMITS.maxParts) throw invalidArguments(['$.analysis.focus:requestBudget']);
+    if (plannedReads(sections) > ANALYSIS_LIMITS.maxParts) throw invalidArguments(['$.analysis.focus:requestBudget']);
     const [request, ...additionalRequests] = sections;
     // Bölümlerin özet sahipliği (kapsam ve yön): sunum başlıkları ve takip bağlamı bunu kullanır; açık istek bölümü özetin değildir.
     const optionalOnly = (expanded.optionalParts || []).filter((index) => !merged.includes(index));

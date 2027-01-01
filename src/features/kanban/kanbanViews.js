@@ -1,18 +1,18 @@
 /** Panonun düzenleri: yalnızca sunum tercihi. Üçü de aynı görevleri, süzgeçleri ve kayıt yolunu kullanır. */
 export const KANBAN_VIEWS = Object.freeze([
-  Object.freeze({ id: 'pano', label: 'Pano' }),
-  Object.freeze({ id: 'akis', label: 'Akış' }),
-  Object.freeze({ id: 'renkli', label: 'Renkli' })
+  Object.freeze({ id: 'pano', label: 'Pano', icon: 'Kanban' }),
+  Object.freeze({ id: 'akis', label: 'Akış', icon: 'Layers' }),
+  Object.freeze({ id: 'renkli', label: 'Renkli', icon: 'Palette' })
 ]);
 
 export const resolveKanbanView = (value) => (KANBAN_VIEWS.some((view) => view.id === value) ? value : 'pano');
 
 export const FLOW_LANES = Object.freeze([
-  Object.freeze({ id: 'yok', label: 'Yok' }),
-  Object.freeze({ id: 'kisi', label: 'Sorumlu' }),
-  Object.freeze({ id: 'proje', label: 'Proje' }),
-  Object.freeze({ id: 'oncelik', label: 'Öncelik' }),
-  Object.freeze({ id: 'dal', label: 'Yapı dalı' })
+  Object.freeze({ id: 'yok', label: 'Yok', icon: 'Minus' }),
+  Object.freeze({ id: 'kisi', label: 'Sorumlu', icon: 'User' }),
+  Object.freeze({ id: 'proje', label: 'Proje', icon: 'Briefcase' }),
+  Object.freeze({ id: 'oncelik', label: 'Öncelik', icon: 'Flag' }),
+  Object.freeze({ id: 'dal', label: 'Yapı dalı', icon: 'Hierarchy' })
 ]);
 
 export const MAX_FLOW_LIMIT = 20;

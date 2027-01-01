@@ -9,7 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
-import { assistantAudience, assistantLevel, assistantWelcome } from '../src/features/ai/assistant/assistantWelcome.js';
+import { managementLevel } from '../src/domain/organization/managementLevel.js';
+import { assistantAudience, assistantWelcome } from '../src/features/ai/assistant/assistantWelcome.js';
 import { conversationAge } from '../src/features/ai/assistant/assistantPresentation.js';
 
 const { AssistantQuestions, AssistantWelcome } = await import('../src/features/ai/assistant/AssistantWelcome.jsx');
@@ -32,7 +33,7 @@ const SEKTOR = 'Genel Müdür Yardımcısı ve Sektör Başkanı';
 const yonetici = (managementLevels, ...assignmentScopeSicils) => ({ isExecutive: true, managementLevels, assignmentScopeSicils });
 
 test('beş düzey yönetilen kademeden, sektör başkanı kurumsal unvanın tamamından anlaşılır', () => {
-  const duzey = (managementLevels, role = 'Uzman') => assistantLevel({ currentUser: { ...KISILER[0], role }, managementLevels });
+  const duzey = (managementLevels, role = 'Uzman') => managementLevel({ currentUser: { ...KISILER[0], role }, managementLevels });
   assert.equal(duzey([]), 'member');
   assert.equal(duzey(['unit']), 'lead');
   assert.equal(duzey(['department']), 'manager');
@@ -41,7 +42,7 @@ test('beş düzey yönetilen kademeden, sektör başkanı kurumsal unvanın tama
   assert.equal(duzey(['directorate'], ` ${SEKTOR.toLocaleUpperCase('tr')} `), 'sector');
   // Unvanın bir bölümü ya da benzeri düzey vermez.
   for (const role of ['Sektör Başkanı', 'Genel Müdür Yardımcısı', `${SEKTOR} Asistanı`, 'Direktör', '', null]) assert.equal(duzey([], role), 'member', String(role));
-  assert.equal(assistantLevel(), 'member');
+  assert.equal(managementLevel(), 'member');
 });
 
 test('ana sayfa odağı özeti daraltır; yönetim kapsamı olmayana ekip özeti sunulmaz', () => {
@@ -308,7 +309,7 @@ test('karışık haftada termin sayısı sunucunun kilometre taşı okumasıyla 
 test('tek kişilik yönetim kapsamı ekip sorusu üretmez ve eşit günlerden biri öne çıkarılmaz', () => {
   const tasks = ['2026-12-24', '2026-12-25'].flatMap((day) => [gorev(day), gorev(day)]);
   const view = assistantWelcome(alan({ ...yonetici(['unit'], '1'), tasks }));
-  assert.equal(assistantLevel(alan(yonetici(['unit'], '1'))), 'lead');
+  assert.equal(managementLevel(alan(yonetici(['unit'], '1'))), 'lead');
   assert.equal(view.audience, 'member');
   assert.doesNotMatch(view.sentence, /en yoğun/i);
   assert.ok(view.questions.every(([, text]) => !/ekib/i.test(text)));

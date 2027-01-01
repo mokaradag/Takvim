@@ -259,7 +259,7 @@ const assigneeRows = (teamMember) => `
   FROM #AiAssignees a
   LEFT JOIN (SELECT Sicil, MIN(DisplayName) AS DirectoryName, MIN(Unit) AS DirectoryUnit, MIN(Department) AS DirectoryDepartment, MIN(Directorate) AS DirectoryDirectorate
     FROM #AiDirectory GROUP BY Sicil) d ON d.Sicil = a.Sicil
-  ORDER BY a.TaskId;
+  ORDER BY a.TaskId, a.Sicil;
 `;
 const ASSIGNEE_ROWS = assigneeRows(LIVE_TEAM_MEMBER);
 
@@ -374,6 +374,7 @@ const TASK_ROW_FILTER = `(@wbsId IS NULL OR t.WbsId = @wbsId)
       TRANSLATE(CONCAT(t.Title, N' ', COALESCE(t.Keyword, N'')), N'İIı', N'iii') COLLATE Latin1_General_100_CI_AI
     ) > 0)
     AND (@openOnly = 0 OR ${STATUS_SQL} <> 'done')
+    AND (@completedSince IS NULL OR ${STATUS_SQL} <> 'done' OR t.ActualFinish IS NULL OR t.ActualFinish >= @completedSince)
     AND (@targetFrom IS NULL OR t.TargetFinish >= @targetFrom)
     AND (@targetTo IS NULL OR t.TargetFinish <= @targetTo)
     AND (LEN(@statusCsv) = 0 OR EXISTS (
@@ -418,6 +419,7 @@ const TASK_ROW_FILTER = `(@wbsId IS NULL OR t.WbsId = @wbsId)
         WHEN 'actualFinish' THEN t.ActualFinish
         WHEN 'createdAt' THEN CONVERT(date, t.CreatedAt AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time') END IS NOT NULL))
     AND (@cutOffUtc IS NULL OR t.CreatedAt IS NULL OR t.CreatedAt <= @cutOffUtc)
+    AND (@createdAfterUtc IS NULL OR t.CreatedAt > @createdAfterUtc)
     AND (@hasDescription = 0 OR ${DESCRIPTION_PRESENT_SQL})
     AND (@createdByMe = 0 OR t.CreatedBySicil = @sicil)
     AND (LEN(@assigneeSicils) = 0 OR EXISTS (
@@ -472,12 +474,14 @@ ${ASSIGNMENT_FACTS}
       OR (@assigneeMode = 'team' AND ${ROSTER_TEAM_TASK}))
   ORDER BY t.TaskId;
 
-  SELECT * FROM #AiFacts;
+  -- Geçici tablodan sırasız okuma satır sırasını güvenceye almaz: sınırı aşan tek satır ve kanıt özeti her okumada aynı kalmalıdır.
+  SELECT * FROM #AiFacts ORDER BY TaskId;
 
   SELECT p.ProjectId, p.ProjectName, p.ProjectCode, p.SourceType, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
   FROM #AiScopeProjects v
   JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId
-  WHERE @projectId IS NOT NULL OR EXISTS (SELECT 1 FROM #AiFacts f WHERE f.ProjectId = v.ProjectId);
+  WHERE @projectId IS NOT NULL OR EXISTS (SELECT 1 FROM #AiFacts f WHERE f.ProjectId = v.ProjectId)
+  ORDER BY p.ProjectId;
 ${assigneeRows(ROSTER_TEAM_MEMBER)}
 ${TEAM_ROSTER}
   -- Veri kesiti verildiyse kesit sonrası kapsam içi silme olup olmadığı tek bit ile bildirilir (yetkisiz kayıt açıklanmaz).
@@ -640,6 +644,8 @@ ${TEAM_ROSTER}
         statusCheck.IsCompletion,
         statusCheck.IsReopen,
         tf.IsTargetFinishChange,
+        btf.BeforeTargetFinish,
+        CASE WHEN a.ProjectId <> f.ProjectId THEN a.ProjectId END AS FormerProjectId,
         CASE WHEN statusCheck.IsReopen = 1
           THEN ROW_NUMBER() OVER (PARTITION BY f.TaskId, statusCheck.IsReopen ORDER BY a.OccurredAt DESC, a.AuditId DESC)
         END AS ReopenRank,
@@ -714,9 +720,19 @@ ${TEAM_ROSTER}
       MAX(CASE WHEN ReopenRank = 1 THEN OccurredAt END) AS LastReopenAt,
       MAX(CASE WHEN ReopenRank = 1 THEN AuditId END) AS LastReopenAuditId,
       MAX(CASE WHEN TargetFinishRank = 1 THEN OccurredAt END) AS LastTargetFinishChangeAt,
-      MAX(CASE WHEN TargetFinishRank = 1 THEN AuditId END) AS LastTargetFinishChangeAuditId
+      MAX(CASE WHEN TargetFinishRank = 1 THEN AuditId END) AS LastTargetFinishChangeAuditId,
+      -- Hedef bitişin geçmişi: her değişikliğin anı (UTC) ve öncesindeki hedef; tarihsiz hedef boştur.
+      STRING_AGG(CASE WHEN IsTargetFinishChange = 1
+        THEN CONVERT(nvarchar(max), CONCAT(CONVERT(varchar(19), OccurredAt, 126), N'Z=', CONVERT(varchar(10), TRY_CONVERT(date, BeforeTargetFinish, 23), 23))) END, N';')
+        WITHIN GROUP (ORDER BY OccurredAt, AuditId) AS TargetFinishHistory,
+      -- Başka projedeyken de kaydı olan görevin bütün geçişleri: anı (UTC), sırası, eski projesi (kendi projesinde boş),
+      -- türü (tamamlanma, açılma, hedef değişikliği) ve önceki hedefi.
+      CASE WHEN COUNT(FormerProjectId) > 0 THEN STRING_AGG(CONVERT(nvarchar(max), CONCAT(CONVERT(varchar(27), OccurredAt, 126), N'Z=', AuditId, N'=', CONVERT(varchar(36), FormerProjectId),
+        N'=', IsCompletion, IsReopen, IsTargetFinishChange, N'=', CONVERT(varchar(10), TRY_CONVERT(date, BeforeTargetFinish, 23), 23))), N';')
+        WITHIN GROUP (ORDER BY OccurredAt, AuditId) END AS MovedTaskHistory
     FROM TaskTransitions
-    GROUP BY TaskId;
+    GROUP BY TaskId
+    ORDER BY TaskId;
     DROP TABLE #AiPostCutoffGrants;
   END
   DROP TABLE #AiAssignments, #AiResolvedPeople, #AiAssignmentFacts, #AiAssignees, #AiDirectory, #AiFacts, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiAssigneeFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects, #AiRosterStart, #AiRosterEnd;`;
@@ -1576,6 +1592,81 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   DROP TABLE #AiScopeProjects;`;
 
 /**
+ * Toplanmış rapor kanıtının görünürlüğü. Dayanılan bütün proje ve görevler TEK deyimde, `HOLDLOCK` ile okunur: okunan satırlar deyim
+ * bitene kadar değişemez, sonuç bu yüzden tek bir anı anlatır. Kalıcı tabloya başka deyim dokunmaz; okuma bölünürse arada kapanan
+ * proje ya da taşınan görev yanlış karar verdirir. Raporun satırları kilitlenir (`FORCESEEK`); binlerce görevli raporda SQL Server
+ * kilidi kısa süre tabloya yükseltebilir. Bu bilinerek kabul edilmiştir: 12.000 görevli rapor aralıksız denetlenirken başka projedeki
+ * kayıt en çok 50 ms bekledi. Kullanıcının kaydıyla kilitlenme olursa kullanıcı değil bu okuma geri çekilir ve yinelenir.
+ * `@projectIds` kapsamda olmalı, `@partialProjectIds` yalnızca açık olmalıdır. Silinmiş görev görünürlük kaybı sayılmaz;
+ * `@unitTaskIds` görevlerinde sorumluların kimliği de görünür olmalıdır. İkinci küme, eski projelerden kaydı okunabilenlerdir.
+ */
+export const AI_TOOL_REPORT_VISIBILITY_SQL = `/* rota-ai-tool:report-visibility */
+  SET NOCOUNT ON;
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportRows, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;
+  CREATE TABLE #AiReportProjects(ProjectId uniqueidentifier NOT NULL, Kind varchar(8) NOT NULL, PRIMARY KEY (ProjectId, Kind));
+  INSERT #AiReportProjects(ProjectId, Kind)
+  SELECT DISTINCT TRY_CONVERT(uniqueidentifier, requested.value), requested.Kind
+  FROM (
+    SELECT value, 'SCOPED' AS Kind FROM STRING_SPLIT(@projectIds, ',')
+    UNION ALL SELECT value, 'OPEN' FROM STRING_SPLIT(@partialProjectIds, ',')
+    UNION ALL SELECT value, 'FORMER' FROM STRING_SPLIT(@formerProjectIds, ',')
+  ) requested
+  WHERE TRY_CONVERT(uniqueidentifier, requested.value) IS NOT NULL;
+  CREATE TABLE #AiReportTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY, NeedsIdentity bit NOT NULL);
+  INSERT #AiReportTaskIds(TaskId, NeedsIdentity)
+  SELECT TRY_CONVERT(uniqueidentifier, requested.value), MAX(requested.NeedsIdentity)
+  FROM (SELECT value, 0 AS NeedsIdentity FROM STRING_SPLIT(@taskIds, ',') UNION ALL SELECT value, 1 FROM STRING_SPLIT(@unitTaskIds, ',')) requested
+  WHERE TRY_CONVERT(uniqueidentifier, requested.value) IS NOT NULL
+  GROUP BY TRY_CONVERT(uniqueidentifier, requested.value);
+  -- Oturumun yetkisi parametrelerle gelir; projenin açık olup olmadığı yalnızca aşağıdaki proje okumasından bilinir.
+  CREATE TABLE #AiReportGrants(ProjectId uniqueidentifier NOT NULL PRIMARY KEY, CanReadAll bit NOT NULL);
+  INSERT #AiReportGrants(ProjectId, CanReadAll)
+  SELECT TRY_CONVERT(uniqueidentifier, LEFT(value, 36)), MAX(CASE WHEN SUBSTRING(value, 38, 1) = 'F' OR SUBSTRING(value, 39, 1) = '1' THEN 1 ELSE 0 END)
+  FROM STRING_SPLIT(@scopeProjects, ',')
+  WHERE @isAdmin = 0 AND LEN(value) = 40 AND TRY_CONVERT(uniqueidentifier, LEFT(value, 36)) IS NOT NULL
+  GROUP BY TRY_CONVERT(uniqueidentifier, LEFT(value, 36));
+  CREATE TABLE #AiScopeTaskIds(TaskId uniqueidentifier NOT NULL PRIMARY KEY);
+  INSERT #AiScopeTaskIds(TaskId)
+  SELECT DISTINCT TRY_CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@scopeTasks, ',')
+  WHERE @isAdmin = 0 AND TRY_CONVERT(uniqueidentifier, value) IS NOT NULL;
+
+  CREATE TABLE #AiReportRows(Kind varchar(8) NOT NULL, ProjectId uniqueidentifier NOT NULL, IsActive bit NOT NULL, TaskId uniqueidentifier NULL, CreatedBySicil int NULL, NeedsIdentity bit NOT NULL);
+  DECLARE @attempts int = 5;
+  SET DEADLOCK_PRIORITY LOW;
+  WHILE @attempts > 0
+  BEGIN
+    BEGIN TRY
+      INSERT #AiReportRows(Kind, ProjectId, IsActive, TaskId, CreatedBySicil, NeedsIdentity)
+      SELECT r.Kind, r.ProjectId, COALESCE(p.IsActive, 0), NULL, NULL, 0
+      FROM #AiReportProjects r LEFT JOIN dbo.MR_Projects p WITH (HOLDLOCK, FORCESEEK) ON p.ProjectId = r.ProjectId
+      UNION ALL
+      SELECT 'TASK', t.ProjectId, p.IsActive, t.TaskId, t.CreatedBySicil, r.NeedsIdentity
+      FROM #AiReportTaskIds r
+      JOIN dbo.MR_Tasks t WITH (HOLDLOCK, FORCESEEK) ON t.TaskId = r.TaskId
+      JOIN dbo.MR_Projects p WITH (HOLDLOCK, FORCESEEK) ON p.ProjectId = t.ProjectId;
+      SET @attempts = 0;
+    END TRY
+    BEGIN CATCH
+      SET @attempts -= 1;
+      IF ERROR_NUMBER() <> 1205 OR @attempts = 0 THROW;
+    END CATCH;
+  END;
+  SELECT DISTINCT p.ProjectId, CASE WHEN @isAdmin = 1 OR g.CanReadAll = 1 THEN 1 ELSE 0 END AS CanReadAll
+  INTO #AiScopeProjects
+  FROM #AiReportRows p LEFT JOIN #AiReportGrants g ON g.ProjectId = p.ProjectId
+  WHERE p.IsActive = 1 AND (@isAdmin = 1 OR g.ProjectId IS NOT NULL);
+
+  SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM #AiReportRows r LEFT JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId
+      WHERE (r.Kind = 'OPEN' AND r.IsActive = 0) OR (r.Kind IN ('SCOPED', 'TASK') AND v.ProjectId IS NULL)
+        OR (r.Kind = 'TASK' AND v.CanReadAll = 0 AND (
+          NOT EXISTS (SELECT 1 FROM #AiScopeTaskIds own WHERE own.TaskId = r.TaskId)
+          OR (r.NeedsIdentity = 1 AND (r.CreatedBySicil IS NULL OR r.CreatedBySicil <> @sicil))))
+    ) THEN 0 ELSE 1 END AS Visible;
+  SELECT r.ProjectId FROM #AiReportRows r JOIN #AiScopeProjects v ON v.ProjectId = r.ProjectId AND v.CanReadAll = 1 WHERE r.Kind = 'FORMER';
+  DROP TABLE IF EXISTS #AiReportProjects, #AiReportTaskIds, #AiReportRows, #AiReportGrants, #AiScopeProjects, #AiScopeTaskIds;`;
+
+/**
  * Aşama 4I-A — Çok projeli rapor seçicilerini (1–25 proje: GUID, kod veya ad) tek sorguda çözer.
  * Proje analiz sınırından (`@analysisMaxRows`) önce seçicileri uygular; yetkisiz veya pasif projeler
  * `#AiScopeProjects` üzerinden dışlanır.
@@ -1917,7 +2008,8 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   FROM #ReportActivityGroups g
   LEFT JOIN #ReportActivityLatestCompletion lc ON lc.EntityId = g.EntityId AND lc.IsLive = 1
   WHERE g.IsLive = 1 AND g.CurrentTaskId IS NOT NULL
-  GROUP BY g.CurrentTaskId, g.CurrentProjectId;
+  GROUP BY g.CurrentTaskId, g.CurrentProjectId
+  ORDER BY g.CurrentTaskId, g.CurrentProjectId;
 
   SELECT
     g.ProjectId,

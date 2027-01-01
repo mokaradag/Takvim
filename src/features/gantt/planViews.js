@@ -3,9 +3,9 @@
  * satırları, süzgeçleri ve eylemleri kullanır; ölçüler ve açılışta görünenler ayrılır.
  */
 export const PLAN_VIEWS = Object.freeze([
-  Object.freeze({ id: 'cizelge', label: 'Çizelge' }),
-  Object.freeze({ id: 'cetvel', label: 'Cetvel' }),
-  Object.freeze({ id: 'odak', label: 'Odak' })
+  Object.freeze({ id: 'cizelge', label: 'Çizelge', icon: 'Gantt' }),
+  Object.freeze({ id: 'cetvel', label: 'Cetvel', icon: 'RowsDense' }),
+  Object.freeze({ id: 'odak', label: 'Odak', icon: 'Target' })
 ]);
 
 export function resolvePlanView(value) {

@@ -128,7 +128,7 @@ export function createToolTurnContext({
     if ((historical || !exact || fieldSensitive) && !requirements) {
       const unchangedLegacy = exact && !['rota_task_analytics', 'rota_workload_summary', 'rota_task_search', 'rota_task_detail',
         'rota_project_search', 'rota_portfolio_summary', 'rota_project_detail', 'rota_wbs_inspect',
-        'rota_recurrence_inspect', 'rota_data_quality', 'rota_baseline_compare', 'rota_dependency_inspect'].includes(saved.tool);
+        'rota_recurrence_inspect', 'rota_data_quality', 'rota_work_forecast', 'rota_baseline_compare', 'rota_dependency_inspect'].includes(saved.tool);
       if (!unchangedLegacy) return null;
     }
     return { ...decoded, requirements };

@@ -20,7 +20,7 @@ export function composerPlanFields({
     wbs: (
       <ComposerField label="İş paketi">
         <WbsSelect task={task} buttonRef={wbsButtonRef} wbsOptions={wbsOptions} canChooseWbs={canChooseWbs} onChange={onChange} />
-        {wbsAtRoot && <p className="composer-note">Seçilmezse görev projenin kök düzeyinde açılır.</p>}
+        {wbsAtRoot && <p className="composer-note">Görevin ait olduğu iş paketini seçin; seçilmezse kök düzeyde açılır.</p>}
       </ComposerField>
     ),
     progress: !isMilestone(task) && (

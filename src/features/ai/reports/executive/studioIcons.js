@@ -8,6 +8,9 @@ export const PERIOD_ICONS = Object.freeze({ haftalik: 'CalendarWeek', aylik: 'Ca
 /** Ayrıntı arttıkça satır sayısı artar. */
 export const DETAIL_ICONS = Object.freeze({ kisa: 'TextBrief', standart: 'TextMedium', kapsamli: 'TextFull' });
 
+/** Rapor yazarı: hız, süre ile derinlik dengesi, üst nitelik. */
+export const MODEL_ICONS = Object.freeze({ hizli: 'Bolt', dengeli: 'Scale', guclu: 'Gem' });
+
 /** Öncelik eşiği görevlerdeki çubuklarla gösterilir: çubuk sayısı eşiğin başladığı önceliktir. */
 export const THRESHOLD_PRIORITIES = Object.freeze({ tum: 'low', orta_ve_uzeri: 'medium', yuksek_ve_uzeri: 'high', kritik: 'critical' });
 

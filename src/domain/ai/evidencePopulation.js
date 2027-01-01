@@ -50,7 +50,8 @@ const COLLECTION_TOTALS = Object.freeze({
   rota_baseline_compare: { mostSlipped: 'baseline.compared' }, rota_activity_search: { items: 'activity.events' },
   rota_schedule_requests: { items: 'requests.total' }, rota_assignment_requests: { items: 'requests.total' },
   rota_calendar_inspect: { holidays: 'calendar.holidays' }, rota_outlook_status: { items: 'subscriptions.active' },
-  rota_recurrence_inspect: { series: 'recurrence.entries', 'series.next': 'recurrence.upcomingOccurrences' }
+  rota_recurrence_inspect: { series: 'recurrence.entries', 'series.next': 'recurrence.upcomingOccurrences' },
+  rota_work_forecast: { atRisk: 'forecast.measured' }
 });
 
 /** Yol aracın bir satır koleksiyonunun içinde mi (grup, proje, görev satırı…)? */

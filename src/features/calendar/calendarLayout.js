@@ -7,9 +7,9 @@ import { addDays, fmtISO, isValidDate, parseDate } from '../../scheduling/dates/
  * birbirinin yerine geçmez.
  */
 export const CALENDAR_VIEWS = Object.freeze([
-  Object.freeze({ id: 'termin', label: 'Termin' }),
-  Object.freeze({ id: 'plan', label: 'Plan' }),
-  Object.freeze({ id: 'renkli', label: 'Renkli' })
+  Object.freeze({ id: 'termin', label: 'Termin', icon: 'CalendarMonth' }),
+  Object.freeze({ id: 'plan', label: 'Plan', icon: 'CalendarRange' }),
+  Object.freeze({ id: 'renkli', label: 'Renkli', icon: 'Palette' })
 ]);
 
 export const resolveCalendarView = (value) => (CALENDAR_VIEWS.some((view) => view.id === value) ? value : 'termin');

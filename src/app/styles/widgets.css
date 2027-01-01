@@ -1541,10 +1541,10 @@ button.person-head:hover b { color: var(--accent-ink); }
 
 .widget-catalog {
   position: sticky;
-  top: 12px;
+  top: max(12px, var(--page-top-height, 0px));
   flex: none;
   width: 256px;
-  max-height: calc(var(--app-viewport-h, 100vh) - 130px);
+  max-height: calc(var(--app-viewport-h, 100vh) - var(--page-top-height, 0px) - 130px);
   padding: 14px 12px;
   overflow: auto;
   border-radius: 14px;
@@ -1682,6 +1682,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   outline: none;
   background: var(--bg-elev);
   box-shadow: 0 0 0 1px var(--border), var(--shadow-lg);
+  container: widget / inline-size;
 }
 
 /* Liste ve tablo içeriği kadar yer tutar; grafik ise verilen yüksekliği doldurur. */
@@ -1747,7 +1748,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   height: 36px;
   margin-left: auto;
   padding: 0 11px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 9px;
   color: var(--text-dim);
 }
@@ -1767,6 +1768,8 @@ button.person-head:hover b { color: var(--accent-ink); }
   font: inherit;
   font-size: 13.5px;
 }
+
+.kpi-task-search input::placeholder { color: var(--text-muted); opacity: 1; }
 
 .kpi-task-body {
   display: grid;
@@ -1791,8 +1794,10 @@ button.person-head:hover b { color: var(--accent-ink); }
   font-weight: 550;
 }
 
+/* Uzun ad sütunu genişletmez; sayı kaydırma çubuğunun altında ya da listenin dışında kalmaz. */
 .task-breakdown ul {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;

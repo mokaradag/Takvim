@@ -5,11 +5,11 @@ import { addDays, fmtISO, parseDate } from '../../scheduling/dates/index.js';
 /** Özet ve Raporlar sayfalarının ortak tarih aralığı süzgeci. */
 
 export const DATE_RANGE_PRESETS = Object.freeze([
-  { id: 'last30', label: 'Son 30 gün' },
-  { id: 'last90', label: 'Son 90 gün' },
-  { id: 'thisYear', label: 'Bu yıl' },
-  { id: 'all', label: 'Tümü' },
-  { id: 'custom', label: 'Özel' }
+  { id: 'last30', label: 'Son 30 gün', icon: 'CalendarMonth' },
+  { id: 'last90', label: 'Son 90 gün', icon: 'History' },
+  { id: 'thisYear', label: 'Bu yıl', icon: 'Calendar' },
+  { id: 'all', label: 'Tümü', icon: 'List' },
+  { id: 'custom', label: 'Özel', icon: 'CalendarRange' }
 ]);
 
 export const DEFAULT_DATE_RANGE_PRESET = 'all';

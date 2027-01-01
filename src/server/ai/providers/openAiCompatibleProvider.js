@@ -215,9 +215,14 @@ function samplingParameters(sampling) {
   return { temperature, top_p: topP };
 }
 
-/** Raporun tek belge sözleşmesi gizli ön ek çıkarmayı kabul etmez. */
-function assertDocumentText(content) {
-  if (content.trimStart().startsWith('<think>')) throw invalidResponse('INVALID_CONTENT');
+/**
+ * Rapor belgesi olduğu gibi döner. Yalnızca baştaki `<think>…</think>` bloğu, sohbetteki süzgeçle ayıklanır: aynı model
+ * akıl yürütmesini ayrı alan yerine metnin başında gönderebilir ve bu metin belgeye giremez. Kapanmayan blok belge vermez.
+ */
+function documentCompletion(content) {
+  if (!content.trimStart().startsWith('<think>')) return { text: content };
+  const think = createLeadingThinkFilter();
+  return { text: think.push(content) + think.end(), reasoningReceived: true };
 }
 
 function completionMessage(message, streaming, strictDocument) {
@@ -225,10 +230,10 @@ function completionMessage(message, streaming, strictDocument) {
   if (strictDocument) {
     // Dizi biçimli içerik de birleştirilmez.
     if (Array.isArray(message.content)) throw invalidResponse('INVALID_CONTENT');
-    assertDocumentText(content);
+    return { ...documentCompletion(content), ...(reasoning ? { reasoningReceived: true } : {}) };
   }
   const think = createLeadingThinkFilter();
-  const text = strictDocument ? content : think.push(content) + think.end();
+  const text = think.push(content) + think.end();
   return { text, ...(reasoning || think.sawThinking ? { reasoningReceived: true } : {}) };
 }
 
@@ -354,8 +359,7 @@ async function collectCompletion(events, onProgress, strictDocument) {
     else if (event.type === 'reasoning') reasoningReceived = true;
     else if (event.type === 'done') {
       const text = parts.join('');
-      if (strictDocument) assertDocumentText(text);
-      return { text, ...(reasoningReceived ? { reasoningReceived } : {}), finishReason: event.finishReason, model: event.model, usage: event.usage };
+      return { ...(strictDocument ? documentCompletion(text) : { text }), ...(reasoningReceived ? { reasoningReceived } : {}), finishReason: event.finishReason, model: event.model, usage: event.usage };
     }
   }
   throw streamInterrupted('STREAM_TRUNCATED');

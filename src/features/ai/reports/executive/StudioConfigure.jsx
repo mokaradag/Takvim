@@ -25,7 +25,7 @@ import { activeStudioPreset, appendixPresentation, formatDayRange, revealStudioE
 import { REPORT_COMPONENT_TYPE_LABELS, sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { PanelTabs, StageActions } from './StudioFrame.jsx';
 import { StudioSources } from './StudioSources.jsx';
-import { DETAIL_ICONS, PERIOD_ICONS, THRESHOLD_PRIORITIES } from './studioIcons.js';
+import { DETAIL_ICONS, MODEL_ICONS, PERIOD_ICONS, THRESHOLD_PRIORITIES } from './studioIcons.js';
 import { inspectionPlacement } from './studioSourceInspection.js';
 import { StudioStructure } from './StudioStructure.jsx';
 import { dropSourceMappings, structurePlacementSummary, structureRows, structureSectionAssignments, structureSectionConflicts, toggleOptionalSection } from './studioStructureModel.js';
@@ -71,7 +71,7 @@ function update(config, path, value) {
   return { ...config, [layer]: { ...config[layer], [key]: value } };
 }
 
-export function StudioConfigure({ report, options, config, onChange, onPreset, onGenerate, generateButton, panelRef, panel = null, onPanel, workshop = false, hasDraft, dirtyConfig, onResume, canResume = true, busy, verifying: checkingDraft = false, now, sources = null, placementSession = null, placementScopePending = false, loadingDraft = false, configurationDraftId = null, onReloadStructure, onSourcesChange = null, onSourceFailure = null }) {
+export function StudioConfigure({ report, options, config, onChange, onPreset, onGenerate, generateButton, panelRef, panel = null, onPanel, workshop = false, hasDraft, dirtyConfig, onResume, canResume = true, busy, verifying: checkingDraft = false, now, sources = null, placementSession = null, placementScopePending = false, loadingDraft = false, configurationDraftId = null, onReloadStructure, onSourcesChange = null, onSourceFailure = null, onOutlook = null }) {
   const id = useId();
   const { check, period, summary, availability, sourcesOpen } = report;
   const { staleIds, verifying } = availability;
@@ -115,7 +115,9 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
     !check.ok && { key: 'denetim', icon: 'Alert', text: check.message, panel: errorPanel },
     noteError && { key: 'ek-bilgi', icon: 'Alert', text: noteError, panel: 'kaynaklar' },
     staleIds.length > 0 && { key: 'yerlesim', icon: 'Alert', text: 'Kaynak yerleşiminde artık bulunmayan kaynak var. Yapı sekmesinde bu kararları kaldırın.', panel: 'yapi' },
-    !selectedModelAvailable && { key: 'model', icon: 'Shield', text: 'Kullanılabilir rapor yazarı profili bulunamadı. Sistem yöneticinize başvurun.' }
+    !selectedModelAvailable && (modelChoices.length
+      ? { key: 'model', icon: 'Alert', text: 'Seçili model kullanılamıyor. Başka bir model seçin.', panel: 'rapor' }
+      : { key: 'model', icon: 'Shield', text: 'Kullanılabilir rapor yazarı profili bulunamadı. Sistem yöneticinize başvurun.' })
   ].filter(Boolean);
   const alerts = new Set(problems.map((problem) => problem.panel).filter(Boolean));
   const badges = {
@@ -156,8 +158,9 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
       </section>
       <PeriodField today={today} config={config} onChange={onChange} error={!check.ok && check.field === 'donem' ? check.message : null}
         resolved={period} />
-      <ScopeField options={options} config={config} onChange={onChange} disabled={busy} />
+      <ScopeField options={options} config={config} onChange={onChange} disabled={busy} onOutlook={onOutlook} />
       <DetailField config={config} onChange={onChange} />
+      {modelChoices.length > 0 && <ModelField choices={modelChoices} config={config} onChange={onChange} />}
       <section className="ers-summary" aria-labelledby={`${id}-ozet`}>
         <h3 id={`${id}-ozet`} className="ers-field-label">Rapor özeti</h3>
         <dl className="ers-summary-list">
@@ -277,8 +280,8 @@ function SegmentIcon({ name }) {
   return <Icon size={13} aria-hidden="true" />;
 }
 
-function Segmented({ labelledBy, value, items, onChange, name }) {
-  return <div className="seg" role="radiogroup" aria-labelledby={labelledBy}>
+function Segmented({ labelledBy, describedBy, value, items, onChange, name }) {
+  return <div className="seg" role="radiogroup" aria-labelledby={labelledBy} aria-describedby={describedBy}>
     {items.map((item) => <label key={item.value} className={value === item.value ? 'is-active' : ''}>
       <input type="radio" name={name} value={item.value} checked={value === item.value} onChange={() => onChange(item.value)} />
       <span>{item.icon && <SegmentIcon name={item.icon} />}{item.priority && <PriorityIcon id={item.priority} size={12} />}{item.label}</span>
@@ -330,7 +333,7 @@ function PeriodField({ today, config, onChange, error, resolved }) {
   </Field>;
 }
 
-function ScopeField({ options, config, onChange, disabled }) {
+function ScopeField({ options, config, onChange, disabled, onOutlook }) {
   const id = useId();
   const scopes = options.kapsam ?? {};
   const available = SCOPE_ORDER.filter((type) => scopes[type]?.length);
@@ -349,6 +352,9 @@ function ScopeField({ options, config, onChange, disabled }) {
   const selected = new Set(scope.kimlikler ?? []);
   const projectLabel = (value) => studioScopeLabel(scopes[scope.tur] ?? [], value);
   const warnings = options.kapsamUyarilari ?? {};
+  const chosen = scope.kimlikler?.length === 1 ? scopes[scope.tur]?.find((option) => option.deger === scope.kimlikler[0]) : null;
+  const project = ['proje', 'projeler'].includes(scope.tur);
+  const own = scope.tur === 'kisi' && chosen?.kendisi;
   return <Field label="Yetkili kapsam" id={id} hint={`${available.length} kapsam türü`}>
     <div className="ers-scope">
       <select className="ers-select" aria-labelledby={id} value={scope.tur ?? ''} onChange={(event) => setType(event.target.value)}>
@@ -379,6 +385,19 @@ function ScopeField({ options, config, onChange, disabled }) {
       {!selected.size && <li className="ers-token-empty">Henüz proje seçilmedi.</li>}
     </ul>}
     {(warnings.projeListesiKisaltildi || warnings.kadroListesiKisaltildi) && <p className="ers-hint">Liste uzun olduğu için kısaltıldı. Arama yalnızca gösterilen seçenekleri kapsar.</p>}
+    {onOutlook && chosen && (project || own) && <button type="button" className="btn ghost sm ers-field-action" disabled={disabled} onClick={() => onOutlook({ projectId: project ? chosen.deger : null, focus: own ? 'mine' : 'all' })}><Icons.Compass size={13} aria-hidden="true" /> Karar Destek’te öngörüye bak</button>}
+  </Field>;
+}
+
+/** Raporu yazan model: kullanıcı teknik adı değil, ne kazandığını görür. Yalnızca kurulumda açık olan seçenekler listelenir. */
+function ModelField({ choices, config, onChange }) {
+  const id = useId();
+  const current = choices.find(({ kimlik }) => kimlik === config.yazim.model);
+  return <Field label="Yazım modeli" id={id}>
+    <Segmented labelledBy={id} describedBy={current && `${id}-aciklama`} name={`${id}-model`} value={config.yazim.model}
+      items={choices.map(({ kimlik, etiket }) => ({ value: kimlik, label: etiket, icon: MODEL_ICONS[kimlik] }))}
+      onChange={(model) => onChange(update(config, ['yazim', 'model'], model))} />
+    {current && <small className="ers-hint" id={`${id}-aciklama`}>{current.aciklama}</small>}
   </Field>;
 }
 
@@ -590,6 +609,7 @@ function PresentationCard({ visible, config, onChange, structureHeadings, loadin
       setAppendix(false);
     }}><Icons.Close size={13} aria-hidden="true" /> Ek tercihini kapat</button>}
     <SmartComponentsField config={config} onChange={onChange} structureHeadings={structureHeadings} loadingDraft={loadingDraft} />
+    {sunum.gorseller !== 'duzyazi_agirlikli' && <DocumentVisualsField config={config} onChange={onChange} />}
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
@@ -616,6 +636,34 @@ function PresentationCard({ visible, config, onChange, structureHeadings, loadin
       </label>
     </div>
   </section>;
+}
+
+/** Bütün belgeye uygulanan grafik ölçüsü ve karşılaştırma tablosunun boyutları; ikisi de rapor hazırlanmadan önce seçilir. */
+function DocumentVisualsField({ config, onChange }) {
+  const id = useId();
+  // Alanı taşımayan eski taslakta proje tablosu eski biçimiyle yazılır; seçim değişince yeni tabloya geçilir.
+  const legacy = !config.sunum.karsilastirma_tablosu;
+  const compared = config.sunum.karsilastirma_tablosu ?? ['proje'];
+  const scale = config.sunum.grafik_olcusu ?? 'normal';
+  return <>
+    {studioComponentsEnabled(config) && <Field label="Grafik ölçüsü" id={`${id}-o`} hint="Bütün grafiklere uygulanır">
+      <Segmented labelledBy={`${id}-o`} describedBy={`${id}-o-aciklama`} name={`${id}-olcu`} value={scale}
+        items={STUDIO_OPTIONS.grafikOlculeri.map((value) => ({ value, label: STUDIO_LABELS.grafikOlcusu[value] }))}
+        onChange={(value) => onChange(update(config, ['sunum', 'grafik_olcusu'], value))} />
+      <small className="ers-hint" id={`${id}-o-aciklama`}>{STUDIO_LABELS.grafikOlcusuAciklama[scale]}</small>
+    </Field>}
+    <Field label="Karşılaştırma tablosu" id={`${id}-t`} hint={legacy ? 'Bu taslakta önceki proje tablosu kullanılır' : compared.length ? 'Seçilenler tek tabloda' : 'Tablo eklenmez'}>
+      <div className="ers-chips" role="group" aria-labelledby={`${id}-t`} aria-describedby={`${id}-t-aciklama`}>
+        {STUDIO_OPTIONS.karsilastirmaBoyutlari.map((value) => {
+          const on = compared.includes(value);
+          return <button key={value} type="button" className={`ers-chip${on ? ' is-active' : ''}`} aria-pressed={on}
+            onClick={() => onChange(update(config, ['sunum', 'karsilastirma_tablosu'], STUDIO_OPTIONS.karsilastirmaBoyutlari.filter((item) => (item === value ? !on : compared.includes(item)))))}>
+            {on && <Icons.Check size={12} aria-hidden="true" />}{STUDIO_LABELS.karsilastirmaTablosu[value]}</button>;
+        })}
+      </div>
+      <small className="ers-hint" id={`${id}-t-aciklama`}>Açık iş, gecikme payı, ortalama gecikme ve zamanında tamamlama yan yana gelir. En az iki satırı olan boyut yazılır.</small>
+    </Field>
+  </>;
 }
 
 /**

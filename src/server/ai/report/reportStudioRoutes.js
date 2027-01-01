@@ -147,12 +147,16 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
         const payload = errorPayload(failure);
         if ((failure?.status >= 500 && payload.kod !== 'STUDIO_DISABLED' && !(failure instanceof ReportSourceError)) || payload.kod === 'STUDIO_INTERNAL_ERROR'
           || (failure instanceof ToolError && failure.code === TOOL_ERROR_CODES.INTERNAL)) {
+          // Yalnızca kararlı kodlar: yazımın hangi denetimde durduğu, model metni olmadan günlükten anlaşılır.
+          const { reason = null, draftCode = null, draftReason = null } = failure?.details ?? {};
           logEvent({
             severity: EVENT_SEVERITIES.ERROR,
             component: COMPONENTS.AI,
             operation: 'ai.report.studio.generation',
             code: payload.kod,
-            message: 'Stüdyo rapor üretimi sunucu hatasıyla durdu.'
+            message: 'Stüdyo rapor üretimi sunucu hatasıyla durdu.',
+            durationMs: performance.now() - startedAt,
+            context: { reason, draftCode, draftReason }
           });
         }
         send('hata', payload);
@@ -177,7 +181,7 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
 }
 
 /** Word belgesi yanıtı: ek olarak indirilir, içerik türü kesin, önbelleğe alınmaz, MIME koklama kapalı. */
-export function studioDocumentResponse({ buffer, dosyaAdi }) {
+export function studioDocumentResponse({ buffer, dosyaAdi, kayitlarDegisti }) {
   return new Response(buffer, {
     status: 200,
     headers: {
@@ -185,6 +189,7 @@ export function studioDocumentResponse({ buffer, dosyaAdi }) {
       'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       'content-disposition': `attachment; filename="${dosyaAdi}"`,
       'x-content-type-options': 'nosniff',
+      'x-rota-snapshot': kayitlarDegisti === null ? 'unknown' : String(Boolean(kayitlarDegisti)),
       'content-length': String(buffer.length)
     }
   });

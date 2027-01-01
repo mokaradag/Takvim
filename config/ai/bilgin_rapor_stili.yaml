@@ -51,7 +51,7 @@ sayfa:
     ayrinti_duzeyi:
       kisa: [1, 2]
       standart: [2, 3]
-      kapsamli: [3, 5]
+      kapsamli: [5, 10]
 
 palet:
   ana_lacivert: "003087"
@@ -76,7 +76,7 @@ palet:
   kurallar:
     vurgu_orani: "Turuncu yalnızca lacivertle birlikte ve tasarımda lacivertin en fazla 1/4'ü oranında kullanılır."
     baska_renk: "Bu listede olmayan renk kullanılmaz."
-    grafik_dizisi: ["003087", "077780", "6683B7", "99ACCF", "FF8022"]
+    grafik_dizisi: ["003087", "077780", "FF8022", "6683B7", "FFBBA6", "6AADB3"]
     dikkat_rengi: "FF5620"   # grafikte yalnızca geciken/risk gibi dikkat dizisi için
   bilinen_tutarsizlik: >-
     Kurumsal kılavuzun bir sayfasında ana renk #002D7A olarak yazılmıştır; CMYK, RGB, Pantone ve RAL karşılıklarıyla
@@ -148,8 +148,8 @@ yapi:
       numarali: true
       zorunlu: true
       sahip: model
-      yer_tutucular: [ONE_CIKAN_TESPIT, YONETICI_DEGERLENDIRMESI, G1_DEGER, G1_ETIKET, G1_ACIKLAMA, G2_DEGER, G2_ETIKET, G2_ACIKLAMA,
-                      G3_DEGER, G3_ETIKET, G3_ACIKLAMA, G4_DEGER, G4_ETIKET, G4_ACIKLAMA]
+      yer_tutucular: [ONE_CIKAN_TESPIT, G1_DEGER, G1_ETIKET, G1_ACIKLAMA, G2_DEGER, G2_ETIKET, G2_ACIKLAMA,
+                      G3_DEGER, G3_ETIKET, G3_ACIKLAMA, G4_DEGER, G4_ETIKET, G4_ACIKLAMA, YONETICI_DEGERLENDIRMESI]
     - { kimlik: one_cikan_gelismeler, baslik: "Dönemin Öne Çıkan Gelişmeleri", numarali: true, zorunlu: true, sahip: model, yer_tutucular: [ONE_CIKAN_GELISMELER, SEKIL_1, SEKIL_1_BASLIGI] }
     - kimlik: faaliyetler
       baslik: "Proje Faaliyetleri ve İlerleme"
@@ -322,6 +322,7 @@ anlati:
     - "Dönemde yapılan işi, ulaşılan sonucu, önemli gelişmeleri, engelleri ve belirsizlikleri anlatır."
     - "Gelişmeler arasındaki ilişkiyi kanıtın izin verdiği ölçüde kurar."
     - "Yönetim dikkati gerektiren konuları ve sonraki dönem önceliklerini açıkça söyler."
+    - "Paragrafın öznesi iştir: hangi işin yapıldığını, ne sonuç verdiğini, neyi beklediğini ve neden önemli olduğunu adıyla anlatır. Görev adedi bir paragrafın konusu olamaz; en çok bir bağlam cümlesinde geçer."
     - "Sayı ve tarihleri cümlenin doğal parçası olarak kullanır; sayıyı tek başına anlatı yerine koymaz."
     - "Görev notlarındaki kısaltılmış kayıtları kanıtın ötesine geçmeden profesyonel düzyazıya çevirir."
   yasaklar:
@@ -335,7 +336,7 @@ anlati:
   ayrinti_duzeyi:
     kisa: "Yönetici değerlendirmesi ve sonuç ağırlıklı; isteğe bağlı bölümler kısaltılır."
     standart: "Bütün zorunlu bölümler; varsayılan 2–3 sayfa."
-    kapsamli: "Proje ve risk anlatısı derinleşir; ayrıntılı tablolar eklere gider."
+    kapsamli: "Her proje, risk ve belge derinleşir: paragraf 4–6 cümledir; ayrıntılı tablolar eklere gider."
   # 4I-B yazar bölüm planı (sunucu kararı): model düzyazısının toplam sözcük aralığı (tablo, şekil, kart ve
   # kaynak notu hariç) ve bu aralığın plana giren bölümlere ağırlıkla dağıtılması. Sayfa aralığı (sayfa.uzunluk)
   # belge katmanının kapısıdır; bu bütçe yalnızca anlatının ölçüsüdür.
@@ -346,18 +347,18 @@ anlati:
     sozcuk_butcesi:
       kisa: [400, 700]
       standart: [900, 1400]
-      kapsamli: [1400, 2200]
+      kapsamli: [1700, 2600]
     uzun_donem_sozcuk_butcesi:
       kisa: [700, 1100]
       standart: [1500, 2500]
       kapsamli: [2500, 3200]
     agirliklar:
-      yonetici_degerlendirmesi: 4
-      one_cikan_gelismeler: 3
-      faaliyetler: 4
-      riskler: 3
+      yonetici_degerlendirmesi: 3
+      one_cikan_gelismeler: 4
+      faaliyetler: 6
+      riskler: 4
       oncelikler: 2
-      genel_sonuc: 2
+      genel_sonuc: 1
 
 kanit:
   iddia_siniflari:

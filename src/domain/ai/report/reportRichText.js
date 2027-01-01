@@ -46,7 +46,7 @@ const LAYOUT_ENTRY_KEYS = ['kimlik', 'konum', 'kaynak', 'baslik', 'cizim', 'boyu
 // için burada yinelenir; eşitliği sınama korur).
 export const RICH_TEXT_LAYOUT_CHART_KINDS = Object.freeze([
   'cubuk', 'yatay_cubuk', 'cizgi', 'pasta', 'halka',
-  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk'
+  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk', 'yigilmis_alan', 'zaman_cizelgesi'
 ]);
 export const RICH_TEXT_LAYOUT_CHART_SIZES = Object.freeze(['kompakt', 'standart', 'tam']);
 const LAYOUT_CHART_KINDS = RICH_TEXT_LAYOUT_CHART_KINDS;
@@ -288,6 +288,13 @@ export function layoutHeadingsValid(entries, blocks) {
 
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
 
+/** Kayıttaki adın bileşen metni kurallarına uyan tek satırlık yazımı; anlam taşımayan görünmez karakterler atılır, görünür karakter kalmazsa boştur. */
+export function visibleReportText(value) {
+  const visible = [...sanitizeRichTextInput(value)].filter((char) => !IGNORABLE.test(char)).join('');
+  const text = visible.split(' ').filter(Boolean).join(' ').normalize('NFC').trim();
+  return hasRenderableReportText(text) ? text : '';
+}
+
 export function validComponentText(value) {
   return typeof value === 'string' && isWellFormedReportText(value) && !FORBIDDEN_RUN_CHARS.test(value)
     && !IGNORABLE.test(value) && hasRenderableReportText(value.trim());
@@ -460,12 +467,13 @@ export function richTextNarrativeKey(section) {
 /**
  * Doğrulanmış yazar taslağını (ya da daha önce düzenlenmiş taslağı) düzenleyici gösterimine çevirir.
  * Model düzyazısı aynen korunur; yalnızca paragraf içi satır sonları blok içinde boşluğa dönüşür. Birden çok
- * paragraflı Öncelikler bölümü, belge üreticisinin şablon davranışıyla aynı biçimde madde imli liste olur.
+ * paragraflı Öncelikler bölümü, belge üreticisinin şablon davranışıyla aynı biçimde madde imli liste olur. Bileşenli
+ * raporda liste ayrı bileşendir; düzyazı paragraf kalır.
  */
 export function draftToRichTextDocument(draft) {
   const bolumler = (draft?.bolumler ?? []).map((section) => {
     const paragraphs = section.paragraflar ?? [];
-    const asList = section.kimlik === 'oncelikler' && paragraphs.length >= 2 && paragraphs.every((paragraph) => !paragraph.bicim);
+    const asList = section.kimlik === 'oncelikler' && !section.bilesenler && paragraphs.length >= 2 && paragraphs.every((paragraph) => !paragraph.bicim);
     const bloklar = paragraphs.map((paragraph) => {
       if (paragraph.bicim) {
         return {

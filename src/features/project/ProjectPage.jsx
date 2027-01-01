@@ -1,6 +1,8 @@
 'use client';
 import { cloneElement, isValidElement, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
+import { DECISION_VIEW } from '../../components/shell/navigation.js';
+import { createEmptyOrgFilter } from '../../domain/organization/organizationHierarchy.js';
 import { ProjectOverview } from './ProjectOverview.jsx';
 import { ProjectTeam } from './ProjectTeam.jsx';
 
@@ -48,6 +50,7 @@ export function ProjectPage({ row, todayKey, definition, onBack, onOpenView }) {
         </div>
         <span className="plan-toolbar-gap" />
         <div className="project-links">
+          <button type="button" className="btn" onClick={() => onOpenView(DECISION_VIEW, { question: 'outlook', focus: 'all', organization: createEmptyOrgFilter() })}><Icons.Compass size={14} className="tone-amber" aria-hidden="true" /> Öngörü</button>
           <button type="button" className="btn" onClick={() => onOpenView('gantt')}><Icons.Gantt size={14} className="tone-blue" aria-hidden="true" /> Gantt</button>
           <button type="button" className="btn" onClick={() => onOpenView('yapi')}><Icons.Hierarchy size={14} className="tone-violet" aria-hidden="true" /> Yapı</button>
         </div>

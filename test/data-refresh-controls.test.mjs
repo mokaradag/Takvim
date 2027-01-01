@@ -33,10 +33,12 @@ test('son başarılı veri yükleme zamanı kayıt zamanından ayrı güncelleni
   const next = appStateReducer(current, {
     type: 'data/load-success',
     snapshot: { projects: [], tasks: [], wbs: [] },
-    refreshedAt
+    refreshedAt,
+    readStartedAt: '2026-08-27T09:46:58.000Z'
   });
 
   assert.equal(next.lastRefreshedAt, refreshedAt);
+  assert.equal(next.lastReadStartedAt, '2026-08-27T09:46:58.000Z', 'okumanın başladığı an ayrıca bilinir');
   assert.equal(next.lastSavedAt, current.lastSavedAt);
   const saat = new Date(2026, 7, 27, 9, 47);
   assert.equal(dataRefreshTime(saat.toISOString(), new Date(2026, 7, 27, 12, 0)), '09:47');
@@ -175,10 +177,12 @@ test('yenileme yaşam döngüsü büyük uygulama bağlamından ve pahalı seçi
 });
 
 test('ilk yükleme ile manuel ve otomatik yenileme katalog eşitlemesine doğru niyeti gönderir', async () => {
+  let an = '2026-08-31T11:59:58.000Z';
   const refreshModes = [];
   const repository = {
     async loadSnapshot({ refreshMode }) {
       refreshModes.push(refreshMode);
+      an = '2026-08-31T12:00:00.000Z';
       return {
         projects: [], tasks: [], wbs: [], people: [], calendars: [],
         session: { dataMode: 'actual', projectAccess: [] }
@@ -199,7 +203,7 @@ test('ilk yükleme ile manuel ve otomatik yenileme katalog eşitlemesine doğru 
     getState: () => ({ hasLoadedOnce: false }),
     applyStateAction: (action) => actions.push(action),
     requestGuard: createDataRefreshRequestGuard(),
-    now: () => '2026-08-31T12:00:00.000Z'
+    now: () => an
   });
   const initial = await runDataReload({ refreshMode: 'initial' });
 
@@ -207,6 +211,7 @@ test('ilk yükleme ile manuel ve otomatik yenileme katalog eşitlemesine doğru 
   assert.deepEqual(refreshModes, ['initial']);
   assert.deepEqual(actions.map((action) => action.type), ['data/load-start', 'data/load-success']);
   assert.equal(actions[1].refreshedAt, '2026-08-31T12:00:00.000Z');
+  assert.equal(actions[1].readStartedAt, '2026-08-31T11:59:58.000Z', 'okumanın başlangıcı okumadan önce alınır');
 
   registerServerOnlyShim();
   const { loadSnapshotForRequest } = await import('../src/app/api/mergen-rota/snapshot/route.js');

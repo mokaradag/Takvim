@@ -635,7 +635,7 @@ test('araçsız akış çelişen bitişi reddeder', async () => {
   await rejectsWithReason(collect(await provider.streamChatCompletion({ messages: TRANSCRIPT })), 'CONFLICTING_FINISH_REASON');
 });
 
-test('rapor yazarı yalnız değişmemiş belge dizesini alır, sohbet açık parçaları birleştirir', async t => {
+test('rapor yazarı belge dizesini değişmeden alır; baştaki akıl yürütme bloğu belgeye girmez, dizi biçimli içerik reddedilir', async t => {
   const doc = '  {"blocks":[]}';
   for (const content of [doc, '<think>özel</think>' + doc, '<think></think>' + doc,
     [{ type: 'text', text: '  {"blocks":' }, { type: 'output_text', text: '[]}' }]]) {
@@ -643,7 +643,7 @@ test('rapor yazarı yalnız değişmemiş belge dizesini alır, sohbet açık pa
     const { provider } = providerWith(() => Response.json({ choices: [{ message, finish_reason: 'stop' }] }));
     const { gateway } = gatewayFor(t, { provider });
     const report = gateway.completeChat({ profile: 'report.writer', messages: TRANSCRIPT.slice(0, 2), requireText: true });
-    if (content === doc) assert.equal((await report).text, doc);
+    if (typeof content === 'string') assert.equal((await report).text, content === doc ? doc : doc.trim());
     else await assert.rejects(report, error => error.details?.reason === 'INVALID_CONTENT' && !JSON.stringify(error).includes('özel'));
     assert.equal((await provider.chatCompletion({ messages: TRANSCRIPT })).text, doc.trim());
   }

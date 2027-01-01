@@ -316,7 +316,7 @@ test('planlayıcının örnek planlarının her biri sunucunun plan doğrulamas�
   }
   // Gelecek dönem örnekleri bugünden başlar; iyelikli soru self, iyeliksiz soru all kapsamıdır (karşıt çift).
   const windows = examples.filter(([, plan]) => plan.analysis?.dateFrom).map(([, plan]) => plan.analysis);
-  assert.deepEqual(windows.map((item) => [item.scope, item.dateFrom, item.dateTo]), [['self', '2026-09-30', '2026-10-27'], ['all', '2026-09-30', '2026-10-20']]);
+  assert.deepEqual(windows.map((item) => [item.scope, item.dateFrom, item.dateTo]), [['self', '2026-09-30', '2026-10-27'], ['all', '2026-09-30', '2026-10-20'], ['team', '2026-09-30', '2026-11-24']]);
 });
 
 test('dönem tek kavramdır: adlı dönem aynı günlerin okumasına açılır; sözlük dışı pencerenin onarımı eşdeğer tarih çiftine geçebilir', async (t) => {

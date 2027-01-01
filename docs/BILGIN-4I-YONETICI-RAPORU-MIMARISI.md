@@ -463,13 +463,16 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
 - Ürün sahibi, kurumsal nitelendirme tamamlanmadan bu modelin üretimde oluşturma ve düzeltme için
   kullanılmasını onayladı. Bu işletim kararı resmî 4I-B kabulünü tamamlamaz. İkinci modelle karşılaştırma
   gerekmez. Tek yazar mevcut güvenlik, olgu, editoryal kalite ve süre eşiklerine göre ölçülür.
-- Stüdyo oluşturma ve düzeltmede yalnız `report.writer` kullanır. Yazımın toplam süre sınırı 15 dakikadır;
+- Yönetici, Stüdyonun Rapor bölümünde **Yazım modeli** olarak Hızlı, Dengeli ya da Güçlü seçer; varsayılan Dengeli'dir
+  (29.12.2026). Hızlı `report.writer.fast` ile Bilgin'in standart modelini, Dengeli `report.writer.balanced` ile Derin
+  düşünme modelini, Güçlü `report.writer` ile yukarıdaki yazarı çağırır. Düzeltme, taslağı yazan profille yapılır; bir
+  seçenek kapalıysa başka modele sessizce geçilmez. İstem, kanıt, doğrulama ve onay üçünde de aynıdır. Yazımın toplam süre sınırı 15 dakikadır;
   ilk ve sonraki anlamlı ilerleme için ayrı ayrı 240 saniye tanınır. Yerel düzeltmede sağlayıcı bütçesi 10 dakikadır.
   Sıra, kimlik bilgisi ve yeniden doğrulama süreleri bu bütçeye eklenir.
-  Çıktı üst sınırı 65.536 belirteçtir. Yönetici model seçmez. Sunucu Stüdyo durumunu, profil eşlemesini,
+  Çıktı üst sınırı 65.536 belirteçtir; Hızlı ve Dengeli'de ayrıca modelin bağlam penceresinin üçte birini aşmaz. Arayüz model adını göstermez. Sunucu Stüdyo durumunu, profil eşlemesini,
   kapsamı ve yetkiyi denetler. Açık bir kurulumda yetkili kanıtlar kurum içi uca gönderilebilir.
-  Canlı bağlantı, p95 ve kurumsal nitelendirme henüz doğrulanmadı.
-- Kurum daha uygun bir model sunduğunda katalog kimliği ve yetenekleri doğrulanır, tek profilin
+  Canlı bağlantı, p95 ve kurumsal nitelendirme üç seçenek için de henüz doğrulanmadı.
+- Kurum daha uygun bir model sunduğunda katalog kimliği ve yetenekleri doğrulanır, `report.writer`
   eşlemesi ve stil belgesinin adayı güncellenir. Önceki nitelendirme aktarılmaz.
   Gönderimi durdurma adımları yol haritası 4I-B madde 14'te yer alır.
 - Dağıtımdan sonra kayıtlı grafikleri incelemeden önce Stüdyo sayfasını tamamen yenileyin.
@@ -765,29 +768,82 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 > artım değildir; son kabul kapısından önceki son mühendislik paketidir. Kabul ayrıntıları
 > [son kabul kaydındadır](kayitlar/4i-son-kabul-yonetici-raporu-kalitesi-2026-12-15/README.md).
 
-- **Editoryal nitelik.** Yazar istemi `yazar-istemi-7`, rapor stili 1.3.0'dır. Haftalık bantlar Kısa 400–700,
-  Standart 900–1.400, Kapsamlı 1.400–2.200 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır:
-  Kısa 700–1.100, Standart 1.500–2.500, Kapsamlı 2.500–3.200. Uzun dönem Kapsamlı üst sınırı istenen 4.000 yerine
-  3.200'dür. Gerekçe tek çağrılı yazımın çıktı zarfıdır: istek `min(65.536, kanıt yoğunluğuna göre belirlenen plan üst sınırı × 6 + 1.500 + 40.960 düşünme
-  payı + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir. Köprünün `PLANNER_CLAUDE_OUTPUT_CAP` sınırı
-  varsayılan olarak 4.096, canlı kabul koşusunda 64.000 belirteçtir. Ölçülen düşünme 30–50 bin belirteç olduğundan
-  4.000 sözcüklük üst sınır kesilmiş yanıt riskini artırır; sınır gizli ikinci çağrı ya da onarım döngüsüyle
+- **Editoryal nitelik.** Yazar istemi `yazar-istemi-8`dir. Haftalık bantlar Kısa 400–700, Standart 900–1.400,
+  Kapsamlı 1.700–2.600 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır: Kısa 700–1.100,
+  Standart 1.500–2.500, Kapsamlı 2.500–3.200. Kapsamlı rapor kapak ve ekler hariç 5–10 sayfa hedefler ve anlatıya en
+  çok 120 görev ile 60 not alır (`REPORT_EVIDENCE_CEILINGS`); paketin 120.000 karakterlik sınırı büyümez, bu yüzden
+  istemin en büyük boyu değişmez. Çıktı zarfı da aynıdır: istek `min(65.536, kanıt yoğunluğuna göre belirlenen plan
+  üst sınırı × 6 + 1.500 + 40.960 düşünme payı + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir. Köprünün
+  `PLANNER_CLAUDE_OUTPUT_CAP` sınırı varsayılan olarak 4.096, canlı kabul koşusunda 64.000 belirteçtir; düşünme payı
+  uzayan bir Kapsamlı yanıt bu sınırda kesilir ve kesilen taslak reddedilir. Sınır gizli ikinci çağrı ya da onarım döngüsüyle
   aşılmaz. İstem; tekrarsızlık, riskin bir kez ayrıntılandırılması, alt kümenin bütüne eklenmemesi, uygun yerde
   madde işaretli liste, yöntem açıklamasının Kaynak ve Yöntem Notu'na bırakılması ve sunucu görsellerinin
-  yinelenmemesi kurallarını taşır. Türkçe anlam düzenli ifade ya da anahtar sözcükle sınıflandırılmaz; ikinci
+  yinelenmemesi kurallarını taşır. Anlatının öznesi iştir: görev adedi paragrafın konusu olmaz, projeler içindeki
+  işlerin adı, sonucu ve beklediğiyle anlatılır; bölüm odağında görevler ölçülerden önce gelir. Türkçe anlam düzenli ifade ya da anahtar sözcükle sınıflandırılmaz; ikinci
   değerlendirici model yoktur.
+- **Belge yorumu.** Ek kaynak kuralları (`ek-kaynak-2`) ilgili belgenin bildirdiği karar, bulgu, koşul ve tarihin
+  ayrıntısıyla aktarılmasını, Rota kaydındaki işe etkisinin açıklanmasını ister. Belge parçaları bölüm bütçesini
+  belirleyen kanıt yoğunluğuna katılır; Rota kaydı az olan raporda da belgeye yer açılır. Belge güvenilmez veri olarak
+  kalır; atıf, köken ve yetki kuralları değişmez.
 - **Resmî rapor kipi.** Stil 1.3.0'ın `anlati.ton` alanı cümlelerin resmî rapor kipiyle kurulmasını örnekleriyle
   ister (*devam etmektedir*, *tamamlanmıştır*, *netleştirilmelidir*; *devam ediyor*, *tamamlandı* değil). Ton ilk
   yazım, bölüm düzeltmesi ve dönüşüm istemlerinin "Dilin:" satırına girdiği için kural üç istemde de aynıdır. Düzeltme
   ve dönüşüm şablonları değişmedi; değişen tek girdi stil belgesidir ve stil sürümü taslak planında
   (`stil_surumu`) kayıtlıdır. Kip sunucuda denetlenmez; konuşma dili kipi taşıyan taslak reddedilmez.
-- **Grafik kataloğu.** `rapor-bileseni-1` dokuz çizim türünü tek seri×nokta yüküyle taşır: `cubuk`, `yatay_cubuk`,
+- **Grafik kataloğu.** `rapor-bileseni-1` on bir çizim türünü tek seri×nokta yüküyle taşır: `cubuk`, `yatay_cubuk`,
   `cizgi`, `pasta`, `halka`, `yigilmis_cubuk`, `yigilmis_yatay_cubuk`, `yuzde_yigilmis_cubuk`,
-  `yuzde_yigilmis_yatay_cubuk`. Tür yalnızca yönü, yığılmayı ve dilimi belirler (`REPORT_CHART_SHAPES`). Parça–bütün
+  `yuzde_yigilmis_yatay_cubuk`, `zaman_cizelgesi` (yalnızca sunucu kurar, modele önerilmez) ve `yigilmis_alan` (kayıtlı
+  taslaklar için okunur). Tür yalnızca yönü, yığılmayı ve dilimi belirler (`REPORT_CHART_SHAPES`). Parça–bütün
   gösterimi yalnızca `adet` taşır ve yalnızca sunucunun ilan ettiği bölüntülerle kurulur
   (`REPORT_MEASURE_PARTITIONS`): açık = geciken + 7 gün içinde terminli + diğer açık (`acik_diger`), proje kırılımı =
   kapsam toplamı. Proje kırılımı yalnızca 2–12 görünür proje ve tam proje görünürlüğünde, bütün kanıt sığıyorsa
   eklenir. Bileşensiz raporların kanıt paketi önceki sürümle bayt düzeyinde aynıdır.
+- **Grafik tabanı.** Model yeterli grafik önermezse sunucu eksiği yetkili ölçülerden tamamlar
+  (`completeSectionCharts`): Dengeli sunumda bir, Veri zengin sunumda en çok dört grafik; Anlatı odaklı sunumda grafik
+  eklenmez. Adaylar sırasıyla açık ve geciken görevlerin seyri (çizgi), projelerin açık işinin termin durumu (%100
+  yığılmış), termini gelen ve tamamlanan görevler (çizgi), yaklaşan hedef tarihler (zaman çizelgesi) ile, rapor iki
+  grafikten az taşıyorsa, açık görevlerin termin dağılımıdır (halka). Model aynı projelerin açık ve geciken görevlerini
+  çizdiyse proje grafiği eklenmez; bileşen sınırı dolu bölüm atlanır. Öneriler modelinkiyle
+  aynı izin, uygunluk, bölüntü ve tekrar kurallarından geçer; uymayan aday sorun kaydı üretmeden düşer. İkinci model
+  çağrısı yoktur.
+- **Zaman grafikleri.** Biri gün sonundaki açık ve geciken görevi, öbürü dönem başından o güne termini gelen ve
+  tamamlanan işi iki çizgiyle gösterir; iki seri için dolgulu alan çizilmez. Ölçüler (`REPORT_TREND_MEASURES`) rapor için
+  zaten okunan görevlerin oluşturma, hedef ve tamamlanma günleriyle son kapanma ve yeniden açılma kaydından hesaplanır;
+  yeni sorgu yoktur. Dönemin yaşanmış bölümünden eşit aralıklı en çok on gün alınır. Yeniden açılan görev kapalı kaldığı
+  günlerde açık sayılmaz; değişen hedef tarihi, o gün geçerli olan değeriyle sayılır. Silinen görevler okunmaz; not bunu belirtir.
+  Şu durumlarda grafik hiç kurulmaz: görev görünürlüğü ya da kayıt kapsamı kısmi, son gün kartlardaki açık ve geciken
+  sayısını ya da dönem toplamını vermiyor, dörtten az gün yaşanmış, stok dönem boyunca değişmemiş, termini gelen ya da
+  tamamlanan iş beşten az. Bu ölçüler yazar iletisine girmez, taslakta kaynak gösterilemez ve yazarın kanıt sayısı
+  sınırından pay almaz.
+- **Zaman çizelgesi.** Veri anından sonraki hedef tarihi taşıyan üç ile sekiz görev; kilometre taşları, sonra yüksek
+  öncelikliler önce seçilir, satırlar tarihe göre sıralanır (`REPORT_TIMELINE_MEASURES`, `reportTimelineAxis`). Kısmi
+  görünürlükte de kurulur ve notunda yalnızca görünür görevlerin seçildiğini yazar. Anlatının görev seçimi satırları
+  değiştirmez; başka bileşene dönüştürülmez.
+- **Geçmiş gün sayımı.** Günlük eğriler, görevin o günkü hedef tarihini ve bitişini kullanır: sonradan değişen hedef
+  denetim kaydından geri okunur (`targetFinishHistory`), bitiş günü yazılmamış görevde kapanış denetim gününden alınır.
+  Termini bir kez gelen görev sonradan ertelense de birikimli eğride gelmiş sayılır.
+  Taslak okunurken görevin eski bir projesi kapanmışsa, rapora giren eğri, tamamlanan sayısı ve not çelişkisi o projenin
+  kayıtları olmadan yeniden hesaplanır (`reportTaskHistory.js`); sonuç değişiyorsa taslak geçersiz olur. Eski proje için
+  okuma erişimi yeterlidir. Taslağın proje ve görevlerinin görünürlüğü tek toplu işte okunur (`AI_TOOL_REPORT_VISIBILITY_SQL`)
+  ve iki tablo tek deyimde, `HOLDLOCK` ile okunur: satırlar deyim bitene kadar değişemez, sonuç tek bir anı anlatır. Okuma
+  bölünmez; aynı kayıtla kilitlenme olursa kullanıcının kaydı değil bu okuma geri çekilir ve yinelenir.
+- **Grafik ölçüsü.** `sunum.grafik_olcusu` bütün belge için geçerlidir: `uyarlanir` (varsayılan), `normal`, `kompakt`.
+  Yükseklik veri yoğunluğundan gelir (`reportChartLayout`); art arda ve aynı yerde duran iki kısa grafik yan yana dizilir
+  (`reportComponentRows`). Halka, pasta, zaman çizelgesi, uzun adlı ya da göstergesi uzun grafik yan yana gelmez.
+  Yöneticinin tek grafik için seçtiği boyut önceliklidir. Alanı taşımayan eski taslak önceki yerleşimini korur.
+- **Karşılaştırma tablosu.** `sunum.karsilastirma_tablosu` rapor hazırlanmadan seçilen boyutlardır: `proje`, `birim`,
+  `oncelik`; boş liste tabloyu kapatır, alanı taşımayan eski taslak önceki proje tablosunu korur. Görev kaydında tür alanı
+  bulunmadığından iş türü yerine öncelik kullanılır. Satırlar açık görevi, gecikme payını, ortalama gecikme gününü,
+  dönemde tamamlananı ve önceki dönemle farkını, zamanında tamamlama oranını verir (`reportComparisons`). Sayımlar kanıt
+  paketinin kökünde (`karsilastirmalar`) durur, yazar iletisine girmez. Bir boyut en az iki satırla yazılır, en çok sekiz
+  satır taşır; kalanlar "Diğer" satırında toplanır. Kısmi görünürlükte oran ve ortalama hesaplanmaz.
+- **Değer ekseni.** Zaman grafiklerinde eksen sıfırdan başlar, 1-2-5 katlarıyla ilerler, en çok beş aralığın üstüne
+  etiket payı ekler ve birimini başlığında yazar (`reportValueAxis`, Stüdyo ve Word ortak). Uzun çizgide yalnızca ilk ve son
+  değer noktanın üstündedir. Dilim renkleri kurumsal paletin soğuk ve sıcak tonlarını sırayla kullanır; dikkat turuncusu
+  yalnızca geciken parçadadır.
+- **Kart ve öncelik düzeni.** Gösterge kartları Yönetici Değerlendirmesi'nin öne çıkan tespitinden hemen sonra, anlatıdan
+  önce gelir. Bileşenli raporda Öncelikler anlatısı düzyazıdır; liste yalnızca bölümün liste bileşenidir.
+- **Durum simgeleri.** Ekler'deki görev tablosunda durum, önizlemede ve Word belgesinde simge ile metni birlikte taşır.
 - **Uygunluk ve tekrar.** `reportChartSparseReason`: çizgi en az üç bitişik dönem (her dönem öncekinin bittiği
   günün ertesinde başlar), pasta ve halka en az üç pozitif dilim, yığılmış türler en az iki kategori ve pozitif bir parça, sütun ve çubuk en az
   üç bilinen değer ister. Eksik değer veri noktası
@@ -1014,7 +1070,7 @@ belgeye gömülmez. Stüdyo taslağı sunucunun süreç belleğinde en çok 60 d
 | YAML'ın çalışma zamanında okunması | 4I-D | **Karar (01.12.2026):** `js-yaml@4.3.2` (yamalı v4 sürümü; `4.3.0`'ı etkileyen iki CPU tüketimi açığı kapalı) doğrudan çalışma zamanı bağımlılığı oldu; kanonik stil yalnızca `reportStudioAssets.js` içinde çekirdek şemayla, boyut sınırıyla okunur ve yazar doğrulayıcısından geçer |
 | Taslak durumunun tutulması | 4I-D | **Karar (01.12.2026):** süreç içi sınırlı geçici depo (§13.5); kalıcılık yok; çok örnekli dağıtım desteklenmez (§18.14 tek süreç kuralı) |
 | Logo PNG yedeği | 4I-C | **Karar:** aynı klasördeki aynı adlı onaylı PNG; sunucuda rasterleştirme yok |
-| Rapor yazarı | 4I-B (kısmen) | Tek profil DeepSeek’e bağlı. Kurum içi nitelendirme bekliyor. |
+| Rapor yazarı | 4I-B (kısmen) | `report.writer` DeepSeek’e bağlı; Hızlı ve Dengeli Bilgin’in modellerini izler (29.12.2026). Kurum içi nitelendirme bekliyor. |
 | Ek kaynak ayrıştırıcıları | 4I-E1 | **Karar (05.12.2026):** depoda, harici kitaplıksız sınırlı DOCX/PDF/XLSX çıkarıcıları; süreç içi, süre/iptal denetimli (§12.1); işçi iş parçacığı gerekirse gerçek donanım ölçümüyle sonraki artımda |
 | Ek kaynakların modele iletimi | 4I-E1 | **Karar (05.12.2026):** tek yazım çağrısında ayrı güvenilmez iletiler; belge başına çağrı, özetleyici ya da denetçi yok |
 | Bileşen sözleşmesinin sürümü | 4I-E3A | **Karar (10.12.2026):** saf `rapor-bileseni-1` ve `bolum-sunumu-1`; üretim sürümü açılmadı; `4i-kompozisyon-3` ve yapılandırma bağlantısı E3B'de (§12.3) |

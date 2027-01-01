@@ -1,4 +1,4 @@
-import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, STUDIO_PRESETS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, STUDIO_DEFAULT_MODEL, STUDIO_LABELS, STUDIO_PRESETS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
@@ -220,6 +220,11 @@ function stable(value) {
       .map((key) => [key, stable(value[key])]));
   }
   return value;
+}
+
+/** Yeni raporun başlangıç modeli: varsayılan kurulumda açık değilse açık olan en güçlü seçenek (liste zayıftan güçlüye sıralıdır). */
+export function startingStudioModel(choices = []) {
+  return (choices.find(({ kimlik }) => kimlik === STUDIO_DEFAULT_MODEL) ?? choices.at(-1))?.kimlik ?? null;
 }
 
 /** İki yapılandırmanın üretimi etkileyen içerikte aynı olup olmadığı (boş alanlar yok sayılır). */
@@ -463,6 +468,7 @@ export function studioPresentationComponents(config, structureHeadings) {
   const on = visuals !== 'duzyazi_agirlikli';
   const scope = config?.istek?.kapsam;
   const singleProject = scope?.tur === 'proje' || (scope?.tur === 'projeler' && scope.kimlikler?.length === 1);
+  const compared = config?.sunum?.karsilastirma_tablosu;
   const { durum, aciklama } = appendixPresentation(config, structureHeadings);
   const states = {
     gosterge_kartlari: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
@@ -473,15 +479,19 @@ export function studioPresentationComponents(config, structureHeadings) {
         : { durum: 'kosullu', aciklama: 'Açık görevlerin termin dağılımı en az iki grupta veri taşırsa.' },
     // Sunucu kapsamdaki her proje için tamamlanma ölçüsü üretir; dönemde görev tamamlanmayan proje 0 ile satır alır.
     tablo_1: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
+      : compared && !compared.length ? { durum: 'yok', aciklama: 'Karşılaştırma tablosu kapatıldı.' }
+      : compared && !(singleProject && compared.every((value) => value === 'proje'))
+        ? { durum: 'kosullu', aciklama: `${compared.map((value) => STUDIO_LABELS.karsilastirmaTablosu[value]).join(', ')}: en az iki satırı olan boyut yazılır.` }
       : singleProject ? { durum: 'yok', aciklama: 'Proje tablosu için kapsamda en az iki proje gerekir.' }
         : { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' },
     ek_a: { durum, aciklama },
     kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; dönemi, veri anını, kapsamı ve kaynakları açıklar.' }
   };
   return STUDIO_PRESENTATION_COMPONENTS.map((component) => {
+    const etiket = component.kimlik === 'tablo_1' && compared ? 'Tablo 1 · Karşılaştırma tablosu' : component.etiket;
     const label = studioComponentsEnabled(config) && (component.kimlik === 'sekil_1' || component.kimlik === 'tablo_1')
-      ? component.etiket.split(' · ')[1] : null;
-    return Object.freeze({ ...component, ...(label ? { etiket: label, kisa: label } : {}), ...states[component.kimlik] });
+      ? etiket.split(' · ')[1] : null;
+    return Object.freeze({ ...component, etiket, ...(label ? { etiket: label, kisa: label } : {}), ...states[component.kimlik] });
   });
 }
 
@@ -502,15 +512,16 @@ export function formatElapsed(ms) {
 }
 
 /** Sunucu hata kodunun kullanıcıya dönük kısa açıklaması (korunan içerik içermez). */
-export function studioErrorTitle(code) {
+export function studioErrorTitle(code, neden = null) {
   switch (code) {
     case 'STUDIO_DRAFT_EXPIRED': return 'Taslağın süresi doldu';
     case 'STUDIO_DRAFT_INVALIDATED': return 'Taslak geçersiz kılındı';
     case 'STUDIO_DRAFT_NOT_FOUND': return 'Taslak bulunamadı';
     case 'STUDIO_VERSION_CONFLICT': return 'Taslak başka bir pencerede değişti';
-    case 'STUDIO_MODEL_UNAVAILABLE': return 'Nitelikli rapor modeli tanımlı değil';
+    case 'STUDIO_MODEL_UNAVAILABLE': return 'Seçilen model kullanılamıyor';
+    case 'STUDIO_MODEL_REJECTED': return 'Seçilen model raporu kabul etmedi';
     case 'STUDIO_GENERATION_IN_PROGRESS': return 'Süren bir üretim var';
-    case 'STUDIO_GENERATION_SCOPE_CHANGED': return 'Seçilen kapsam değişti';
+    case 'STUDIO_GENERATION_SCOPE_CHANGED': return neden === 'yetki' ? 'Yetki kapsamı değişti' : 'Seçilen kapsam değişti';
     case 'STUDIO_NOT_APPROVED': return 'Güncel onay yok';
     case 'STUDIO_CLAIMS_UNRESOLVED': return 'İşaretli ifadeler incelenmedi';
     case 'STUDIO_EVIDENCE_EMPTY': return 'Yeterli kanıt bulunamadı';
@@ -541,9 +552,8 @@ export function sectionNumber(index) {
   return String(index + 1).padStart(2, '0');
 }
 
-/** Sunucuya ait korumalı blokların hangi anlatı bölümünden sonra gösterileceği (kanonik şablon sırası). */
+/** Sunucuya ait korumalı blokların hangi anlatı bölümünden sonra gösterileceği (kanonik şablon sırası). Gösterge kartları anlatıdan önce gelir. */
 export const PROTECTED_BLOCK_AFTER = Object.freeze({
-  yonetici_degerlendirmesi: 'kartlar',
   one_cikan_gelismeler: 'sekil1',
   faaliyetler: 'tablo1'
 });

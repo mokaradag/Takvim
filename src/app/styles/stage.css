@@ -593,7 +593,7 @@
 .app-boot.is-leaving {
   z-index: calc(var(--z-modal) + 1);
   pointer-events: none;
-  animation: app-boot-leave .56s ease-in both;
+  animation: app-boot-leave .82s cubic-bezier(.45, 0, .55, 1) both;
 }
 
 /* Yazı perdeden önce çekilir; altından gelen başlıkla üst üste okunmaz. */
@@ -605,7 +605,7 @@
 }
 
 @keyframes app-boot-leave {
-  35% { opacity: 1; }
+  28% { opacity: 1; }
   100% { opacity: 0; }
 }
 

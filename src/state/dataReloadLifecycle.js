@@ -62,6 +62,7 @@ export function createDataReloadOperation({
       // notifications/inbox-refreshed).
       const inboxSequence = typeof beginInboxRead === 'function' ? beginInboxRead() : null;
       const retain = preserveFailedTaskUpdates && persistence.hasFailedTaskUpdates?.();
+      const readStartedAt = now();
       let result = await loadApplicationData(repository, { refreshMode, recentTasksOnly: recentTasksOnly && !retain });
       if (!request.isCurrent()) return request.settle(result);
 
@@ -85,6 +86,7 @@ export function createDataReloadOperation({
           snapshot: rebased.snapshot,
           preserveSaveError: preserveFailedTaskUpdates && persistence.hasFailedTaskUpdates(),
           refreshedAt,
+          readStartedAt,
           inboxSequence
         });
         if (rebased.missingTaskIds.length) {

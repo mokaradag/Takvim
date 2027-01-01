@@ -591,7 +591,8 @@ test("her iddia yolu tek kayıtlı ölçü ve ölçüm taşır; her ölçünün 
       if (!entry.metric) assert.equal(entry.context, true, `${tool}:${path} ölçüsüz yol yalnızca bağlamdır`);
     }
     const total = metricEntry(tool, 'totalCount');
-    assert.ok(total?.metric && !total.property, `${tool}:totalCount bir nüfus sayımıdır`);
+    if (tool === 'rota_work_forecast') assert.ok(total.context && !total.metric, 'öngörünün okuduğu kayıt sayısı görev toplamı sayılmaz');
+    else assert.ok(total?.metric && !total.property, `${tool}:totalCount bir nüfus sayımıdır`);
   }
   assert.equal(metricEntry('rota_task_analytics', 'totals.dueNext7Days').measure, 'tasks');
   assert.equal(metricEntry('rota_data_quality', 'totalCount').metric, 'tasks.total');

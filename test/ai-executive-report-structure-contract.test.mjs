@@ -52,10 +52,11 @@ const sha = (value) => createHash('sha256').update(value).digest('hex');
 /**
  * 48 kıyas senaryosunun yazar iletilerinden hesaplanan dondurulmuş özet. Son kabul kapısında yazar istemi
  * (yazar-istemi-6: kapsama ilişkisi, risk yinelemesi, zengin kanıtta derinlik, kısa iç düşünme; yazar-istemi-7: resmî
- * kipteki örnek) ve stil 1.3.0 (sözcük bütçeleri, tonda resmî rapor kipi) bilinçli olarak değişti; yalnızca sistem
- * iletisi ve plan iletisi değişir. Kanıt ve kapanış iletileri E1 ana dalındaki baytlarla aynıdır (aşağıdaki ikinci özet).
+ * kipteki örnek) ve stil 1.3.0 (sözcük bütçeleri, tonda resmî rapor kipi) bilinçli olarak değişti. yazar-istemi-8
+ * anlatının öznesini işe çevirir, bölüm yönergelerini ve odak sırasını buna göre kurar. Yalnızca sistem iletisi ve
+ * plan iletisi değişir. Kanıt ve kapanış iletileri E1 ana dalındaki baytlarla aynıdır (aşağıdaki ikinci özet).
  */
-const LEGACY_WRITER_DIGEST = '6217fe9b79da93c81b0f02efc1289d88e0bac53230636df9901553e0bdd0e499';
+const LEGACY_WRITER_DIGEST = 'e999d47b828a845dff97e9cdd070727f0e9fbaaf707ff7e1be28fc752c2c0d0b';
 /** E1 ana dalında ölçülen kanıt ve kapanış iletileri (sistem ve plan iletisi hariç) özeti; değişmemelidir. */
 const LEGACY_EVIDENCE_MESSAGES_DIGEST = 'b38cb5ef9dd23ef5f82d85ebaa55c0c2b999c307acd598db4e57f150b8c5bb33';
 

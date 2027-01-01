@@ -73,6 +73,7 @@ test('Adım izi yalnızca geride kalan evreleri yazar; süren evre onların üst
   const host = turCiz(t, { status: 'waiting' }, { progress: { phase: 'verifying', topic: null, steps: ADIMLAR.slice(0, 2), startedAt: Date.now(), grounded: true } });
   assert.equal(host.querySelector('.rota-assistant-phase').textContent, 'Yanıt kaynaklarla doğrulanıyor…');
   assert.deepEqual([...host.querySelectorAll('.rota-assistant-steps li')].map((node) => node.textContent), ['Derin düşünüldü', 'Görevlere bakıldı']);
+  assert.equal(host.querySelector('.rota-assistant-foot').nextElementSibling, host.querySelector('.rota-assistant-steps'), 'sorunun hemen altında süren evre durur');
   assert.ok(host.querySelector('.rota-assistant-steps').classList.contains('is-reserved'), 'satırlar gelirken konuşma sıçramaz');
   assert.doesNotMatch(host.textContent, /%|kalan/u, 'oran ve kalan süre uydurulmaz');
 });

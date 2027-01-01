@@ -395,10 +395,18 @@ test('yazar: tek ağ geçidi çağrısı, rapor profili, sabit istek bayrağı v
   assert.equal(result.meta.modelKimligiDogrulandi, true);
   assert.equal(result.meta.istemSurumu, prompt.REPORT_WRITER_PROMPT_VERSION);
   assert.equal(JSON.stringify(result.meta).includes('Can Ertem'), false, 'üstveri içerik taşımaz');
-  const quality = fakeGateway(() => okResult(validDraftText(request.plan)));
-  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: quality,
-    revalidate: async () => true, quality: 'yuksek_kalite' }), 'REPORT_WRITER_QUALITY_INVALID');
-  assert.equal(quality.calls.length, 0);
+  // Yazar profili yalnızca modeli seçer: istem, çıktı isteği ve örnekleme baytı baytına aynı kalır.
+  for (const profile of ['report.writer.fast', 'report.writer.balanced']) {
+    const other = fakeGateway(() => okResult(validDraftText(request.plan)));
+    await writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: other, revalidate: async () => true, profile });
+    const { profile: used, messages, maxOutputTokens, sampling } = other.calls[0];
+    assert.deepEqual({ used, messages, maxOutputTokens, sampling },
+      { used: profile, messages: request.messages, maxOutputTokens: request.maxOutputTokens, sampling: request.sampling });
+  }
+  const chat = fakeGateway(() => okResult(validDraftText(request.plan)));
+  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: chat,
+    revalidate: async () => true, profile: 'chat.tools' }), 'REPORT_WRITER_PROFILE_INVALID');
+  assert.equal(chat.calls.length, 0);
 });
 
 test('yazar: geçersiz paket, rıza ihlali, eksik yetki denetimi ve geçersiz seçenek model çağrısından önce reddedilir', async () => {
@@ -416,7 +424,7 @@ test('yazar: geçersiz paket, rıza ihlali, eksik yetki denetimi ve geçersiz se
   broken.kanitlar[0].id = 'E1;DROP';
   await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: broken, style, gateway, revalidate: async () => true }), 'REPORT_EVIDENCE_INVALID');
   await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style, gateway }), 'REPORT_WRITER_REVALIDATION_MISSING');
-  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style, gateway, revalidate: async () => true, quality: 'en_iyi' }), 'REPORT_WRITER_QUALITY_INVALID');
+  await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style, gateway, revalidate: async () => true, profile: 'report.writer.quality' }), 'REPORT_WRITER_PROFILE_INVALID');
   await rejectsWithReason(writer.writeExecutiveReportDraft({ evidencePackage: pkgOf('S01'), style: {}, gateway, revalidate: async () => true }), 'REPORT_WRITER_STYLE_INVALID');
   assert.equal(gateway.calls.length, 0);
 });
@@ -524,19 +532,23 @@ test('yazar: eşzamanlı istekler birbirinden yalıtılmıştır; paylaşılan d
 
 const onprem = JSON.parse(fs.readFileSync(new URL('../config/ai-model-registry.onprem.json', import.meta.url), 'utf8'));
 
-test('model kaydı: tek yazar profili DeepSeek kullanır, dış kayıtta eksik profil kapalı kalır', () => {
+test('model kaydı: güçlü yazar DeepSeek kullanır, hızlı ve dengeli yazar Bilgin modellerini izler, ana profil eksikse hepsi kapalı kalır', () => {
   for (const document of [DEFAULT_AI_MODEL_REGISTRY, onprem]) {
     const validated = registry.validateModelRegistry(document);
     assert.equal(validated.ok, true);
-    for (const profile of Object.values(registry.AI_REPORT_PROFILES)) {
+    const { 'report.writer': removed, ...profiles } = document.profiles;
+    assert.ok(removed);
+    const external = registry.validateModelRegistry({ ...document, profiles });
+    for (const [profile, model, maxOutputTokens] of [
+      ['report.writer', 'DeepSeek-V4.1-Flash-1214', 65536],
+      ['report.writer.balanced', document.profiles['chat.tools.reasoning'].model, 65536],
+      ['report.writer.fast', document.profiles['chat.tools'].model, 38229]
+    ]) {
       assert.equal(registry.isKnownAiProfile(profile), true);
       const { route } = registry.resolveModelProfile(validated.registry, profile);
-      assert.equal(route.model, 'DeepSeek-V4.1-Flash-1214');
-      assert.equal(route.maxOutputTokens, 65536);
+      assert.equal(route.model, model);
+      assert.equal(route.maxOutputTokens, maxOutputTokens, profile);
       assert.equal(route.timeoutMs, 900000);
-      const profiles = { ...document.profiles };
-      delete profiles[profile];
-      const external = registry.validateModelRegistry({ ...document, profiles });
       assert.equal(registry.resolveModelProfile(external.registry, profile).reason, registry.AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED, profile);
     }
     // Sohbet profilleri değişmeden çözülür.
@@ -1077,16 +1089,16 @@ test('istem ve kanıt gerileme: dışlanan görev takma adları, not rızası-me
   }
 });
 
-test('yazar ve ağ geçidi gerileme: kalite prototipi, kanıt anlık görüntüsü, kesik/filtre yanıt, gerçek ağ geçidi çağrı öncesi yetki, örnekleme, iptal/zaman aşımı ve URL/sınır paylaşımı', async () => {
+test('yazar ve ağ geçidi gerileme: profil prototipi, kanıt anlık görüntüsü, kesik/filtre yanıt, gerçek ağ geçidi çağrı öncesi yetki, örnekleme, iptal/zaman aşımı ve URL/sınır paylaşımı', async () => {
   const { createAiGateway, computeEffectiveOutputTokenLimit } = await import('../src/server/ai/aiGateway.js');
   const { validateAiBaseUrl } = await import('../src/server/ai/aiConfig.js');
   const pkg = pkgOf('S01');
   const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
 
-  // Prototip zincirinden gelen quality değerleri reddedilir.
+  // Prototip zincirinden gelen profil değerleri reddedilir.
   await rejectsWithReason(
-    writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: fakeGateway(() => okResult(validDraftText(request.plan))), revalidate: async () => true, quality: 'constructor' }),
-    'REPORT_WRITER_QUALITY_INVALID'
+    writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: fakeGateway(() => okResult(validDraftText(request.plan))), revalidate: async () => true, profile: 'constructor' }),
+    'REPORT_WRITER_PROFILE_INVALID'
   );
 
   // Çağırıcı await sırasında kendi evidencePackage nesnesini değiştirse bile doğrulama başlangıçtaki anlık görüntüyle yapılır.
@@ -3847,9 +3859,10 @@ test('Windows kipinde vekil iptali bağdaştırıcı ağacını kabuksuz durduru
   }
 });
 
-for (const [durum, content] of [
+for (const [durum, content, sonuc = 'altyapi_hatasi'] of [
   ['hizmet hatası', null],
-  ['gizli ön ek', '<think>özel</think>{}'],
+  ['akıl yürütme bloğu', '<think>özel</think>', 'ayristirma_hatasi'],
+  ['kapanmayan akıl yürütme bloğu', '<think>özel {}', 'ayristirma_hatasi'],
   ['parçalı belge', [{ type: 'text', text: '{}' }]]
 ]) test(`kurum içi koşuda ${durum} ham yanıta ve vekil defterine yazılmaz, kaynak sürümü korunur`, async (t) => {
   const { execFile, execFileSync } = await import('node:child_process');
@@ -3893,9 +3906,10 @@ for (const [durum, content] of [
     if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(sha)) source = sha;
   } catch { /* Git yok ya da çalışma kopyası değil. */ }
   assert.equal(record.kaynak_commit, source);
-  assert.equal(record.durum, 'altyapi_hatasi');
-  assert.equal(record.ham_yanit, undefined);
-  if (content) assert.equal(record.hata_kodu, 'AI_PROVIDER_RESPONSE_INVALID');
+  assert.equal(record.durum, sonuc);
+  assert.ok(!record.ham_yanit);
+  assert.ok(!fs.readFileSync(output, 'utf8').includes('özel'));
+  if (content && sonuc === 'altyapi_hatasi') assert.equal(record.hata_kodu, 'AI_PROVIDER_RESPONSE_INVALID');
   assert.match(fs.readFileSync(output, 'utf8'), /"senaryo":"S01"/u);
   await assert.rejects(promisify(execFile)(process.execPath, [command, ...common, '--tasiyici', 'vekil'], { timeout: 5000 }),
     /Çıktı dosyası işçi defteriyle aynı olamaz/u);
@@ -4325,8 +4339,62 @@ test('ek kaynaklı seyrek planda uzun dönem alt sınırı tek kısa paragrafa z
   assert.deepEqual(short.sozcuk_araligi, build('haftalik', '11-02', '11-08').sozcuk_araligi);
   assert.deepEqual(long.sozcuk_araligi, build('aylik', '10-01', '10-31').sozcuk_araligi);
   assert.ok(long.sozcuk_araligi[0] > short.sozcuk_araligi[1]);
-  assert.ok(long.bolumler[0].sozcuk_araligi[0] > 180);
-  assert.ok(long.bolumler[0].paragraf_araligi[1] >= 2);
-  assert.doesNotMatch(long.bolumler[0].yonerge, /tek kısa paragraf/u);
+  const activities = long.bolumler.find((section) => section.kimlik === 'faaliyetler');
+  assert.ok(activities.sozcuk_araligi[0] > 180);
+  assert.ok(activities.paragraf_araligi[1] >= 2);
+  assert.doesNotMatch(activities.yonerge, /tek kısa paragraf/u);
   assert.deepEqual(short.bolumler[0].paragraf_araligi, [1, 1]);
+});
+
+test('odak kanıtları dolduğunda görevler ölçülerden önce gelir, notlar korunur', () => {
+  const pkg = structuredClone(pkgOf('S07'));
+  const measure = pkg.kanitlar.find((item) => item.tur === 'olcu');
+  for (let i = 0; i < 80; i += 1) pkg.kanitlar.unshift({ ...structuredClone(measure), id: `E${900 + i}` });
+  const typeOf = new Map(pkg.kanitlar.map((item) => [item.id, item.tur]));
+  const activities = (source) => plan.buildReportSectionPlan(source, style).bolumler.find((section) => section.kimlik === 'faaliyetler').odak_kanitlar;
+  const focused = (refs, tur) => refs.filter((ref) => typeOf.get(ref) === tur);
+  const [before, after] = [activities(pkgOf('S07')), activities(pkg)];
+  assert.equal(focused(after, 'not').length, 3);
+  assert.deepEqual(focused(after, 'gorev'), focused(before, 'gorev'), 'yeni ölçüler hiçbir görevi odaktan çıkarmaz');
+  assert.ok(focused(after, 'gorev').length > 50);
+});
+
+test('kısa paragraflar da bölümün sözcük alt sınırına yaklaşır; dayanağı az bölümden fazladan paragraf istenmez', () => {
+  const pkg = structuredClone(pkgOf('S07'));
+  pkg.istek.ayrinti = 'kapsamli';
+  const short = style.anlati.paragraf.ortak_sozcuk_araligi[0] * 1.5;
+  const full = plan.buildReportSectionPlan(pkg, style);
+  const activities = full.bolumler.find((section) => section.kimlik === 'faaliyetler');
+  assert.ok(activities.paragraf_araligi[0] * short > activities.sozcuk_araligi[0] - short, 'alt sınırdaki paragraf sayısı sözcük alt sınırını karşılar');
+  for (const section of full.bolumler) assert.ok(section.paragraf_araligi[0] <= section.paragraf_araligi[1], section.kimlik);
+  const thin = structuredClone(pkg);
+  const kept = thin.kanitlar.filter((item) => item.tur === 'gorev').slice(0, 6);
+  thin.kanitlar = kept;
+  thin.turetilmis = [];
+  thin.celiskiler = [];
+  for (const section of plan.buildReportSectionPlan(thin, style).bolumler) {
+    assert.ok(section.paragraf_araligi[0] <= Math.max(1, Math.ceil(section.odak_kanitlar.length / 2)), section.kimlik);
+  }
+});
+
+test('ek belgenin içeriği rapor uzunluğuna katılır: Rota kaydı az olsa da belge ayrıntısına yer açılır', () => {
+  const pkg = pkgOf('S42');
+  pkg.istek.ayrinti = 'kapsamli';
+  const build = (sayi) => plan.buildReportSectionPlan(pkg, style, { kaynakKimlikleri: ['Y1'], parcaKaynaklari: Array(sayi).fill('Y1') });
+  const [empty, rich] = [build(0), build(24)];
+  assert.ok(rich.sozcuk_araligi[0] > empty.sozcuk_araligi[0]);
+  assert.ok(rich.sozcuk_araligi[1] > empty.sozcuk_araligi[1]);
+  const paragraphs = (result) => result.bolumler.reduce((sum, section) => sum + section.paragraf_araligi[0], 0);
+  assert.ok(paragraphs(rich) > paragraphs(empty));
+});
+
+test('bölümün paragraf sayısı yalnız o bölüme atanan kaynağın metin parçalarıyla artar', async () => {
+  const { validateReportStructure } = await import('../src/domain/ai/report/reportStructure.js');
+  const pkg = pkgOf('S42');
+  pkg.istek.ayrinti = 'kapsamli';
+  const yapi = validateReportStructure({ kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['faaliyetler'] }, { kaynak: 'Y2', karar: 'ata', bolumler: ['riskler'] }] });
+  const enAz = (parcaKaynaklari) => plan.buildReportSectionPlan(pkg, style, { yapi, kaynakKimlikleri: ['Y1', 'Y2'], parcaKaynaklari })
+    .bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').paragraf_araligi[0];
+  const [y1, y2] = ['Y1', 'Y2'].map((kaynak) => Array(24).fill(kaynak));
+  assert.ok(enAz(['Y1', ...y2]) < enAz([...y1, 'Y2']), 'başka bölümün belgesi bu bölümü uzatmaz');
 });

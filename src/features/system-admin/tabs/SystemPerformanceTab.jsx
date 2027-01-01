@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { DataTable } from '../../../components/DataTable.jsx';
 import { PAST_DATE_PRESETS, timestampDay } from '../../../components/dateMatchesFilter.js';
 import { Icons } from '../../../components/icons';
+import { OptionIcon } from '../../../components/Segmented.jsx';
 import { GAUGE_KEYS, GAUGE_LABELS, TIME_RANGES, formatBytes, formatDuration, formatPercent, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { AdminSection } from '../components/AdminSection.jsx';
 import { MetricTile } from '../components/MetricTile.jsx';
@@ -20,6 +21,7 @@ import { useAdminResource } from '../useAdminResource.js';
  * ölçülü sıklıkta okunur.
  */
 const PERFORMANCE_REFRESH_MS = 60000;
+const RANGE_ICONS = Object.freeze({ '1h': 'Clock', '24h': 'Hours', '7d': 'CalendarWeek', '30d': 'CalendarMonth' });
 
 function gaugePoints(gauges, key) {
   return (gauges?.[key] || []).map((point) => ({ bucketStart: point.bucketStart, value: point.value }));
@@ -139,7 +141,7 @@ export function SystemPerformanceTab({ enabled = true }) {
               aria-pressed={range === option.id}
               onClick={() => setRange(option.id)}
             >
-              {option.label}
+              <OptionIcon name={RANGE_ICONS[option.id]} />{option.label}
             </button>
           ))}
         </div>

@@ -35,7 +35,7 @@ const { createReportSourceSession, uploadReportSource } = await import('../src/s
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_CANONICAL_NARRATIVE_SECTIONS } = await import('../src/domain/ai/report/reportStructure.js');
-const { studioSessionSelection, studioSourceRequest, sameStudioConfig, setStudioComponents, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
+const { studioSessionSelection, studioSourceRequest, sameStudioConfig, setStudioComponents, startingStudioModel, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
 const { addCustomStructureSection, removeCustomStructureSection, renameStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, structureSections, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
@@ -65,8 +65,7 @@ test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimin
     const draft = { ...generated, durum: 'onaylandi' };
     const saves = [];
     let discardCount = 0;
-    let generationFailure = { code: 'STUDIO_GENERATION_SCOPE_CHANGED', message: 'Yeni kapsam değişti.', details: { neden: 'yetki' } };
-    const invalid = { code: 'STUDIO_DRAFT_INVALIDATED', message: 'Kayıtlar değişti.', details: { neden: 'kanit' } };
+    const generationFailure = { code: 'STUDIO_GENERATION_SCOPE_CHANGED', message: 'Yeni kapsam değişti.', details: { neden: 'yetki' } };
     t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
       if (init.method === 'PATCH') {
         const gate = Promise.withResolvers();
@@ -133,27 +132,11 @@ test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimin
       assert.equal(stage(), 'duzenle');
       assert.equal(get('onDocChange').readOnly, false, 'yeni üretimin kapsam hatası geçerli önceki taslağı kilitlemez');
       assert.equal(get('onDocChange').draft.kimlik, draft.kimlik);
-      generationFailure = invalid;
-      select('yapilandir');
-      await get('onGenerate').onGenerate();
-      assert.equal(get('onDocChange').readOnly, false, 'yeni üretimin kanıt hatası önceki taslağı kilitlemez');
-
-      edit('Kanıtı değişmiş bir taslak.');
-      select('incele');
-      await setImmediate();
-      assert.equal(saves.length, 3);
-      saves[2].resolve(Response.json({ error: invalid }, { status: 409 }));
-      await setImmediate();
-      assert.equal(get('onDocChange').readOnly, true);
-      select('incele');
-      assert.equal(stage(), 'incele');
-      assert.equal(get('onApprove').readOnly, true);
-      assert.equal(get('onSelect').availability.indir, false);
       select('yapilandir');
       const config = get('onGenerate');
       await config.onChange({ ...config.config, istek: { ...config.config.istek, notlar: 'haric' } });
       assert.equal(discardCount, 1);
-      assert.equal(get('onSelect').availability.duzenle, false, 'rıza çekildiğinde salt okunur kopya da bırakılır');
+      assert.equal(get('onSelect').availability.duzenle, false, 'rıza çekildiğinde taslak bırakılır');
     } finally {
       studio?.unmount();
       wrapper?.unmount();
@@ -1387,7 +1370,7 @@ test('üretim istek gövdesi İstanbul haftası değişse de gösterilen tarih �
   t.mock.method(Date, 'now', () => now);
   let request;
   const studio = studioClient(t, 'gosterilen-donem', async (url, init = {}) => {
-    if (url.endsWith('/options')) return Response.json({ durum: 'acik', modeller: [{ kimlik: 'otomatik' }], kapsam: { ekip: [{ deger: 'tum_ekip' }] } });
+    if (url.endsWith('/options')) return Response.json({ durum: 'acik', modeller: [{ kimlik: 'dengeli' }], kapsam: { ekip: [{ deger: 'tum_ekip' }] } });
     if (init.method === 'GET') return Response.json({ taslaklar: [] });
     request = JSON.parse(init.body).yapilandirma;
     return failureResponse('DATABASE_UNAVAILABLE', 503);
@@ -2191,24 +2174,30 @@ test('indirme kurtarması beklerken seçilen Yapılandır aşaması taslak yenil
   });
 });
 
-test('kanıtı değişen onaylı taslak incelenebilir ve aşama tamamlanmış görünmez', async (t) => {
+test('kayıtları değişen onaylı taslak kullanılabilir kalır ve veri anı altı çizili bildirilir', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps });
     const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
-    const studio = studioClient(t, 'gecersiz-onay-asamasi', async (url) => {
+    let kayitlarDegisti = false;
+    const studio = studioClient(t, 'degisen-kayitlar', async (url) => {
       if (url.endsWith('/options')) return Response.json(options);
       if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draft.kimlik }] });
-      if (url.endsWith('/document')) return failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kanit' });
-      return Response.json({ taslak: { ...draft, durum: 'onaylandi' } });
+      return Response.json({ taslak: { ...draft, durum: 'onaylandi', kayitlarDegisti } });
     });
+    const notice = () => studio.find((node) => findElement(node.props?.title, (part) => part.type === 'u'));
     await setImmediate();
+    assert.equal(notice(), null);
+    kayitlarDegisti = true;
+    studio.remount();
+    await setImmediate();
+    const { title, tone, children } = notice().props;
+    assert.equal(findElement(title, (part) => part.type === 'u').props.children, draft.rapor.veriAni);
+    assert.equal(tone, 'uyari');
+    assert.ok(String(children).includes('Kapsamdaki kayıtlar bu andan sonra değişti'));
     assert.equal(studio.get('onSelect').done.has('incele'), true);
-    await studio.get('onDownload').onDownload();
-    assert.equal(studio.stage(), 'duzenle');
-    assert.equal(studio.get('onDocChange').documentSaved, false);
-    assert.equal(studio.get('onSelect').done.has('incele'), false);
-    assert.equal(studio.get('onSelect').availability.incele, true);
-    assert.equal(studio.get('onSelect').availability.indir, false);
+    assert.deepEqual([studio.get('onSelect').availability.incele, studio.get('onSelect').availability.indir], [true, true]);
+    studio.select('duzenle');
+    assert.equal(studio.get('onDocChange').readOnly, false);
   });
 });
 
@@ -3155,6 +3144,89 @@ test('Yetki değişikliği önbellekteki seçenekleri kaldırır, geçici hata f
     studio.stage();
     await setImmediate();
     assert.equal(studio.find((node) => node.type === StudioConfigure), null);
+  });
+});
+
+test('Seçenekler yenilenince taslaktan gelen model korunur, artık sunulmayan model başlangıç modeline döner', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    let options = await loadStudioOptions({ deps });
+    const others = options.modeller.map(({ kimlik }) => kimlik).filter((kimlik) => kimlik !== startingStudioModel(options.modeller));
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: { ...REPORT_CONFIG, yazim: { ...REPORT_CONFIG.yazim, model: others[0] } } } });
+    let removed = false;
+    const studio = studioClient(t, 'taslaktan-gelen-model', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: removed ? [] : [{ kimlik: draft.kimlik }] });
+      return removed ? failureResponse('STUDIO_DRAFT_EXPIRED', 410) : Response.json({ taslak: draft });
+    });
+    await setImmediate();
+    studio.select('duzenle');
+    const { refreshRefinementQuota } = studio.get('refreshRefinementQuota');
+    removed = true;
+    await refreshRefinementQuota(draft.kimlik);
+    studio.select('yapilandir');
+    assert.equal(studio.get('onGenerate').config.yazim.model, others[0]);
+    const reload = async () => {
+      studio.get('onReloadStructure').onReloadStructure();
+      studio.stage();
+      await setImmediate();
+      return studio.get('onGenerate').config.yazim.model;
+    };
+    assert.equal(await reload(), others[0]);
+    options = { ...options, modeller: options.modeller.filter(({ kimlik }) => kimlik !== others[0]) };
+    assert.equal(await reload(), startingStudioModel(options.modeller));
+  });
+});
+
+test('Geciken kalan hak okuması hakkı azaltır, yenilenen kayıt durumunu geri almaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const gate = Promise.withResolvers();
+    let waiting = false;
+    const studio = studioClient(t, 'geciken-kalan-hak', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draft.kimlik }] });
+      return waiting ? gate.promise : Response.json({ taslak: { ...draft, kayitlarDegisti: null } });
+    });
+    await setImmediate();
+    studio.select('duzenle');
+    const shown = () => studio.get('refreshRefinementQuota').draft;
+    const { refreshRefinementQuota, onRefinementQuota } = studio.get('refreshRefinementQuota');
+    waiting = true;
+    const reading = refreshRefinementQuota(draft.kimlik);
+    onRefinementQuota(draft.kimlik, draft.model.kalanDuzeltme - 1, { taslakSurumu: draft.surum, kayitlarDegisti: true });
+    gate.resolve(Response.json({ taslak: { ...draft, kayitlarDegisti: null, model: { ...draft.model, kalanDuzeltme: draft.model.kalanDuzeltme - 2 } } }));
+    await reading;
+    assert.equal(shown().model.kalanDuzeltme, draft.model.kalanDuzeltme - 2);
+    assert.equal(shown().kayitlarDegisti, true);
+    onRefinementQuota(draft.kimlik, draft.model.kalanDuzeltme - 3, { taslakSurumu: draft.surum + 1, kayitlarDegisti: false });
+    assert.equal(shown().model.kalanDuzeltme, draft.model.kalanDuzeltme - 3, 'başka sürümün yanıtı da hakkı azaltır');
+    assert.equal(shown().kayitlarDegisti, true);
+  });
+});
+
+test('Üst üste binen kalan hak okumalarında sonra gelen kayıt değişikliği uyarısı kaybolmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const answers = [Promise.withResolvers(), Promise.withResolvers()];
+    let reads = -1;
+    const studio = studioClient(t, 'binen-kalan-hak', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draft.kimlik }] });
+      if (reads < 0) return Response.json({ taslak: { ...draft, kayitlarDegisti: false } });
+      return answers[reads++].promise;
+    });
+    await setImmediate();
+    studio.select('duzenle');
+    const { refreshRefinementQuota } = studio.get('refreshRefinementQuota');
+    reads = 0;
+    const waiting = [refreshRefinementQuota(draft.kimlik), refreshRefinementQuota(draft.kimlik)];
+    for (const [index, kayitlarDegisti] of [false, true].entries()) {
+      answers[index].resolve(Response.json({ taslak: { ...draft, kayitlarDegisti } }));
+      await waiting[index];
+    }
+    assert.equal(studio.get('refreshRefinementQuota').draft.kayitlarDegisti, true);
   });
 });
 

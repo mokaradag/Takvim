@@ -21,12 +21,12 @@ import { invalidArguments, isTurnFatal, TOOL_ERROR_CODES, ToolError } from '../t
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
 import { containmentText, createToolScope, rowIdentityPath } from '../tools/toolScope.js';
 import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseRequestDeclaration, requestEvidence, requestEvidenceReady, requestRepairHint, requestSelections, requestSummary, requestWindow,
-  dependentEntity, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
+  dependentEntity, entityName, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
 import { searchText } from '../tools/rota/taskFacts.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, planningTools, unpackTypedPlan } from '../tools/executionSet.js';
 import { deadlineBucket } from '../tools/rota/taskTools.js';
-import { canonicalDimensions, sortedBy, canonicalFacets, resolutionProject, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
+import { canonicalDimensions, carriesMetric, sortedBy, canonicalFacets, resolutionProject, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
 import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from '../../../domain/ai/evidenceIntent.js';
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
@@ -36,7 +36,7 @@ import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, rankPlan, REQUEST_
 import { EVIDENCE_TEXT_FIELDS, METRICS, metricEntityType, metricPaths, rowCollections } from '../../../domain/ai/claimableEvidence.js';
 import { layerAspectLabel, PLANNER_INTENTS, PLANNER_LIMITS, plannerTopicLabel, renderDependentLimit, renderLayerOmissions, renderOverlappingSeries, renderPartUnavailable, renderPlannerAbstention, renderChartUnavailable, renderChartTypeUnavailable, renderPlannerClarification, renderScopeUnavailable, renderTextFieldsRequired } from '../../../domain/ai/plannerOutcome.js';
 import { bindNarrativeLeads, buildComposition, chartTypeSupported, defaultComposition, hasCompositionChoice, renderComposition } from '../../../domain/ai/groundedComposition.js';
-import { ANALYSIS_LIMITS, analysisDetails, analysisHints, analysisLayers, analysisSchema, analysisSuggestion, analysisWindows, normalizedBrief, pinnedWindowFields, pinsFollowUpWindow, resolveAnalysisBrief, parseAnalysis, TEMPORAL_FOCUS } from '../tools/analysisPlan.js';
+import { ANALYSIS_LIMITS, analysisDetails, analysisHints, analysisLayers, analysisSchema, analysisSuggestion, analysisWindows, normalizedBrief, pinnedWindowFields, pinsFollowUpWindow, resolveAnalysisBrief, parseAnalysis, sharedReadKey, TEMPORAL_FOCUS } from '../tools/analysisPlan.js';
 import { COMPARE_WINDOWS, resolveWindow } from '../../../domain/ai/temporalWindow.js';
 import { isIsoDay } from '../../../domain/ai/isoDay.js';
 import { caveatPropositions } from '../../../domain/ai/groundedPropositions.js';
@@ -112,12 +112,12 @@ function safeToolCallsForTranscript(toolCalls, toolMessages) {
 const PLAN_TOOL_CHOICE = Object.freeze({ name: 'rota_plan' });
 
 /** Proje kimliğiyle daraltılabilen araçlar: ad çözümünden sonra erişilebilir (kapsam sınırı yine uygulanır). */
-const PROJECT_SCOPED_FOLLOW_UPS = Object.freeze(['rota_activity_search', 'rota_recurrence_inspect', 'rota_workload_summary', 'rota_schedule_requests', 'rota_assignment_requests']);
+const PROJECT_SCOPED_FOLLOW_UPS = Object.freeze(['rota_activity_search', 'rota_recurrence_inspect', 'rota_workload_summary', 'rota_work_forecast', 'rota_schedule_requests', 'rota_assignment_requests']);
 
 const TOOL_FOLLOW_UPS = Object.freeze({
   rota_task_search: ['rota_task_detail', 'rota_task_analytics', 'rota_project_search', 'rota_outlook_status'],
   rota_project_search: ['rota_project_detail', 'rota_task_search', 'rota_task_detail', 'rota_task_analytics', 'rota_wbs_inspect', 'rota_calendar_inspect', 'rota_baseline_compare', 'rota_dependency_inspect', 'rota_data_quality', ...PROJECT_SCOPED_FOLLOW_UPS],
-  rota_person_search: ['rota_workload_summary', 'rota_task_search', 'rota_task_analytics'],
+  rota_person_search: ['rota_workload_summary', 'rota_work_forecast', 'rota_task_search', 'rota_task_analytics'],
   rota_task_detail: ['rota_task_search', 'rota_task_analytics', 'rota_dependency_inspect', 'rota_recurrence_inspect', 'rota_activity_search', 'rota_outlook_status'],
   rota_task_analytics: ['rota_task_search', 'rota_task_detail', 'rota_project_search', 'rota_project_detail'],
   rota_project_detail: ['rota_task_search', 'rota_task_detail', 'rota_task_analytics', 'rota_wbs_inspect', 'rota_calendar_inspect', 'rota_baseline_compare', 'rota_dependency_inspect', 'rota_data_quality', ...PROJECT_SCOPED_FOLLOW_UPS],
@@ -131,7 +131,8 @@ const TOOL_FOLLOW_UPS = Object.freeze({
   rota_calendar_inspect: ['rota_project_search'],
   rota_activity_search: ['rota_task_search', 'rota_task_detail'],
   rota_schedule_requests: ['rota_task_detail'], rota_assignment_requests: ['rota_task_detail'],
-  rota_outlook_status: ['rota_task_search', 'rota_task_detail'], rota_data_quality: ['rota_task_search']
+  rota_outlook_status: ['rota_task_search', 'rota_task_detail'], rota_data_quality: ['rota_task_search'],
+  rota_work_forecast: ['rota_task_search', 'rota_task_analytics', 'rota_project_search', 'rota_person_search']
 });
 
 export function toolsForInitialCalls(calls, catalog, toolMessages = null) {
@@ -837,7 +838,8 @@ function pinAnalysisRepair(turn, plan, details) {
     // Geçerli adlı karşılaştırmanın yanındaki bozuk tarih çifti bir bütün olarak kaldırılabilir; adlı dönem yoksa geçerli kardeş sabit kalır.
     if (/^\$\.analysis\.compare(?:From|To)$/.test(path) && reason !== 'required' && (existing?.raw || plan.analysis).compare != null) for (const key of ['compareFrom', 'compareTo']) paths.add(key);
     // Geçmiş dönemle yaklaşan iş: ipucunun önerdiği iki düzeltme açılır — dönem alanları kaldırılabilir ya da `upcoming` yönü çıkarılabilir.
-    if (path === '$.analysis.dateTo' && reason === 'past') for (const key of ['relativeWindow', 'dateFrom', 'dateTo']) paths.add(key);
+    // Öngörünün geçmiş dönemi de aynı üç alandan gelir.
+    if (path === '$.analysis.dateTo' && ['past', 'futureWindow'].includes(reason)) for (const key of ['relativeWindow', 'dateFrom', 'dateTo']) paths.add(key);
     // Gelecekteki ikinci dönem: ikinci dönemin iki gösterimi de açılır (geçerli birincil dönem ve yönler sabit kalır).
     if (/^\$\.analysis\.compare(?:From)?$/.test(path) && reason === 'futureWindow') for (const key of ['compare', 'compareFrom', 'compareTo']) paths.add(key);
     if (path === '$.analysis.compareFrom' && reason === 'required') {
@@ -1655,15 +1657,60 @@ function acceptPlan(turn, request, language, parts) {
 /** Kesinlikle gereken okumalar ve ad çözümleri kalan bütçeye sığmadan hiçbir analiz bölümü başlamaz. */
 function analysisFitsBudget(turn, requests) {
   const lookups = new Set();
+  const shared = new Set();
+  const plans = requests.map((request) => ({ request, bound: bindRequestEntities(request, turn.ledger.requestEntries(), turn.containment.boundSelection()) }));
+  // Adı henüz çözülmemiş varlık, okumaları sayılırken plandaki hiçbir kimlikle çakışmayan yer tutucu taşır. Aynı adın
+  // kimliği ancak aynı aramayla çözülüyorsa aynıdır: projedeki kaydın adı, çözüldüğü projeyle birlikte ayırt edilir.
+  const taken = new Set(plans.flatMap(({ bound }) => bound.map((entity) => String(entity.bound))));
+  const standIns = new Map();
+  const standIn = (entity, project) => {
+    const name = `${entity.type}:${project?.bound ?? ''}:${entityName(entity)}`;
+    for (let order = 1; !standIns.has(name); order += 1) {
+      const id = entity.type === 'person' ? String(order) : `00000000-0000-4000-8000-${String(order).padStart(12, '0')}`;
+      if (!taken.has(id)) standIns.set(name, id);
+      taken.add(id);
+    }
+    return standIns.get(name);
+  };
   let calls = 0;
   let rounds = requests.length;
-  for (const request of requests) {
-    const bound = bindRequestEntities(request, turn.ledger.requestEntries(), turn.containment.boundSelection());
-    if (bound.some((entity) => !entity.bound && entity.text)) {
-      const fresh = derivedReads(request, bound, { today: turn.context.today }).filter((call) => !lookups.has(readKey(call.name, call.args, turn.context.today)));
-      for (const call of fresh) lookups.add(readKey(call.name, call.args, turn.context.today));
-      if (fresh.length) rounds += 1;
+  for (const { request, bound } of plans) {
+    // Ad çözümü yürütmedeki sırayla sayılır: önce bağımsız adlar aranır, projedeki kaydın adı proje bağlandıktan sonra ayrı bir turda.
+    const searches = [];
+    let named = bound;
+    while (named.some((entity) => !entity.bound && entity.text)) {
+      const step = named;
+      const found = derivedReads(request, step, { today: turn.context.today });
+      const unsearched = found.filter((call) => !lookups.has(readKey(call.name, call.args, turn.context.today)));
+      for (const call of unsearched) lookups.add(readKey(call.name, call.args, turn.context.today));
+      if (unsearched.length) rounds += 1;
+      searches.push(...found);
+      named = step.map((entity) => {
+        const project = resolutionProject(request, step, entity);
+        return !entity.bound && entity.text && (!project || project.bound || !project.text) ? { ...entity, bound: standIn(entity, project) } : entity;
+      });
     }
+    const key = sharedReadKey(request);
+    // Öngörü ortaktır; aynı bölümün varlık özelliği için yapacağı ek okuma ortak olmayabilir. Okumalar tek tek sayılır.
+    const readsOf = (part) => (key ? derivedReads(part, named, { today: turn.context.today }).map((call) => orderedReadKey(part, call.name, call.args, turn.context.today)) : []);
+    const reads = readsOf(request);
+    if (reads.length) {
+      // Ad aramasının taşıdığı özellik (ör. proje kodu), bölümün öteki okumaları önceki bölümlerde yapıldıysa yeniden okunmaz.
+      // Arama yalnızca aranan varlığı anlatır ve başka araca bağlanmış alanı karşılamaz: özellik tek bir aranan varlığa ait değilse
+      // okumanın yeri ayrılır.
+      const searched = (metric) => {
+        const owners = request.bindings.filter((binding) => binding.metric === metric).map(({ entity }) => bound[entity]);
+        const [owner, ...others] = owners.length ? owners : bound;
+        return !others.length && !owner.bound && searches.some(({ name }) => carriesMetric(name, metric)) && !request.fields.some((field) => field.metric === metric);
+      };
+      const rest = searches.length ? readsOf({ ...request, metrics: request.metrics.filter((metric) => !searched(metric)) }) : [];
+      const fresh = rest.length && rest.every((read) => shared.has(read)) ? [] : reads.filter((read) => !shared.has(read));
+      for (const read of fresh) shared.add(read);
+      calls += fresh.length;
+      continue;
+    }
+    if (key && shared.has(key)) continue;
+    if (key) shared.add(key);
     calls += Math.max(1, ...['person', 'project'].map((type) => request.entities.filter((entity) => entity.type === type).length));
   }
   const budget = turn.analyticalRoundsGranted ? turn.toolRoundBudget : Math.max(turn.toolRoundBudget ?? turn.limits.maxToolRounds + (turn.priorToolRounds || 0), 2 * requests.length);
@@ -1994,7 +2041,8 @@ function completedResultScope(turn, verdict, displayed = null) {
     : turn.answers.filter((answer) => !partial || answer.verdict.kind === 'grounded');
   const candidates = sources.filter(({ request }) => SINGLE_TASK_TOOLS.includes(request?.population?.tool)
     && request.entities.length === 1 && request.entities[0].type === 'task'
-    || ['list', 'rank'].includes(request?.operation) && request.population.tool === 'rota_task_search');
+    || ['list', 'rank'].includes(request?.operation) && request.population.tool === 'rota_task_search'
+    || request?.operation === 'rank' && request.population.tool === 'rota_work_forecast' && request.population.collection === 'atRisk');
   if (candidates.length !== 1 || candidates[0].verdict.kind !== 'grounded') return null;
   const { request, verdict: selected, entries: sourceEntries } = candidates[0];
   // Yalnızca başı gösterilen listede "bunlar" hem gösterilen satırlar hem bütün nüfus olabilir: eksik küme gönderge olarak saklanmaz.
@@ -2009,17 +2057,24 @@ function completedResultScope(turn, verdict, displayed = null) {
       .map((entry) => (entry.payload?.entity?.type === 'task' && entry.payload.entity.id === entry.args?.taskId ? entry.payload.entity.id : null)));
     return subjects.size === 1 && !subjects.has(null) ? taskResultScope({ type: 'task', taskIds: [...subjects] }) : null;
   }
+  const risk = tool === 'rota_work_forecast';
+  if (risk && (request[PARTIAL_HEAD] || entries.filter((entry) => entry.tool === tool).length !== 1)) return null;
+  const collection = risk ? 'atRisk' : 'tasks';
   const taskIds = new Set();
   // Satır sırası kullanıcının gördüğü sıradır: atfedilen kanıt sırası, kanıt içinde satır (sıralamada sıralama) sırası.
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   for (const entry of selected.citedIds.map((id) => byId.get(id))) {
-    if (!entry || entry.tool !== 'rota_task_search') continue;
+    if (!entry || entry.tool !== tool) continue;
     const evidence = requestEvidence(request, [entry], turn.context.today).get(entry.id);
     if (!evidence?.populationMatch || !evidence.dimensionsMatch) return null;
-    const rows = entry.payload?.data?.tasks || [];
+    const rows = entry.payload?.data?.[collection] || [];
     const indexes = request.operation === 'rank'
-      ? (rankedRowIndexes(request, entry.tool, entry.payload, 'tasks', 'tasks') || [])
+      ? (rankedRowIndexes(request, entry.tool, entry.payload, collection, collection) || [])
       : rows.map((_, index) => index);
+    // İstenen ilk N, tam okunan listeden kısaysa gösterge yalnızca gösterilen satırlardır.
+    if (risk && (!entry.payload.complete || entry.payload.truncated || !indexes.length && rows.length
+      || rows.length !== entry.payload.data.measuredDeliveries || rows.some((row) => !row.taskId)
+      || rows.length !== new Set(rows.map((row) => row.taskId)).size)) return null;
     // Geçmiş okuyucusu yalnız kanıtın kendi sırasındaki kesintisiz başı kabul eder.
     if (request[PARTIAL_HEAD] && indexes.some((index, i) => index !== i || !rows[index]?.taskId)) return null;
     for (const index of indexes) taskIds.add(rows[index]?.taskId);

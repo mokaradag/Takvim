@@ -126,6 +126,10 @@ export const Icons = {
   TextBrief: (p) => <Icon {...p} d='<path d="M4 9h16M4 15h9"/>' />,
   TextMedium: (p) => <Icon {...p} d='<path d="M4 6h16M4 12h16M4 18h9"/>' />,
   TextFull: (p) => <Icon {...p} d='<path d="M4 4.5h16M4 9.5h16M4 14.5h16M4 19.5h10"/>' />,
+  // Rapor yazarı seçenekleri: hız, denge, üst nitelik.
+  Bolt: (p) => <Icon {...p} d='<path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z"/>' />,
+  Scale: (p) => <Icon {...p} d='<path d="M12 3v17M7.5 20.5h9M4 6.5h16"/><path d="m6 6.5-3 7a3.2 3.2 0 0 0 6 0zM18 6.5l-3 7a3.2 3.2 0 0 0 6 0z"/>' />,
+  Gem: (p) => <Icon {...p} d='<path d="M7 3.5h10l4 6-9 11-9-11z"/><path d="M3 9.5h18M9.5 9.5 12 20l2.5-10.5L12 3.5z"/>' />,
   List: (p) => <Icon {...p} d='<path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/>' />,
   ListNumbers: (p) => <Icon {...p} d='<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 4.5 5.4 4v4M3.6 10.4c.4-1.1 2.6-1 2.4.4-.1.9-1.6 1.7-2.4 2.7H6.2M3.6 16h2.6l-1.6 1.8c2.6-.3 2 3-1 2" stroke-width="1.5"/>' />,
   Compass: (p) => <Icon {...p} d='<circle cx="12" cy="12" r="9"/><polygon points="15.6 8.4 13.3 13.3 8.4 15.6 10.7 10.7 15.6 8.4"/>' />,

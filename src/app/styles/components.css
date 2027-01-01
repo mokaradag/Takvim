@@ -219,6 +219,12 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
 :is(.date-range-filter, .tasks-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
   :is(.input, .searchable-select-trigger, .topbar-search, .date-input-shell, .btn) { min-height: 34px; }
 
+/* Simgeli seçimler süzgeç satırını ikinci satıra taşırmaz. */
+:is(.date-range-filter, .plan-toolbar, .team-toolbar) .seg > button {
+  gap: 5px;
+  padding-inline: 9px;
+}
+
 .date-range-filter-label {
   color: var(--text-muted);
   font-weight: 600;
@@ -286,6 +292,15 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-indicat
   margin: 0;
   background: none;
   cursor: pointer;
+}
+
+.range-input.has-origin {
+  --range-start: calc(var(--range-height) / 2 + (100% - var(--range-height)) * var(--range-origin));
+  --range-track:
+    linear-gradient(to right, transparent min(var(--range-start), var(--range-fill)), var(--range-tone) 0 max(var(--range-start), var(--range-fill)), transparent 0) border-box,
+    linear-gradient(to right, transparent calc(var(--range-start) - 1px), var(--control-border) 0 calc(var(--range-start) + 1px), transparent 0) border-box,
+    linear-gradient(var(--bg-hover), var(--bg-hover)) padding-box,
+    linear-gradient(var(--control-border), var(--control-border)) border-box;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -955,6 +970,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   color: var(--text);
   font: inherit;
 }
+.searchable-select-search > input::placeholder { color: var(--text-muted); opacity: 1; }
 .searchable-select-clear {
   flex: 0 0 auto;
   display: flex;

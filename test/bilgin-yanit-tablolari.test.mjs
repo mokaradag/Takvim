@@ -104,6 +104,24 @@ test('görev listesi takvime ve gecikme çubuğuna dönüşür; satırlar tarih 
   assert.deepEqual(turler(terminsiz), ['cubuk:bar'], 'terminsiz görev takvimde bir güne konmaz');
 });
 
+test('gecikebilecek teslimler görev satırıdır; uçtaki olasılık sütunu oran olarak kalır', () => {
+  const satirlar = [['Teslim', 'Termin', 'Gecikme olasılığı (%)'], ['Yük testi · ALT · Altyapı', '5 Aralık 2026', '>%99,99'], ['Belge · KAP · KAP TOOL', '1 Aralık 2026', '%42,5']];
+  const blocks = parse(tablo(...satirlar) + KAYNAK);
+  const { index } = answerSections(blocks).find((item) => item.sheet);
+  const table = readAnswerTable(blocks[index]);
+  assert.equal(table.rowKind, 'task');
+  assert.deepEqual(table.rows[0], { name: 'Yük testi', detail: 'ALT · Altyapı' });
+  assert.deepEqual(table.columns.map((column) => [column.kind, column.values]), [['date', ['2026-12-05', '2026-12-01']], ['percent', [99.99, 42.5]]]);
+  assert.ok(turler(satirlar).some((ad) => ad.startsWith('takvim')));
+});
+
+test('sınır değerli olasılık grafikte kesin sayıya dönüşmez; bütün değerler kesinse çubuk sunulur', () => {
+  const teslimler = (...oranlar) => [['Teslim', 'Termin', 'Gecikme olasılığı (%)'], ['Yük testi · ALT · Altyapı', '5 Aralık 2026', oranlar[0]], ['Belge · KAP · KAP TOOL', '1 Aralık 2026', oranlar[1]]];
+  assert.deepEqual(turler(teslimler('%80', '%42,5')), ['takvim:milestone', 'cubuk:bar']);
+  assert.deepEqual(turler(teslimler('>%99,99', '%42,5')), ['takvim:milestone']);
+  assert.deepEqual(turler(teslimler('%80', '<%0,01')), ['takvim:milestone']);
+});
+
 test('aynı adlı görevler grafikte bağlamlarıyla ayrılır', () => {
   const [takvim] = gorunumler([['Görev', 'Termin'], ['Test · ALT · Altyapı', '5 Aralık 2026'], ['Test · KAP · Kapı', '6 Aralık 2026']]);
   assert.deepEqual(takvim.spec.items.map((item) => item.label), ['Test · ALT · Altyapı', 'Test · KAP · Kapı']);

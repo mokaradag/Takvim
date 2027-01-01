@@ -5,9 +5,9 @@ import { GANTT_CPM_DATE_KEYS, GANTT_NUMERIC_KEYS, ganttColumnValue } from './gan
 
 /** Satırların gruplanışı. `yapi` yalnızca İş Dağılım Ağacı olan projede sunulur. */
 export const GANTT_GROUPINGS = Object.freeze([
-  Object.freeze({ id: 'yapi', label: 'Yapı' }),
-  Object.freeze({ id: 'proje', label: 'Proje' }),
-  Object.freeze({ id: 'sorumlu', label: 'Sorumlu' })
+  Object.freeze({ id: 'yapi', label: 'Yapı', icon: 'Hierarchy' }),
+  Object.freeze({ id: 'proje', label: 'Proje', icon: 'Briefcase' }),
+  Object.freeze({ id: 'sorumlu', label: 'Sorumlu', icon: 'User' })
 ]);
 
 /**

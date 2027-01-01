@@ -34,6 +34,7 @@ const ENTITY_ROWS = Object.freeze({
 const NON_ENTITY_KEYS = new Set(['other', 'unassigned', 'unresolved', 'undisclosed', 'none', 'no_unit']);
 
 const METRIC_TITLES = Object.freeze({
+  openNow: ['Öngörüye giren açık görevler', 'Open tasks in the forecast'], dueNext14Days: ['14 gün içinde terminli görevler', 'Tasks due within 14 days'],
   overdue: ['Gecikmiş görevler', 'Overdue tasks'], open: ['Açık görevler', 'Open tasks'], openTasks: ['Açık görevler', 'Open tasks'],
   done: ['Tamamlanan görevler', 'Completed tasks'], inProgress: ['Devam eden görevler', 'In-progress tasks'], todo: ['Yapılacak görevler', 'To-do tasks'],
   dueNext7Days: ['7 gün içinde terminli görevler', 'Tasks due within 7 days'], dueToday: ['Bugün terminli görevler', 'Tasks due today'],
@@ -89,6 +90,7 @@ export function metricTitle(field, locale = 'tr', scope = null) {
 
 /** Alan yolu kayıtlı bir görev nüfusu mu? */
 export function taskSetField(tool, field) {
+  if (tool === 'rota_work_forecast') return field === 'data.openNow' || field === 'data.dueNext14Days';
   return Boolean(TASK_SET_PATHS[tool]?.test(String(field)));
 }
 

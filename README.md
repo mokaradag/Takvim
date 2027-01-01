@@ -215,6 +215,7 @@ Türkçe ASCII düzenini, teknik tanımlayıcılar özgün yazımını korur.
 | Yetkilendirme ve atama kapsamı | [Yetkilendirme Modeli](docs/YETKILENDIRME-MODELI.md) |
 | WBS ve çalışma alanları | [İş Kırılım Yapısı](docs/IS-KIRILIM-YAPISI-VE-CALISMA-ALANLARI.md) |
 | Proje portföyü ve dizini | [Proje Portföyü](docs/PROJE-PORTFOYU-VE-DIZINI.md) |
+| Öngörü, senaryo ve iş dengeleme | [Karar Destek](docs/KARAR-DESTEK.md) |
 | Zamanlama, görev yaşam döngüsü ve baz plan | [Veri Modeli](docs/ZAMANLAMA-VERI-MODELI.md) · [Zamanlama](docs/ZAMANLAMA.md) · [CPM](docs/CPM.md) |
 | Etiketler ve tekrarlar | [Etiketler ve Tekrarlayan Görevler](docs/ETIKETLER-VE-TEKRARLAYAN-GOREVLER.md) |
 | Outlook | [Outlook Takvim Bağlantısı](docs/OUTLOOK-TAKVIM.md) |
