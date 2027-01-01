@@ -593,12 +593,15 @@ test('okuma bütçesi: kişi ve projeyi ayrı ölçülerle soran bölüm ile iki
       additionalRequests: [ongoru({ metrics: ['forecast.measured'], entities: projeler, bindings: bagla(['forecast.measured', 0], ['forecast.measured', 1]) }),
         ongoru({ operation: 'rank', metrics: ['task.lateProbability'], filters: { assignee: 'team' }, population: { tool: 'rota_work_forecast', collection: 'atRisk' }, rank: { metric: 'task.lateProbability', order: 'desc', limit: 3 } })] }
   };
+  const [, sirali] = planlar['iki proje'].additionalRequests;
+  planlar['iki proje, tek öngörü'] = { ...planlar['iki proje'], additionalRequests: [sirali], sinirlar: [[6, 'stop', 6]] };
+  planlar['iki proje, yalnız öngörü'] = { ...planlar['iki proje'], additionalRequests: [], sinirlar: [[6, 'stop', 6]] };
   for (const [ad, { sinirlar, ...plan }] of Object.entries(planlar)) for (const [maxTotalCalls, ...beklenen] of sinirlar) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
     inner.mock.timers.enable({ apis: ['Date'], now: NOW });
     createAiStack(inner, { sicil: lead, seed: decisionSupportSeed(TODAY) });
     const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify({ intent: 'rota', language: 'tr', ...plan }) }], finishReason: 'tool_calls' }) }, {
       messages: buildGroundedContext({ userContent: `İşlerim ve ${project.ProjectName} ile ${other.ProjectName} projeleri, ${kisi.DisplayName} nereye gidiyor?`, now: NOW }).messages,
-      previousAnalysis: normalizeAnalysisContext({ v: 2, scope: ad === 'iki proje' ? 'project' : 'person', focus: ['status'], subjects: ad === 'iki proje' ? projeler : [{ type: 'person', id: String(kisi.Sicil) }] }),
+      previousAnalysis: normalizeAnalysisContext({ v: 2, scope: ad.startsWith('iki proje') ? 'project' : 'person', focus: ['status'], subjects: ad.startsWith('iki proje') ? projeler : [{ type: 'person', id: String(kisi.Sicil) }] }),
       catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: lead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
     });
     assert.deepEqual([result.finishReason, result.stats.attempted], beklenen, result.text);

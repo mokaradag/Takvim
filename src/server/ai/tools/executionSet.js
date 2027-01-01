@@ -406,10 +406,13 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
       expanded = expand(reserve);
       ({ parts: analysisParts, kept, merged } = merge(expanded));
     }
-    // Birden çok varlığın paylaşılan öngörüsü varlık başına okunur: kesin bütçeye sığmayan plan için yer, istek sayısına dek büyür.
-    while (reserve > 0 && reserve < kept.length && !optionalFits([...analysisParts, ...kept])) {
-      reserve += 1;
-      expanded = expand(reserve);
+    // Birden çok varlığın öngörüsü varlık başına okunur: açık istekler kesin bütçeye sığana dek yer büyür. Daha çok yer bir kapsamı
+    // okumasız bırakacaksa durulur; kesin bütçe denetimi öncelik sorar.
+    for (let wider = reserve + 1; kept.length && wider < ANALYSIS_LIMITS.maxParts && !optionalFits([...analysisParts, ...kept]); wider += 1) {
+      try { expanded = expand(wider); } catch (error) {
+        if (error?.code !== TOOL_ERROR_CODES.INVALID_ARGUMENTS) throw error;
+        break;
+      }
       ({ parts: analysisParts, kept, merged } = merge(expanded));
     }
     const sections = [...analysisParts, ...kept];

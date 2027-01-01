@@ -482,10 +482,11 @@ async function revalidateEntry(entry, deps, signal) {
   // 4I-E1: ek kaynak bağı Rota sorgusundan önce ve sorgusuz denetlenir.
   if (entry.kaynak && !sourceBindingLive(entry.kaynak, entry.sicil, deps)) return 'kaynak';
   try {
-    const disclosure = entry.gorunurluk;
-    if (!disclosure) return 'yetki';
     const unchanged = entry.kayitlarDegisti ? false : await evidenceUnchanged(entry, deps, signal);
     signal?.throwIfAborted();
+    // Karşılaştırma sürerken depodan düşen taslağın nedenini `requireValid` bildirir; yeni sorgu açılmaz.
+    const disclosure = entry.gorunurluk;
+    if (!disclosure) return 'yetki';
     if (!await deps.evidenceVisible({ disclosure, sicil: entry.sicil, now: entry.veriAniDate, signal, ...deps.toolContext })) return 'yetki';
     if (!entry.kayitlarDegisti) entry.kayitlarDegisti = unchanged === null ? null : !unchanged;
     signal?.throwIfAborted();

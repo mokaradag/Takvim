@@ -2370,13 +2370,15 @@ export async function isReportEvidenceVisible({
         if (await turn.sql(deadline.signal, (executor) => readHiddenTaskCount(executor, scope, chunk))) return false;
       }
       // Eski projenin denetim kayıtları okuma erişimiyle okunur; kapananların kayıtları olmadan sonuç değişiyorsa taslak kapanır.
-      const closed = new Set(disclosure.formerProjects.projectIds);
+      // Raporun tam görünen projelerinin açık olduğu yukarıda doğrulandı.
+      const verified = new Set(disclosure.projects.filter(({ rank }) => rank > PROJECT_ACCESS_RANK.PARTIAL).map(({ projectId }) => projectId));
+      const closed = new Set(disclosure.formerProjects.projectIds.filter((projectId) => !verified.has(projectId)));
       const readable = [...closed].filter((projectId) => projectRank(scope, projectId) >= PROJECT_ACCESS_RANK.READ);
       for (let start = 0; start < readable.length; start += VISIBILITY_CHUNK) {
         const ids = readable.slice(start, start + VISIBILITY_CHUNK);
         for (const row of await turn.sql(deadline.signal, (executor) => readReportProjectsBySelectors(executor, scope, ids))) closed.delete(canonicalActualId(row.ProjectId));
       }
-      if (disclosure.formerProjects.dependsOn(closed)) return false;
+      if (closed.size && disclosure.formerProjects.dependsOn(closed)) return false;
       const unitTasks = disclosure.projectUnitTaskIds ?? [];
       for (let offset = 0; offset < unitTasks.length; offset += VISIBILITY_CHUNK) {
         const chunk = unitTasks.slice(offset, offset + VISIBILITY_CHUNK);

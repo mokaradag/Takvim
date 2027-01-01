@@ -430,7 +430,7 @@ test('yeniden doğrulama: taslağın süresi karşılaştırma sürerken dolarsa
       const result = await buildExecutiveReportEvidence(options);
       removeStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, 'suresi_doldu');
       return result;
-    } };
+    }, async evidenceVisible() { throw new Error('Düşen taslak için görünürlük sorgulanmamalıdır.'); } };
     await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps: expiring }), 'STUDIO_DRAFT_EXPIRED');
   });
 });
@@ -643,6 +643,48 @@ test('yeniden doğrulama: birlikte çıkarıldığında sonucu değiştirmeyen i
     const request = { ...KUZEY_RAPORU.istek, rapor_turu: 'ozel', donem: { baslangic: '2026-10-10', bitis: '2026-11-08' } };
     const sonuc = await buildExecutiveReportEvidence({ request, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
     assert.deepEqual([[MELTEM], [PUSULA], [MELTEM, PUSULA]].map((kapanan) => bagliMi(sonuc, ...kapanan)), [true, false, false]);
+  });
+});
+
+test('eski proje kayıtları: yalnızca sonucu değiştirebilecek görevler saklanır ve aynı projeler kapalıyken hesap yinelenmez', async () => {
+  const { formerProjectRecords } = await import('../src/server/ai/report/reportTaskHistory.js');
+  const [ESKI, DIGER] = [REPORT_BENCH_PROJECTS.PUSULA, REPORT_BENCH_PROJECTS.MELTEM];
+  let okunan = 0;
+  const notlar = [{ id: 'N1', _taskId: 'g1', surum_tipi: 'guncel', kayit_zamani: '2026-10-20T09:00:00.000Z', get metin() { okunan += 1; return 'İş tamamlandı.'; } }];
+  const kur = ({ gun, charts = { stock: true, due: true }, notes = [], reopen = false }) => formerProjectRecords({
+    tasks: [{ task: { id: 'g1', code: 'G-1', status: 'planned', createdDay: '2026-10-01', targetFinish: '2026-10-25', updatedAt: null }, completed: null, counted: [false], notes, evidenceId: 'K1',
+      records: [{ at: `${gun}T09:00:00.000Z`, auditId: 1, formerProjectId: ESKI, completion: false, reopen, target: !reopen, before: reopen ? null : '2026-10-12' }] }],
+    charts, baslangic: '2026-10-10', days: ['2026-10-10', '2026-10-15', '2026-10-20'], snapshotDay: '2026-10-22', period: { baslangic: '2026-10-10', bitis: '2026-10-20' }
+  });
+  const egrili = kur({ gun: '2026-10-16' });
+  assert.deepEqual([egrili.projectIds, egrili.dependsOn(new Set([ESKI])), egrili.dependsOn(new Set([DIGER]))], [[ESKI], true, false]);
+  assert.deepEqual(kur({ gun: '2026-10-16', charts: { stock: false, due: false } }).projectIds, [], 'eğri ve not yoksa hedef geçmişi saklanmaz');
+  const notlu = kur({ gun: '2026-10-21', charts: { stock: false, due: false }, notes: notlar, reopen: true });
+  assert.equal(notlu.dependsOn(new Set([ESKI])), true);
+  const ilk = okunan;
+  assert.deepEqual([notlu.dependsOn(new Set([ESKI])), ilk > 0, okunan], [true, true, ilk]);
+});
+
+test('yeniden doğrulama: rapor kapsamında açık olduğu doğrulanan eski proje için ikinci kez sorgu açılmaz', async () => {
+  const { KUZEY, PUSULA } = REPORT_BENCH_PROJECTS;
+  await withStudioStack({ seed: pusulaKaydi('2026-11-06', REPORT_BENCH_TASKS.KZY_SAHA_TEST, { TargetFinish: '2026-11-04' }, { TargetFinish: '2026-11-25' }) }, async ({ deps }) => {
+    const say = async (kimlikler) => {
+      const { serverContext: { disclosure } } = await buildExecutiveReportEvidence({ request: { ...KUZEY_RAPORU.istek, kapsam: { tur: kimlikler.length > 1 ? 'projeler' : 'proje', kimlikler } }, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
+      assert.deepEqual(disclosure.formerProjects.projectIds, [PUSULA]);
+      let sorgu = 0;
+      const getPool = async () => {
+        const pool = await getSqlPool();
+        return { request() {
+          const request = pool.request();
+          const query = request.query.bind(request);
+          request.query = (text) => { sorgu += String(text).includes('report-project-selectors'); return query(text); };
+          return request;
+        } };
+      };
+      assert.equal(await isReportEvidenceVisible({ disclosure, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now(), getPool }), true);
+      return sorgu;
+    };
+    assert.deepEqual([await say([KUZEY]), await say([KUZEY, PUSULA])], [2, 1]);
   });
 });
 
