@@ -528,6 +528,8 @@ test('yeniden doğrulama: eğrinin okuduğu eski proje kapanınca taslak geçers
   for (const [ad, kayitlar, bilesenler, kalir] of [
     ['termini eski projede değişmiş', [['2026-11-06', PUSULA, termin]], true, false],
     ['eski projede yeniden açılmış', [['2026-11-03', PUSULA, durum.toReversed()], ['2026-11-06', PUSULA, durum]], true, false],
+    ['dönemden önce eski projede kapanıp dönemde yeniden açılmış', [['2026-10-20', PUSULA, durum.toReversed()], ['2026-11-06', KUZEY, durum]], true, false],
+    ['dönemden önce kapanıp yeniden açılmış', [['2026-10-15', PUSULA, durum.toReversed()], ['2026-10-20', KUZEY, durum]], true, true],
     ['dönemden önce değişmiş', [['2026-10-20', PUSULA, termin]], true, true],
     ['kendi projesinde değişmiş', [['2026-11-06', KUZEY, termin]], true, true],
     ['grafiksiz rapor', [['2026-11-06', PUSULA, termin]], false, true]

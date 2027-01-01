@@ -447,14 +447,20 @@ test('öngörüyü paylaşan bölümün varlık özelliği için yaptığı ek o
   const { toolCatalogForModel } = await import('../src/server/ai/tools/toolRegistry.js');
   const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
   const project = SEED.projects.find((row) => row.LeadSicil === projectLead);
-  const bolum = (metrics) => ({ operation: 'value', metrics, entities: [{ type: 'project', id: project.ProjectId }], population: { tool: 'rota_work_forecast' } });
-  const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now']), additionalRequests: [bolum(['forecast.measured', 'project.code'])] };
-  for (const [maxTotalCalls, expected] of [[2, ['clarification', 0]], [3, ['stop', 3]]]) await t.test(`${maxTotalCalls} okuma`, async (inner) => {
+  const [bagli, adla] = [{ type: 'project', id: project.ProjectId }, { type: 'project', text: project.ProjectName }];
+  // Ad araması proje kodunu taşır, etiketlerini taşımaz: etiketler için bir okuma daha gerekir.
+  for (const [ad, varlik, ozellik, maxTotalCalls, expected] of [
+    ['bağlı proje', bagli, 'project.code', 2, ['clarification', 0]], ['bağlı proje', bagli, 'project.code', 3, ['stop', 3]],
+    ['adla kod', adla, 'project.code', 2, ['clarification', 0]], ['adla kod', adla, 'project.code', 3, ['stop', 3]],
+    ['adla etiket', adla, 'project.tags', 3, ['clarification', 0]], ['adla etiket', adla, 'project.tags', 4, ['stop', 4]]
+  ]) await t.test(`${ad}, ${maxTotalCalls} okuma`, async (inner) => {
+    const bolum = (metrics) => ({ operation: 'value', metrics, entities: [varlik], population: { tool: 'rota_work_forecast' } });
+    const plan = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['forecast'] }, request: bolum(['forecast.now']), additionalRequests: [bolum(['forecast.measured', ozellik])] };
     inner.mock.timers.enable({ apis: ['Date'], now: NOW });
     createAiStack(inner, { sicil: projectLead, seed: decisionSupportSeed(TODAY) });
     const result = await runGroundedTurn({ signal: new AbortController().signal, round: async () => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' }) }, {
-      messages: buildGroundedContext({ userContent: 'İşlerim ve bu proje nereye gidiyor?', now: NOW }).messages,
-      previousAnalysis: normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: [{ type: 'project', id: project.ProjectId }] }),
+      messages: buildGroundedContext({ userContent: varlik.id ? 'İşlerim ve bu proje nereye gidiyor?' : `İşlerim ve ${project.ProjectName} projesi nereye gidiyor?`, now: NOW }).messages,
+      previousAnalysis: varlik.id ? normalizeAnalysisContext({ v: 2, scope: 'project', focus: ['status'], subjects: [{ type: 'project', id: project.ProjectId }] }) : null,
       catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: projectLead, now: NOW }), limits: { ...TOOL_LIMITS, maxTotalCalls }, onText: async () => {}
     });
     assert.deepEqual([result.finishReason, result.stats.attempted], expected, result.text);

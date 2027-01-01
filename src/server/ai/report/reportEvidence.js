@@ -1848,9 +1848,18 @@ export async function buildExecutiveReportEvidence({
           ...series(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day))
         ]);
       }
-      // Eğriler, görev eski projesindeyken yazılmış kayıtları da okuduysa o projenin görünürlüğüne de dayanır.
+      // Eğriler, görev eski projesindeyken yazılmış kayıtları da okuduysa o projenin görünürlüğüne de dayanır. Dönem içinde
+      // yeniden açılan ya da bitiş günü yazılmamış görevin kapanışı, dönemden önce olsa da ilk günlerin sayısını belirler.
+      const undated = new Set(visibleTasks.filter((task) => task.status === 'done' && !completedDay(task)).map((task) => task.id));
+      const closingDay = (taskId) => {
+        const [closed, reopened] = closedBetween.get(taskId) ?? [];
+        return reopened > baslangic ? closed : undated.has(taskId) ? finishedDays.get(taskId) : null;
+      };
       if (chartMetrics.length) {
-        for (const { formerProjects } of transitions.values()) for (const { at, projectId } of formerProjects) if (auditDay(at) > baslangic) formerProjectIds.add(projectId);
+        for (const { taskId, formerProjects } of transitions.values()) {
+          const closing = closingDay(taskId);
+          for (const { at, projectId } of formerProjects) if (auditDay(at) > baslangic || auditDay(at) === closing) formerProjectIds.add(projectId);
+        }
       }
     }
 
