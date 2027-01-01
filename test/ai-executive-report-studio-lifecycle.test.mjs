@@ -14,7 +14,7 @@ import { executiveReportBenchmarkSeed, REPORT_BENCH_PROJECTS, REPORT_BENCH_TASKS
 import { WEEKLY_TEAM_LEADER, WEEKLY_TEAM_NOW, weeklyTeamReportSeed } from './helpers/weeklyTeamReportScenario.mjs';
 import { AI_ERROR_CODES } from '../src/domain/ai/aiErrorCatalog.js';
 import { validateModelRegistry } from '../src/domain/ai/aiModelRegistry.js';
-import { REPORT_EVIDENCE_TIMEOUT_MS } from '../src/domain/ai/report/reportRequest.js';
+import { REPORT_EVIDENCE_TIMEOUT_MS, REPORT_TREND_MEASURES } from '../src/domain/ai/report/reportRequest.js';
 
 const { getSqlPool } = await import('../src/server/db/pool.js');
 const svc = await import('../src/server/ai/report/reportStudioService.js');
@@ -610,6 +610,23 @@ test('yeniden doğrulama: eski projedeki açılış kaydı nottaki çelişkiyi �
       assert.equal(serverContext.disclosure.projects.some(({ projectId }) => projectId === REPORT_BENCH_PROJECTS.PUSULA), bagli);
     });
   }
+});
+
+test('yeniden doğrulama: eski projedeki erteleme eğrinin çizilen günlerinde sayıyı değiştirmiyorsa o proje denetime girmez', async () => {
+  const { KZY_SAHA_TEST: TaskId } = REPORT_BENCH_TASKS;
+  const bagli = [];
+  // 30 günlük eğri üç günde bir çizilir; termin her denemede bir gün ertelenir, yalnızca biri çizilen güne denk gelir.
+  for (const gun of [13, 14, 15]) {
+    const seed = pusulaKaydi(`2026-10-${gun + 1}`, TaskId, { TargetFinish: `2026-10-${gun}` }, { TargetFinish: `2026-10-${gun + 1}` });
+    Object.assign(seed.tasks.find((row) => row.TaskId === TaskId), { TargetFinish: `2026-10-${gun + 1}`, CreatedAt: '2026-10-01T07:00:00.000Z' });
+    await withStudioStack({ seed }, async ({ deps }) => {
+      const request = { ...KUZEY_RAPORU.istek, rapor_turu: 'ozel', donem: { baslangic: '2026-10-10', bitis: '2026-11-08' } };
+      const { evidencePackage, serverContext } = await buildExecutiveReportEvidence({ request, componentMeasures: true, sicil: REPORT_BENCH_USERS.YONETICI, now: deps.now() });
+      assert.ok(evidencePackage.kanitlar.some(({ olcu }) => olcu === REPORT_TREND_MEASURES.termin));
+      bagli.push(serverContext.disclosure.projects.some(({ projectId }) => projectId === REPORT_BENCH_PROJECTS.PUSULA));
+    });
+  }
+  assert.equal(bagli.filter(Boolean).length, 1, JSON.stringify(bagli));
 });
 
 test('yeniden doğrulama: herkes aynı birimdeyse birim tablosu kurulmaz ve kimlikleri gizleyen projeye taşınan görev taslağı geçersiz kılmaz', async () => {

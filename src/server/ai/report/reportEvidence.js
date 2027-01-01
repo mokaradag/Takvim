@@ -1886,7 +1886,10 @@ export async function buildExecutiveReportEvidence({
         ]);
       }
       if (days.length && until(completions, days.at(-1)) === totalCompletedInPeriod) {
-        chartOutcomes.set(REPORT_TREND_MEASURES.termin, (task, entry) => dueDay(task, historyOf(task, entry)));
+        chartOutcomes.set(REPORT_TREND_MEASURES.termin, (task, entry) => {
+          const due = [dueDay(task, historyOf(task, entry))];
+          return days.map((day) => until(due, day));
+        });
         chartMetrics.push([
           ...series(REPORT_TREND_MEASURES.termin, activityScopeFields, baslangic, (day) => until(dueDays, day)),
           ...series(REPORT_TREND_MEASURES.tamamlanan, activityScopeFields, baslangic, (day) => until(completions, day))
