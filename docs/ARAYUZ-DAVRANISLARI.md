@@ -727,7 +727,7 @@ okur, düzeltir ve gönderir. Mikrofon yalnız model kaydında konuşmayı yazı
 | Kayıt | "Dinliyorum", geçen süre ve gerçek ses düzeyinin çizimi; son 20 saniyede kalan süre | **Bitir**, **Vazgeç**; 2 dakikada kendiliğinden biter |
 | Çeviri | "Yazıya çevriliyor" ve seçili çizimin bekleme hareketi | **Vazgeç** isteği sunucuda da keser |
 | Tamam | "Metin eklendi"; pencere kapanır, imleç eklenen metnin sonundadır | — |
-| Hata | Ne olduğu ve ne yapılabileceği | Yeniden denemek işe yarayabilecekse kayıt durur ve **Yeniden dene** aynı kaydı gönderir; yaramayacaksa (ör. yetki, boyut sınırı) düğme yoktur. **Kapat** taslağa döner |
+| Hata | Ne olduğu ve ne yapılabileceği | **Yeniden dene**, geçici bir gönderim hatasında duran kaydı yeniden gönderir; kayıt alınamadıysa ya da konuşma duyulmadıysa mikrofonu yeniden açar. Yetki ya da boyut sınırı gibi kalıcı hatada düğme yoktur. **Kapat** taslağa döner |
 
 - Metin imlecin olduğu yere girer; yeniden açılan taslakta imleç sondadır. Kayıt sürerken taslak değiştiyse metin sona eklenir. Seçili metin dahil taslaktan hiçbir şey silinmez, gerekirse
   araya boşluk konur. Vazgeçince ve hatada taslak olduğu gibi kalır. Tarayıcının **geri al** komutu eklenen metni geri almaz.
