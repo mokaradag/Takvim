@@ -7,7 +7,7 @@ import { ASSISTANT_MODES, assistantModeLabel, normalizeAssistantMessageText } fr
 import { keyboardOwnedElsewhere } from '../../../hooks/useModalFocusTrap.js';
 import { composerKeyAction } from './assistantInteraction.js';
 import { characterCountLabel } from './assistantPresentation.js';
-import { insertTranscript, VoiceButton, VoiceLayer } from './voice/VoiceInput.jsx';
+import { followTranscript, insertTranscript, VoiceButton, VoiceLayer } from './voice/VoiceInput.jsx';
 
 /**
  * Yazma alanı: ileti kutusu ve aynı yüzeydeki tek etiket. Etiket yanıtın neye
@@ -19,7 +19,8 @@ import { insertTranscript, VoiceButton, VoiceLayer } from './voice/VoiceInput.js
  * ileti gönderilmez.
  *
  * `voice` verilirse mikrofon düğmesi çizilir. Konuşmanın metni imlecin yerine eklenir ve hiçbir zaman kendiliğinden
- * gönderilmez; odak düzenleme için yazma alanına döner.
+ * gönderilmez; odak düzenleme için yazma alanına döner. Eklenen metin taslakta durdukça gönderin yanındaki silgi onu
+ * siler, kullanıcının önüne ve ardına yazdığına dokunmaz. `draftKey` taslağın hangi konuşmaya ait olduğunu söyler.
  */
 
 const INSERTED_HINT = 'Metin eklendi. Göndermeden önce düzenleyebilirsiniz.';
@@ -166,6 +167,7 @@ export function AssistantComposer({
   placeholder = 'Bilgin’e sorun',
   formRef,
   inputRef,
+  draftKey = null,
   voice = null
 }) {
   const inputId = useId();
@@ -173,10 +175,12 @@ export function AssistantComposer({
   const keyboardId = useId();
   const counterId = useId();
   const boxRef = useRef(null);
+  const micRef = useRef(null);
   // Eklemenin yeri ve o yerin ait olduğu taslak; `done`, kapanışta imlecin eklenen metnin sonuna konacağını söyler.
   const insertionRef = useRef({ at: 0, draft: '', done: false });
-  // Ekleme ipucu yalnızca metnin eklendiği taslak ekrandayken geçerlidir; konuşma değişirse görünmez.
-  const [insertedDraft, setInsertedDraft] = useState(null);
+  // Sesle yazılanın taslaktaki yeri; yalnızca ait olduğu konuşmanın o taslağında geçerlidir.
+  const [lastDictated, setDictated] = useState(null);
+  const dictated = lastDictated?.key === draftKey && lastDictated.draft === value ? lastDictated : null;
   // Açık pencere, açıldığı andaki ayarla sürer; hazırlık bilgisi yenilense de kayıt kesilmez.
   const [activeVoice, setActiveVoice] = useState(null);
   const [storedHint, setHint] = useState(null);
@@ -188,7 +192,7 @@ export function AssistantComposer({
   const overLimit = normalizedLength > maxChars;
   // "Yanıt sürerken gönderilemez" yalnızca yanıt sürerken geçerlidir; eklenen metin sınırı aştıysa önemli olan sınırdır.
   const hint = (storedHint === BUSY_HINT && !generating)
-    || (storedHint === INSERTED_HINT && (overLimit || disabled || value !== insertedDraft)) ? null : storedHint;
+    || (storedHint === INSERTED_HINT && (overLimit || disabled || !dictated)) ? null : storedHint;
   const blank = !normalizedValue;
   const submissionEnabled = !disabled && !submitDisabled && !generating;
   const canSubmit = submissionEnabled && !blank && !overLimit;
@@ -225,19 +229,30 @@ export function AssistantComposer({
   };
 
   const openVoice = () => {
+    // Kapanan pencere henüz sönüyorsa eklemenin yeri hâlâ ona aittir.
+    if (activeVoice) return;
     const { selectionStart, selectionEnd, selectionDirection } = inputRef.current;
     insertionRef.current = { at: selectionDirection === 'backward' ? selectionStart : selectionEnd, draft: value, done: false };
     setHint(null);
     setActiveVoice(voice);
   };
   const addTranscript = (text) => {
-    const { at, draft } = insertionRef.current;
+    const { draft } = insertionRef.current;
     // Kayıt sürerken taslak değiştiyse (ör. reddedilen soru geri geldi) eski yer ona ait değildir: metin sona eklenir.
-    const next = insertTranscript(value, text, value === draft ? at : undefined);
+    const at = value === draft ? insertionRef.current.at : value.length;
+    const next = insertTranscript(value, text, at);
     insertionRef.current = { at: next.caret, draft: next.value, done: true };
     onChange(next.value);
-    setInsertedDraft(next.value);
+    // Öncekinin içine ya da ucuna eklenen söz onunla birlikte temizlenir.
+    const { start, end } = dictated && at >= dictated.start && at <= dictated.end ? dictated : { start: at, end: at };
+    setDictated({ key: draftKey, draft: next.value, start, end: end + next.value.length - value.length });
     setHint(INSERTED_HINT);
+  };
+  const clearTranscript = () => {
+    onChange(value.slice(0, dictated.start) + value.slice(dictated.end));
+    setDictated(null);
+    setHint(null);
+    inputRef.current.focus();
   };
   // Metin eklendiyse odak yazma alanında, imleç eklenen metnin sonundadır; vazgeçilirse odak tuzağı mikrofona döner.
   // Pencerenin kendi odak tuzağı kalktıktan sonra çalışır; üstte açılmış başka bir yüzeyin odağı alınmaz.
@@ -246,11 +261,11 @@ export function AssistantComposer({
     const node = inputRef?.current;
     if (activeVoice || !done) return;
     insertionRef.current.done = false;
-    if (!node || node.disabled || keyboardOwnedElsewhere()) return;
+    if (!node) return;
     node.setSelectionRange(at, at);
-    node.focus();
+    if (!node.disabled && !keyboardOwnedElsewhere()) node.focus();
   }, [activeVoice, inputRef]);
-  const voiceButton = (props) => <VoiceButton {...props} open={Boolean(activeVoice)} disabled={disabled} onClick={openVoice} />;
+  const voiceButton = (props) => <VoiceButton {...props} ref={micRef} open={Boolean(activeVoice)} disabled={disabled} onClick={openVoice} />;
   // Mikrofon gönderin yerindeyken alan boşsa yuvada o, yazı varsa gönder düğmesi durur.
   const sharedSlot = voice?.entry === 'yuva' && blank && !generating;
 
@@ -301,7 +316,10 @@ export function AssistantComposer({
           aria-describedby={`${hintId} ${counterId} ${keyboardId}`}
           enterKeyHint={canSubmit ? 'send' : undefined}
           onChange={(event) => {
-            onChange(event.target.value);
+            const next = event.target.value;
+            const place = dictated && followTranscript(dictated, value, next);
+            setDictated(place && { key: draftKey, draft: next, ...place });
+            onChange(next);
             setHint(null);
           }}
           onKeyDown={onKeyDown}
@@ -324,6 +342,11 @@ export function AssistantComposer({
             {counter && !overLimit ? counter : null}
           </span>
           {voice && voice.entry !== 'etiket' && voiceButton({ prominent: sharedSlot })}
+          {dictated && (
+            <button type="button" className="voice-clear" aria-label="Sesle yazılanı temizle" title="Sesle yazılanı temizle" disabled={disabled} onClick={clearTranscript}>
+              <Icons.Eraser size={18} aria-hidden="true" />
+            </button>
+          )}
           {/* Gönder ile Durdur aynı boyutta ve aynı sabit yuvada yer değiştirir. */}
           <span className={`rota-assistant-composer-action${voice?.entry === 'yuva' ? ' voice-slot' : ''}`} hidden={sharedSlot}>
             {generating ? (
@@ -344,7 +367,7 @@ export function AssistantComposer({
       </p>
       <span id={keyboardId} className="sr-only">{submissionEnabled ? 'Enter gönderir, Shift+Enter yeni satır ekler.' : 'Gönderim şu anda kapalı. Shift+Enter yeni satır ekler.'}</span>
       {dataEnabled && dataUnavailableMessage && <p className="rota-assistant-composer-note" role="status">{dataUnavailableMessage}</p>}
-      {activeVoice && <VoiceLayer voice={activeVoice} anchorRef={boxRef} appends={!blank} onText={addTranscript} onClosed={() => setActiveVoice(null)} />}
+      {activeVoice && <VoiceLayer voice={activeVoice} anchorRef={boxRef} returnRef={micRef} appends={!blank} onText={addTranscript} onClosed={() => setActiveVoice(null)} />}
     </form>
   );
 }

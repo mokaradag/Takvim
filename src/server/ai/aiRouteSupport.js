@@ -16,6 +16,8 @@ import { AiError, isAiError } from './aiErrors.js';
 
 const NO_STORE = Object.freeze({ 'cache-control': 'no-store' });
 const MAX_BODY_BYTES = 8192;
+/** Gövde tamponunun ilk boyu; dolunca iki katına, en çok gövde sınırına büyür. */
+const BODY_BUFFER_BYTES = 16 * 1024;
 
 export function aiJson(body, { status = 200 } = {}) {
   return Response.json(body, { status, headers: NO_STORE });
@@ -49,6 +51,8 @@ const requestMediaType = (request) => (request.headers.get('content-type') ?? ''
  * `signal.reason` fırlatılır. İstemcinin gövde gönderirken bağlantıyı kesmesi iç
  * hata değil, kararlı bir istek sonucudur. `contentRejection` verilirse gövde
  * yalnızca boş olabilir: ilk baytta o nedenle reddedilir.
+ *
+ * Parçalar geldikçe tek tampona kopyalanır: bellek gövdenin boyuyla artar, istemcinin onu kaç parçaya böldüğüyle değil.
  */
 async function readBoundedBody(request, { maxBytes, signal, contentRejection = null }) {
   signal?.throwIfAborted();
@@ -62,7 +66,7 @@ async function readBoundedBody(request, { maxBytes, signal, contentRejection = n
     void reader.cancel().catch(() => {});
     return invalidBody(reason);
   };
-  const chunks = [];
+  let buffer = Buffer.allocUnsafe(Math.min(maxBytes, BODY_BUFFER_BYTES));
   let total = 0;
   try {
     for (;;) {
@@ -79,15 +83,21 @@ async function readBoundedBody(request, { maxBytes, signal, contentRejection = n
       if (done) break;
       if (!value.byteLength) continue;
       if (contentRejection) throw refuse(contentRejection);
-      total += value.byteLength;
-      if (total > maxBytes) throw refuse('BODY_TOO_LARGE');
-      chunks.push(value);
+      const end = total + value.byteLength;
+      if (end > maxBytes) throw refuse('BODY_TOO_LARGE');
+      if (end > buffer.length) {
+        const larger = Buffer.allocUnsafe(Math.min(maxBytes, Math.max(end, buffer.length * 2)));
+        buffer.copy(larger, 0, 0, total);
+        buffer = larger;
+      }
+      buffer.set(value, total);
+      total = end;
     }
   } finally {
     signal?.removeEventListener('abort', onAbort);
     reader.releaseLock();
   }
-  return Buffer.concat(chunks);
+  return buffer.subarray(0, total);
 }
 
 /**

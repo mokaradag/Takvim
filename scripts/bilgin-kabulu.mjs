@@ -1028,6 +1028,10 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   assert.ok(await panel(page).isVisible());
   await page.waitForTimeout(300);
   assert.equal(await alan(page).inputValue(), `${SOZ} Yalnızca açık olanlar.`, 'Vazgeçilen kaydın geç dökümü taslağa girmemeli.');
+  await page.locator('.voice-clear').click();
+  assert.equal(await alan(page).inputValue(), '', 'Silgi sesle yazılanı siler.');
+  assert.ok(await alan(page).evaluate((el) => document.activeElement === el));
+  assert.equal(await page.locator('.voice-clear').count(), 0);
   await alan(page).fill(`${SOZ} Düzenlendi.`);
   assert.equal(await turSayisi(page), 0, 'Hiçbir adım ileti göndermemeli.');
   await page.evaluate((adimlar) => { window.__akis = adimlar; }, [kabul, { metin: 'Sentetik yanıt.' }, { ...bitti, kanit: null, rota: false }]);

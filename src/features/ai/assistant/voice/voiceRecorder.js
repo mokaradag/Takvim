@@ -1,8 +1,8 @@
 import { encodeSpeechWav, SPEECH_INPUT } from '../../../../domain/ai/speechInput.js';
-import { BUCKET_MS, levelOf, SPEECH_LEVEL } from './voiceSignal.js';
+import { BUCKET_MS, levelOf, MIN_SPEECH_MS, SPEECH_LEVEL } from './voiceSignal.js';
 
-/** Fare tıklaması ya da öksürük konuşma değildir: en az bu kadar sesli bölüm aranır. */
-const MIN_SPEECH_BUCKETS = 4;
+/** Kaydedicinin ses parçalarını verme aralığı. */
+const PART_MS = 1000;
 /** Baştaki ve sondaki sessizliğin üst düzeyi; konuşmanın çevresinde bırakılan pay. */
 const EDGE_LEVEL = 0.05;
 const EDGE_BUCKETS = 8;
@@ -15,9 +15,10 @@ export function canRecord() {
 /**
  * Mikrofonu açar ve kaydı başlatır. Ses yalnızca bu sekmenin belleğindedir. `onEnded`, mikrofon kayıt sürerken
  * kesilirse (ör. çıkarılan kulaklık) çağrılır; o ana kadarki ses `stop()` ile yine alınır. Kaydedicinin kendisi hata
- * verdiyse elde kalan ses eksik olabilir: `stop()` onu vermez, hata fırlatır.
+ * verdiyse elde kalan ses eksik olabilir: `stop()` onu vermez, hata fırlatır. `onPart` her ses parçasında çağrılır:
+ * arka plandaki sekmede geciken sayfa zamanlayıcısından bağımsız bir saattir.
  */
-export async function openRecorder({ onEnded }) {
+export async function openRecorder({ onEnded, onPart }) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   });
@@ -37,7 +38,7 @@ export async function openRecorder({ onEnded }) {
     const samples = new Float32Array(analyser.fftSize);
     const recorder = new MediaRecorder(stream);
     const parts = [];
-    recorder.addEventListener('dataavailable', ({ data }) => parts.push(data));
+    recorder.addEventListener('dataavailable', ({ data }) => { parts.push(data); onPart(); });
     let failed = false;
     const ended = new Promise((resolve) => {
       recorder.addEventListener('stop', resolve, { once: true });
@@ -45,10 +46,11 @@ export async function openRecorder({ onEnded }) {
     });
     let stopping = false;
     void ended.then(() => { if (!stopping) onEnded(); });
-    recorder.start();
+    recorder.start(PART_MS);
     return {
-      /** O andaki ses düzeyi (0–1). */
+      /** O andaki ses düzeyi (0–1); ses bağlamı askıdaysa çözümleyici yalnızca sıfır verir ve ölçüm yoktur (`null`). */
       read() {
+        if (context?.state !== 'running') return null;
         analyser.getFloatTimeDomainData(samples);
         return levelOf(samples);
       },
@@ -85,7 +87,7 @@ export function trimSilence(samples) {
     if (first < 0) first = bucket;
     last = bucket;
   }
-  if (spoken < MIN_SPEECH_BUCKETS) return null;
+  if (spoken * BUCKET_MS < MIN_SPEECH_MS) return null;
   return samples.subarray(Math.max(0, first - EDGE_BUCKETS) * size, (last + 1 + EDGE_BUCKETS) * size);
 }
 

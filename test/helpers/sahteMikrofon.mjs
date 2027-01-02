@@ -4,8 +4,8 @@
  */
 import { konusmaOrnekleri } from './konusmaKaydi.mjs';
 
-export function sahteMikrofon(t, { hata = null, kanallar = [konusmaOrnekleri(2000, { bas: 400, son: 1600 })], duzey = 0.2, coz = null } = {}) {
-  const mikrofon = { hata, kanallar, duzey, coz, akislar: [], acikBaglam: 0, kaydediciler: [], izinBekler: null };
+export function sahteMikrofon(t, { hata = null, kanallar = [konusmaOrnekleri(2000, { bas: 400, son: 1600 })], duzey = 0.2, coz = null, baglam = 'running' } = {}) {
+  const mikrofon = { hata, kanallar, duzey, coz, baglam, akislar: [], acikBaglam: 0, kaydediciler: [], izinBekler: null };
   /** Açık (bırakılmamış) mikrofon izi sayısı. */
   mikrofon.acik = () => mikrofon.akislar.flat().filter((iz) => !iz.durdu).length;
   /** Kullanıcının mikrofonu kayıt sürerken çıkarması. */
@@ -13,6 +13,8 @@ export function sahteMikrofon(t, { hata = null, kanallar = [konusmaOrnekleri(200
 
   /** Kaydedicinin kendi hatası: önce `error`, sonra eldeki ses ve `stop` gelir. */
   mikrofon.bozul = () => { mikrofon.kaydediciler.at(-1).bildir('error'); mikrofon.kaydediciler.at(-1).stop(); };
+  /** Kayıt sürerken gelen ara ses parçası. */
+  mikrofon.parca = () => mikrofon.kaydediciler.at(-1).bildir('dataavailable', { data: new Blob(['ses']) });
 
   const navigator = {
     mediaDevices: {
@@ -28,6 +30,7 @@ export function sahteMikrofon(t, { hata = null, kanallar = [konusmaOrnekleri(200
   };
   class AudioContext {
     constructor() { mikrofon.acikBaglam += 1; }
+    get state() { return mikrofon.baglam; }
     async resume() {}
     async close() { mikrofon.acikBaglam -= 1; }
     createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData: (samples) => samples.fill(mikrofon.duzey) }; }
@@ -40,7 +43,7 @@ export function sahteMikrofon(t, { hata = null, kanallar = [konusmaOrnekleri(200
     constructor() { mikrofon.kaydediciler.push(this); }
     addEventListener(tur, dinleyen) { this.dinleyenler.push([tur, dinleyen]); }
     bildir(tur, olay = {}) { for (const [ad, dinleyen] of this.dinleyenler) if (ad === tur) dinleyen(olay); }
-    start() { this.state = 'recording'; }
+    start(aralik) { this.state = 'recording'; this.aralik = aralik; }
     stop() {
       if (this.state === 'inactive') throw new Error('kayıt zaten durmuş');
       this.state = 'inactive';

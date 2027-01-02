@@ -204,8 +204,8 @@
 .voice-level[data-phase="completed"] .voice-level-done { opacity: 1; }
 .voice-level[data-phase="completed"] .voice-level-done path { stroke-dashoffset: 0; transition: stroke-dashoffset .3s ease-out; }
 
-/* ── Mikrofonun yeri ── */
-.voice-button {
+/* ── Mikrofonun yeri ve sesle yazılanı temizleyen silgi ── */
+:is(.voice-button, .voice-clear) {
   flex: 0 0 auto;
   display: inline-grid;
   place-items: center;
@@ -219,9 +219,10 @@
   transition: background-color .15s ease, color .15s ease;
 }
 .voice-button:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--bg-hover); color: var(--selection-ink); }
-.voice-button:active:not(:disabled) { background: color-mix(in oklab, var(--selection-line) 18%, var(--bg-hover)); }
-.voice-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.voice-button:disabled { color: var(--text-dim); cursor: not-allowed; }
+.voice-clear:hover:not(:disabled) { background: var(--bg-hover); color: var(--status-overdue-ink); }
+:is(.voice-button, .voice-clear):active:not(:disabled) { background: color-mix(in oklab, var(--selection-line) 18%, var(--bg-hover)); }
+:is(.voice-button, .voice-clear):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:is(.voice-button, .voice-clear):disabled { color: var(--text-dim); cursor: not-allowed; }
 .voice-button.is-labelled { display: inline-flex; align-items: center; gap: 7px; width: auto; padding: 0 10px; border-radius: var(--r-md); font-size: 13px; white-space: nowrap; }
 .voice-button.is-labelled:not(:disabled) > svg { color: var(--selection-ink); }
 .voice-button.is-prominent:not(:disabled) { background: var(--selection-fill); color: var(--selection-fg); }
@@ -243,6 +244,8 @@
 .voice-level-dots i:nth-child(3) { animation-delay: .32s !important; }
 .voice-level-dots i:nth-child(4) { animation-delay: .48s !important; }
 
+/* Kapanan pencere arkasındaki yüzeyi örtmez; hareket azaltılmışken zaten görünmez. */
+.voice-layer[data-closing] { pointer-events: none; }
 .voice-layer[data-closing] > * { opacity: 0; transition: opacity .14s ease-in, transform .14s ease-in; }
 .is-pencere[data-closing] > .voice-window { transform: translateY(6px) scale(.985); }
 
@@ -251,7 +254,7 @@
   .is-alan .voice-actions .btn { min-height: 40px; }
 }
 @media (pointer: coarse) {
-  .voice-button { width: 40px; height: 40px; }
+  :is(.voice-button, .voice-clear) { width: 40px; height: 40px; }
   .voice-button.is-labelled { width: auto; }
 }
 body.reduce-motion :is(.voice-layer, .voice-layer *, .voice-slot) { animation: none !important; transition: none !important; }

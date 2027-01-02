@@ -59,6 +59,9 @@ export async function requestJson(path, init, { timeoutMs = REQUEST_TIMEOUT_MS, 
     return connectionFailure();
   }
 
+  // Başlıkta gelen ret, gövdesi yarım kalsa da kesindir; durumu taşınır.
+  const interruptedBody = () => (response.ok ? connectionFailure() : { ...connectionFailure(), httpStatus: response.status });
+
   // KESİLEN gövde, boş gövdeden ayrılır: yalnızca ayrıştırmayı gerçekten
   // AbortError ile kesen durum iptal/süre aşımıdır. Sinyalin aynı anda başka
   // bir nedenle kesilmesi, tamamlanmış ama bozuk JSON gövdesini yanlışlıkla
@@ -71,9 +74,9 @@ export async function requestJson(path, init, { timeoutMs = REQUEST_TIMEOUT_MS, 
     // SyntaxError tamamlanmış ama bozuk bir gövdedir. Yalnız gerçek AbortError
     // bağlantı/iptal sonucu olarak sınıflandırılır.
     if (controller?.signal.aborted) {
-      if (error?.name === 'AbortError') return connectionFailure();
+      if (error?.name === 'AbortError') return interruptedBody();
     }
-    if (error?.name === 'AbortError') return connectionFailure();
+    if (error?.name === 'AbortError') return interruptedBody();
     body = {};
   } finally {
     cleanup();

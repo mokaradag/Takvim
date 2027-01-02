@@ -114,6 +114,7 @@ export const Icons = {
   Sparkle: (p) => <Icon {...p} d='<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>' />,
   Layers: (p) => <Icon {...p} d='<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m21 12-9 5-9-5"/><path d="m21 17-9 5-9-5"/>' />,
   ArrowRight: (p) => <Icon {...p} d='<path d="M5 12h14M13 5l7 7-7 7"/>' />,
+  Eraser: (p) => <Icon {...p} d='<path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21M22 21H7M5 11l9 9"/>' />,
   Undo: (p) => <Icon {...p} d='<path d="M8 5 4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>' />,
   Redo: (p) => <Icon {...p} d='<path d="m16 5 4 4-4 4"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>' />,
   ChevronsLeft: (p) => <Icon {...p} d='<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>' />,

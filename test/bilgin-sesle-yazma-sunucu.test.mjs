@@ -202,16 +202,32 @@ test('süre aşımı, iptal ve sağlayıcı hatası kirayı bırakır; pahalı m
   assertIdle(admission);
 });
 
-test('konuşmaya izni olmayan kurumsal anahtar reddedilmiş sayılmaz; geçersiz anahtar sayılır', async (t) => {
+test('konuşmaya izni olmayan kurumsal anahtar reddedilmiş ya da hizmet bozuk sayılmaz; geçersiz anahtar sayılır', async (t) => {
   const { transcribe, provider } = gecit(t);
   const anahtar = () => aiTelemetrySnapshot().provider.defaultKey.lastFailureCode;
   provider.enqueue({ type: 'status', status: 403 });
   await assert.rejects(transcribe(), { code: 'AI_UNAUTHORIZED' });
   assert.equal(anahtar(), null);
-  assert.equal(aiTelemetrySnapshot().lastFailure.code, 'AI_UNAUTHORIZED', 'son isteğin hatası yine görünür');
+  assert.equal(aiTelemetrySnapshot().lastFailure, null);
+  assert.notEqual(aiTelemetrySnapshot().provider.lastOutcome, 'failure');
   provider.enqueue({ type: 'status', status: 401 });
   await assert.rejects(transcribe(), { code: 'AI_KEY_INVALID' });
   assert.equal(anahtar(), 'AI_KEY_INVALID');
+  assert.equal(aiTelemetrySnapshot().lastFailure.code, 'AI_KEY_INVALID');
+});
+
+test('sağlayıcının denetlenmiş kaydı geçersiz bulması kullanıcı hatası değil, yapılandırma sorunudur', async (t) => {
+  const { transcribe, provider } = gecit(t);
+  for (const status of [400, 413, 422]) {
+    provider.enqueue({ type: 'status', status });
+    await assert.rejects(transcribe(), (error) => error.code === 'AI_CONFIGURATION_ERROR' && error.details.providerStatus === status && !error.details.retryable, `${status}`);
+  }
+});
+
+test('konuşma modelinin uçta bildirdiği öteki ad kayıtla tanınır', async (t) => {
+  const { transcribe, provider } = gecit(t, { registry: registryWith({ models: (entry) => (entry.id === MODEL ? { ...entry, reportedModels: ['konusma'] } : entry) }) });
+  provider.enqueue({ type: 'reply', model: 'konusma', text: SOZ });
+  assert.equal((await transcribe()).text, SOZ);
 });
 
 test('yalnızca sağlayıcıya hiç ulaşmayan istek bir kez yinelenir', async (t) => {
@@ -278,6 +294,31 @@ test('yanlış tür, boş, bozuk ve büyük gövde sağlayıcıya gitmez', async
   const akan = new ReadableStream({ pull(controller) { parca += 1; controller.enqueue(new Uint8Array(1024 * 1024)); } }, { highWaterMark: 0 });
   assert.deepEqual(nedeni(await gonder(akan)), [400, 'AI_REQUEST_INVALID', 'BODY_TOO_LARGE']);
   assert.equal(parca, 4, 'sınırdan sonrası istenmez');
+  assert.equal(provider.calls.length, 0);
+  assert.equal(suren(), 0);
+});
+
+test('çok küçük parçalarla gelen kayıt bozulmadan birleşir', async (t) => {
+  const { provider } = createAiStack(t);
+  const wav = konusmaWav(3000);
+  let yer = 0;
+  const parcali = new ReadableStream({ pull(controller) {
+    if (yer >= wav.length) { controller.close(); return; }
+    const boy = 1 + (yer % 13);
+    controller.enqueue(wav.slice(yer, yer + boy));
+    yer += boy;
+  } }, { highWaterMark: 0 });
+  assert.equal((await gonder(parcali)).status, 200);
+  assert.deepEqual(new Uint8Array(provider.calls[0].audio), wav);
+});
+
+test('yolda kesilen yükleme yeniden gönderilebilir bildirilir', async (t) => {
+  const { provider } = createAiStack(t);
+  const kesilen = new ReadableStream({ pull(controller) { controller.error(new Error('ECONNRESET')); } }, { highWaterMark: 0 });
+  const yanit = await gonder(kesilen);
+  assert.deepEqual(nedeni(yanit), [400, 'AI_REQUEST_INVALID', 'BODY_INTERRUPTED']);
+  assert.equal(yanit.body.error.details.retryable, true);
+  assert.match(yanit.body.error.message, /tam ulaşmadı/);
   assert.equal(provider.calls.length, 0);
   assert.equal(suren(), 0);
 });

@@ -344,7 +344,8 @@ Açık/koyu tema, normal/büyütülmüş yazı ve 1440/1280/760 piksel genişlik
 Gerçek mikrofon, HTTPS adresi ve kurum içi konuşma modeliyle yapın.
 
 - Mikrofona basın, izin verin, konuşun ve **Bitir**'e basın. Metin yazma alanına gelmeli, **gönderilmemeli**; düzeltip gönderin.
-- Yarım bir taslağın ortasına imleci koyup konuşun: metin oraya girmeli, taslak değişmemeli.
+- Yarım bir taslağın ortasına imleci koyup konuşun: metin oraya girmeli, taslak değişmemeli. Gönderin yanındaki
+  silgiye basın: yalnız sesle yazılan silinmeli.
 - Kayıtta **Vazgeç** ve Esc; çeviri sürerken **Vazgeç**. Tarayıcı sekmesindeki kayıt işareti her durumda sönmeli.
 - İzni reddedin, mikrofon takılı değilken başlatın, hiç konuşmadan bitirin: her biri nedenini yazmalı, taslak durmalı.
 - Konuştuktan sonra mikrofonu kayıt sürerken çıkarın: o ana kadarki konuşma yazıya çevrilip taslağa eklenmeli.

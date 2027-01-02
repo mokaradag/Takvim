@@ -260,6 +260,12 @@ function healthFailureFor(source) {
 }
 
 /**
+ * İsteğe bağlı yeteneğin 403'ü yalnızca anahtarın o yeteneğe izni olmadığını söyler: ne anahtar reddedilmiştir ne de
+ * paylaşılan hizmet bozuktur.
+ */
+const isCapabilityDenied = (failure) => failure?.code === AI_ERROR_CODES.AI_UNAUTHORIZED;
+
+/**
  * Sabit (sunucunun ürettiği) istek sağlayıcıca geçersiz sayıldıysa (400/413/422)
  * bu kullanıcı girdisi değil, model ya da uç yapılandırmasının sorunudur
  * (kaldırılmış model, desteklenmeyen parametre, uyumsuz ağ geçidi).
@@ -426,10 +432,9 @@ export function createAiGateway({
       } catch (error) {
         const failure = deadline.failure() || toAiFailure(error);
         if (startedAt === null) throw failure;
-        // İsteğe bağlı yeteneğin 403'ü anahtarın o yeteneğe izni olmadığını söyler; anahtarın kendisi reddedilmiş sayılmaz.
-        const keyVerdict = !(optionalCapability && failure.code === AI_ERROR_CODES.AI_UNAUTHORIZED);
+        const denied = optionalCapability && isCapabilityDenied(failure);
         recordProviderCall({
-          operation, latencyMs: now() - startedAt, code: failure.code, healthFailure: healthFailure(failure), source: keyVerdict ? source : null
+          operation, latencyMs: now() - startedAt, code: failure.code, healthFailure: denied ? false : healthFailure(failure), source: denied ? null : source
         });
         const delayMs = RETRY_BASE_DELAY_MS + Math.floor(random() * RETRY_JITTER_MS);
         const retry = allowRetry && attempt < MAX_PROVIDER_ATTEMPTS && isConnectFailure(failure)
@@ -607,7 +612,7 @@ export function createAiGateway({
    * kullanmaz: sunucu kapasite anahtarı ve kurumsal anahtarla yürür. Paylaşılan
    * işin sonucu ve faturası onu başlatan kullanıcıya bağlı değildir.
    *
-   * `optionalCapability`, anahtarın bu yeteneğe izni olmamasının (403) kurumsal anahtarın reddi olarak izlenmemesini söyler.
+   * `optionalCapability`, anahtarın bu yeteneğe izni olmamasının (403) kurumsal anahtarın reddi ya da hizmet arızası olarak izlenmemesini söyler.
    */
   async function semanticCall({ profile, capability, operation, signal, fixed, serverOwned = false, prepare, request, beforeDispatch = null, optionalCapability = false }) {
     const startedAt = now();
@@ -675,7 +680,8 @@ export function createAiGateway({
         code: failure.code,
         serviceFailure: isServiceFailure(failure),
         details: failure.details,
-        durationMs: now() - startedAt
+        durationMs: now() - startedAt,
+        sharedKeyVerdict: !(optionalCapability && isCapabilityDenied(failure))
       });
       throw failure;
     } finally {
@@ -761,7 +767,8 @@ export function createAiGateway({
   /**
    * Kaydı `speech.stt` yeteneği taşıyan profille yazıya çevirir. Ses çağıran tarafından doğrulanmıştır (`speechInput`);
    * burada tutulmaz, günlüğe ya da ölçüme yazılmaz. `text` güvenilmez model çıktısıdır: yalnızca kullanıcının
-   * düzenleyebileceği taslak metindir.
+   * düzenleyebileceği taslak metindir. Ses denetlenmiş, öteki alanlar sunucunundur: sağlayıcının 400/413/422 yanıtı
+   * kullanıcı hatası değil, uç yapılandırmasının sorunudur.
    */
   async function transcribeAudio({ profile, audio, language, signal = null }) {
     const { response, ...call } = await semanticCall({
@@ -769,7 +776,7 @@ export function createAiGateway({
       capability: AI_CAPABILITIES.SPEECH_TO_TEXT,
       operation: 'ai.provider.transcription',
       signal,
-      fixed: false,
+      fixed: true,
       optionalCapability: true,
       prepare: () => ({ audio, language }),
       request: (provider, base, route, input) => provider.transcribe({ ...base, ...input })

@@ -6,6 +6,11 @@ const QUIET_DB = -52;
 const LOUD_DB = -14;
 /** Bu düzeyin altı konuşma sayılmaz. */
 export const SPEECH_LEVEL = 0.16;
+/** Bundan kısa ses konuşma değildir: fare tıklaması, öksürük, masaya çarpma. */
+export const MIN_SPEECH_MS = 200;
+/** Ses gelmediği söylenmeden önce beklenen süre: hiç konuşulmadıysa kısa, konuştuktan sonra düşünme payıyla uzundur. */
+const SILENT_AFTER_MS = Object.freeze({ start: 2500, speech: 10_000 });
+const PAUSED_AFTER_MS = 4000;
 /** İyi duyulan aralık: altı kısık, üstü yüksektir. */
 export const GOOD_RANGE = Object.freeze([0.42, 0.93]);
 /** Ses düzeyi ancak bu kadar konuşma duyulunca yargılanır: ilk hecenin başı ya da bir nefes kısık ses değildir. */
@@ -21,11 +26,15 @@ export function levelOf(samples) {
 }
 
 export function createSignal() {
-  return { level: 0, trace: 0, elapsed: 0, history: [], spoken: false, lastSpeechAt: 0, speechMs: 0, strength: 0 };
+  return { level: 0, trace: 0, elapsed: 0, history: [], quietMs: 0, speechMs: 0, strength: 0 };
 }
 
-/** Yeni ölçümü sinyale işler: yükselişi hızlı, düşüşü yavaş izler. */
-export function advanceSignal(signal, raw, elapsed) {
+/**
+ * Yeni ölçümü sinyale işler: yükselişi hızlı, düşüşü yavaş izler. `null` ölçüm yok demektir; iz düz kalır ama sessizlik
+ * sayılmaz. Sessizlik de yalnızca ölçülen süredir: sekme arkadayken geçen zaman ona eklenmez.
+ */
+export function advanceSignal(signal, measured, elapsed) {
+  const raw = measured ?? 0;
   const step = Math.min(BUCKET_MS, Math.max(0, elapsed - signal.elapsed));
   signal.level += (raw - signal.level) * (raw > signal.level ? 0.5 : 0.14);
   const bucket = Math.floor(elapsed / BUCKET_MS);
@@ -36,17 +45,18 @@ export function advanceSignal(signal, raw, elapsed) {
   signal.history[bucket] = signal.history[bucket] ? (signal.history[bucket] + signal.trace) / 2 : signal.trace;
   signal.elapsed = elapsed;
   if (raw > SPEECH_LEVEL) {
-    signal.spoken = true;
-    signal.lastSpeechAt = elapsed;
+    signal.quietMs = 0;
     // Başta gerçek ortalama, sonra son konuşmanın ağırlıklı ortalaması; ekranın yenileme hızına bağlı değildir.
     signal.speechMs += step;
     signal.strength += (raw - signal.strength) * Math.min(1, Math.max(step / STRENGTH_MS, step / (signal.speechMs || 1)));
-  }
+  } else if (measured !== null) signal.quietMs += step;
 }
 
 /** Kullanıcıya yazılan durum: konuşma duyuluyor mu, ses düzeyi yeterli mi? */
 export function hearing(signal) {
-  if (signal.elapsed - signal.lastSpeechAt > (signal.spoken ? 4000 : 2500)) return signal.spoken ? 'paused' : 'silent';
+  const spoken = signal.speechMs >= MIN_SPEECH_MS;
+  if (signal.quietMs > (spoken ? SILENT_AFTER_MS.speech : SILENT_AFTER_MS.start)) return 'silent';
+  if (signal.quietMs > PAUSED_AFTER_MS) return 'paused';
   if (signal.speechMs < JUDGE_AFTER_MS) return 'listening';
   if (signal.strength < GOOD_RANGE[0] * 0.8) return 'faint';
   return signal.strength > GOOD_RANGE[1] ? 'loud' : 'listening';

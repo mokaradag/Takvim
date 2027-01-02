@@ -273,7 +273,7 @@ test('gömme modelinin ön işlemesi kapalı, belirteçli veridir ve profilin ro
   }
 });
 
-test('uçun bildirdiği öteki model adları açık, kapalı ve tekil veridir; yalnızca gömme ve yeniden sıralama modelinde tanımlanır', () => {
+test('uçun bildirdiği öteki model adları açık, kapalı ve tekil veridir; yalnızca yanıtındaki adı denetlenen modelde tanımlanır', () => {
   const withModels = (map) => validateModelRegistry(registry({
     models: [...registry().models.map((model) => map(model)), { id: 'sirala-model', capabilities: ['rerank'] }]
   }));
@@ -284,7 +284,7 @@ test('uçun bildirdiği öteki model adları açık, kapalı ve tekil veridir; y
   assert.equal(Object.isFrozen(route.reportedModels), true);
   assert.deepEqual(resolveModelProfile(aliased.registry, AI_PROFILES.CHAT_FAST).route.reportedModels, []);
   for (const [map, issue] of [
-    [(model) => (model.id === 'hizli-model' ? { ...model, reportedModels: ['hizli'] } : model), /models\[0\]\.reportedModels: yalnızca gömme ya da yeniden sıralama/],
+    [(model) => (model.id === 'hizli-model' ? { ...model, reportedModels: ['hizli'] } : model), /models\[0\]\.reportedModels: yalnızca gömme, yeniden sıralama ya da konuşma/],
     [(model) => (model.id === 'gomme-model' ? { ...model, reportedModels: null } : model), /models\[2\]\.reportedModels: modelin kendi kimliğinden farklı/],
     [(model) => (model.id === 'gomme-model' ? { ...model, reportedModels: [] } : model), /models\[2\]\.reportedModels: modelin kendi kimliğinden farklı/],
     [(model) => (model.id === 'gomme-model' ? { ...model, reportedModels: ['*'] } : model), /models\[2\]\.reportedModels: modelin kendi kimliğinden farklı/],

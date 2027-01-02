@@ -459,7 +459,7 @@ Doğrulama kuralları:
   0.31.0); yoksa aşan girdiyi uç reddeder (bkz. YAPAY-ZEKA-ANLAMSAL-KATMAN.md
   §7.2). Kurum içi kayıtta `intfloat/multilingual-e5-large` E5'in belgelenmiş
   öneklerini ve 512 belirteçlik pencereyi taşır.
-- `reportedModels` (isteğe bağlı) yalnızca gömme ya da yeniden sıralama
+- `reportedModels` (isteğe bağlı) yalnızca gömme, yeniden sıralama ya da konuşma
   modelinde: uçun yanıtta bildirebileceği öteki adlar (vLLM her zaman ilk
   `--served-model-name` değerini bildirir). 1–8 tekil ad, joker yok; modelin
   kendi kimliği ya da kayıttaki başka bir modelin kimliği/adı olamaz.
@@ -1852,7 +1852,7 @@ görünmez. Yeni bağımlılık, tablo, geçiş, arka plan işi ya da dış hizm
 | Ortam türü | Yalnız `audio/wav`; 16 kHz, tek kanal, 16 bit PCM, ek bölümsüz |
 | Süre | En çok 120 sn (+2 sn durdurma payı), en az 0,1 sn |
 | Gövde | 3.904.044 bayt; bildirilen boyut aşıyorsa hiç okunmaz, bildirilmemişse sınırda kesilir |
-| Gövde okuma süresi | 60 sn; dolunca `AI_TIMEOUT` (`BODY_TIMEOUT`), aynı kayıt yeniden gönderilebilir |
+| Gövde okuma süresi | 60 sn; dolunca `AI_TIMEOUT` (`BODY_TIMEOUT`), aynı kayıt yeniden gönderilebilir. Yolda kesilen yükleme de (`BODY_INTERRUPTED`) yeniden gönderilebilir |
 | Eşzamanlılık | Kullanıcı başına 1, süreç başına 24 kayıt (okuma ve gönderim kopyalarıyla en çok ~190 MB); dolunca `AI_BUSY`. Sağlayıcı çağrısı ayrıca §6 sınırlarına tabidir |
 | Model süresi | `speech.stt` profilinin `timeoutMs` değeri, yoksa `MERGEN_ROTA_AI_REQUEST_TIMEOUT_MS` |
 | Döküm | En çok 8.000 karakter; uzunu, modelin kendini yinelemesi sayılır ve reddedilir |
@@ -1863,7 +1863,10 @@ görünmez. Yeni bağımlılık, tablo, geçiş, arka plan işi ya da dış hizm
   aşımında başvuru bırakılır. Döküm de günlüğe ve ölçüme yazılmaz. Bu güvence Rota içindir: ses, yapılandırılan konuşma hizmetine
   gönderilir ve oradaki saklama o hizmetin politikasıdır.
 - Kimliği doğrulanmamış isteğin gövdesi okunmaz. Tarayıcı bağlantıyı keserse sağlayıcı çağrısı da iptal edilir.
-- Konuşmaya yetkisi olmayan kurumsal anahtarın 403 yanıtı, anahtarın kendisi reddedilmiş gibi sistem sağlığına yazılmaz.
+- Konuşmaya yetkisi olmayan kurumsal anahtarın 403 yanıtı, anahtarın kendisi reddedilmiş ya da hizmet
+  bozulmuş gibi sistem sağlığına yazılmaz.
+- Ses sunucuda denetlenmiş, öteki alanlar sunucunundur: sağlayıcının 400, 413 ve 422 yanıtı kullanıcı hatası değil
+  `AI_CONFIGURATION_ERROR` olur.
 - Hata yanıtları kararlı kod ve Türkçe ileti taşır; adres, model adı ve sağlayıcı gövdesi taşımaz.
 - Döküm güvenilmez model çıktısıdır: denetim imleri atılır, düz metin olarak yazma alanına girer.
 - Ölçümler: `ai.api.assistant.transcription` (ucun tamamı), `ai.provider.transcription` (sağlayıcı çağrısı), `ai.queue.wait`.

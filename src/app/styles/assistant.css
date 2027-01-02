@@ -1548,6 +1548,18 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Yazılan sayı kırpılmaz; yer darsa seçenek etiketi kısalır. */
+.rota-assistant-composer-counter:not(:empty) { flex-shrink: 0; }
+/* Sayaç yazılırken dar alanda mikrofon düğmesinin adı görünmez, erişilebilir kalır. */
+@container rota-assistant (width < 480px) {
+  .voice-button.is-labelled:has(+ .rota-assistant-composer-counter:not(:empty)) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* Büyük yazılı en dar alanda düğmelerle aynı satıra sığmaz; üstlerindeki satıra geçer. */
+@container rota-assistant (width < 300px) {
+  .rota-assistant-toolbar:has(> .rota-assistant-composer-counter:not(:empty)) { flex-wrap: wrap; }
+  .rota-assistant-composer-counter:not(:empty) { order: -1; flex-basis: 100%; }
+  .rota-assistant-toolbar:has(> .rota-assistant-composer-counter:not(:empty)) > .rota-composer-options { flex: 1 1 0; }
+}
 
 /* Gönder ve Durdur aynı boyutta, aynı sabit yuvadadır: değişim etiketi kaydırmaz. */
 .rota-assistant-composer-action { flex: 0 0 34px; display: inline-grid; width: 34px; height: 34px; }

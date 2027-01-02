@@ -20,15 +20,21 @@ const OPEN_FAILURES = Object.freeze({ NotAllowedError: 'denied', SecurityError: 
 
 const TOO_LARGE = 'Kayıt, sunucunun kabul ettiği boyutu aşıyor. Daha kısa konuşun ya da sistem yöneticinize bildirin.';
 
-/** Aynı kaydı yeniden göndermek sonucu değiştirebilir mi? Katalog dışı yanıtta (oturum, vekil) isteği reddeden 4xx değişmez. */
-function canRetry({ code, httpStatus = 0 }) {
-  if (isAiErrorCode(code)) return aiErrorDefinition(code).retryable;
+/**
+ * Aynı kaydı yeniden göndermek sonucu değiştirebilir mi? Önce sunucunun bu yanıt için bildirdiği geçerlidir. Katalog dışı
+ * yanıtta isteği reddeden 4xx (oturum, vekil) ve isteği hiç göndermeyen oturum denetimi değişmez.
+ */
+function canRetry({ code, error, httpStatus = 0 }) {
+  if (isAiErrorCode(code)) return error?.details?.retryable ?? aiErrorDefinition(code).retryable;
+  if (code === 'UNAUTHORIZED') return false;
   return httpStatus < 400 || httpStatus >= 500 || httpStatus === 408 || httpStatus === 429;
 }
 
 /** Kayıt yalnızca yeniden denemek işe yarayacaksa tutulur ve bu söylenir: yeniden denemek yeniden konuşmak değildir. */
 function sendProblem(result) {
-  const message = result.httpStatus === 413 ? TOO_LARGE : aiFailureMessage(result);
+  // Kayıt yoldaki vekilde ya da konuşma hizmetinin kendisinde büyük bulunmuş olabilir.
+  const tooLarge = result.httpStatus === 413 || result.error?.details?.providerStatus === 413;
+  const message = tooLarge ? TOO_LARGE : aiFailureMessage(result);
   return canRetry(result) ? { message: `${message} Kaydınız duruyor.` } : { message, final: true };
 }
 
@@ -111,8 +117,17 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
       return;
     }
     let opened;
+    let begin = Infinity;
+    const expire = () => {
+      // Son kare sınırdan önce çizilmiş olabilir; süre ve iz sınırda biter.
+      advanceSignal(session.signal, 0, maxMs);
+      void session.finish();
+    };
     try {
-      opened = await openRecorder({ onEnded: () => { if (own === turn) void session.finish(); } });
+      opened = await openRecorder({
+        onEnded: () => { if (own === turn) void session.finish(); },
+        onPart: () => { if (own === turn && performance.now() - begin >= maxMs) expire(); }
+      });
     } catch (error) {
       if (own === turn) fail(OPEN_FAILURES[error?.name] || 'blocked');
       return;
@@ -122,12 +137,8 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
       return;
     }
     input = opened;
-    const begin = performance.now();
-    timer = setTimeout(() => {
-      // Son kare sınırdan önce çizilmiş olabilir; süre ve iz sınırda biter.
-      advanceSignal(session.signal, 0, maxMs);
-      void session.finish();
-    }, maxMs);
+    begin = performance.now();
+    timer = setTimeout(expire, maxMs);
     const listen = () => {
       const elapsed = performance.now() - begin;
       advanceSignal(session.signal, opened.read(), elapsed);

@@ -21,7 +21,7 @@ const LANGUAGE = 'tr';
 /** En uzun kaydın yavaş bir kurum ağından gelebileceği süre. */
 const BODY_TIMEOUT_MS = 60_000;
 /**
- * Aynı anda bellekte tutulabilecek kayıt sayısı. Bir kayıt okunurken (parçalar ve birleşimi) ve gönderilirken (kayıt ve
+ * Aynı anda bellekte tutulabilecek kayıt sayısı. Bir kayıt okunurken (büyüyen tampon ve öncekisi) ve gönderilirken (kayıt ve
  * çok parçalı gövdesi) iki kopyadır: 24 × 2 × 3,9 MB, en çok ~190 MB. Kullanıcı başına sınır birdir.
  */
 const MAX_ACTIVE = 24;
@@ -54,6 +54,15 @@ function uploadTimeout() {
   });
 }
 
+/** Yolda kesilen yükleme de kaydın kusuru değildir: istek 400 kalır ama yeniden gönderilebilir olarak bildirilir. */
+function uploadFailure(error) {
+  if (error?.details?.reason !== 'BODY_INTERRUPTED') return error;
+  return new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, {
+    message: 'Kayıt sunucuya tam ulaşmadı. Bağlantınızı denetleyip yeniden deneyin.',
+    details: { reason: error.details.reason, retryable: true }
+  });
+}
+
 /**
  * Sıra: güvenilir oturum → rehber üyeliği → yapay zekâ açık mı → kullanıcının tek çeviri hakkı → sınırlı gövde → ses biçimi → ağ geçidi.
  * Kimliği doğrulanmamış isteğin sesi hiç okunmaz. Hak başarı, hata, iptal ve süre aşımında bırakılır.
@@ -68,7 +77,7 @@ export async function transcribeSpeech({ readBody, signal = null }) {
   }
   active.add(sicil);
   try {
-    const audio = await withinDeadline(BODY_TIMEOUT_MS, signal, readBody, uploadTimeout);
+    const audio = await withinDeadline(BODY_TIMEOUT_MS, signal, readBody, uploadTimeout).catch((error) => { throw uploadFailure(error); });
     const inspected = inspectSpeechWav(audio);
     if (!inspected.ok) throw invalidAudio(inspected.reason);
     const { text } = await getAiGateway().transcribeAudio({ profile: AI_PROFILES.SPEECH_TO_TEXT, audio, language: LANGUAGE, signal });

@@ -816,6 +816,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             maxChars={readiness?.limits?.maxMessageChars || controller.limits.maxMessageChars}
             formRef={composerRef}
             inputRef={inputRef}
+            draftKey={draftKey}
             voice={voice}
           />
         )}
