@@ -672,7 +672,7 @@ CPU'da model süresi kayıt başına 7–14 saniye, 70 saniyelik kayıtta 44 san
 
 - DENENMEDİ: kurum içi konuşma ucu. Geliştirme ortamından erişilemiyor; taban adresin `/audio/transcriptions` yolunu sunduğu, 30 saniyeden
   uzun sesi böldüğü ve ne kadar sürede yanıtladığı bilinmiyor. Gerçek mikrofonla, ofis gürültüsünde ve gerçek kullanıcılarla da denenmedi.
-- Tarayıcı mikrofonu yalnız HTTPS altında açar. Rota düz HTTP ile açılıyorsa sesle yazma çalışmaz; pencere nedenini yazar.
+- Tarayıcı mikrofonu yalnız HTTPS ya da `localhost` adresinde açar. Rota başka bir adresten düz HTTP ile açılıyorsa sesle yazma çalışmaz; pencere nedenini yazar.
 - Vekilin varsayılan 1 MB gövde sınırı 32 saniyeden uzun kaydı keser; gereken kural [Nginx belgesindedir](NGINX-ROTA-ON-EKI.md).
 - Özel ad, görev kodu, kısaltma ve İngilizce terim yanlış yazılabilir. Model gürültüyü söz sanabilir; metnin önce kullanıcıya gelmesi bunun içindir.
 - Söz akarken yazılmaz, metin kayıt bitince gelir. Tarayıcının **geri al** komutu eklenen metni geri almaz.

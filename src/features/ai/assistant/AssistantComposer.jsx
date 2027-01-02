@@ -7,7 +7,8 @@ import { ASSISTANT_MODES, assistantModeLabel, normalizeAssistantMessageText } fr
 import { keyboardOwnedElsewhere } from '../../../hooks/useModalFocusTrap.js';
 import { composerKeyAction } from './assistantInteraction.js';
 import { characterCountLabel } from './assistantPresentation.js';
-import { followTranscript, insertTranscript, VoiceButton, VoiceLayer } from './voice/VoiceInput.jsx';
+import { insertTranscript } from './voice/insertTranscript.js';
+import { VoiceButton, VoiceLayer } from './voice/VoiceInput.jsx';
 
 /**
  * Yazma alanı: ileti kutusu ve aynı yüzeydeki tek etiket. Etiket yanıtın neye
@@ -19,8 +20,8 @@ import { followTranscript, insertTranscript, VoiceButton, VoiceLayer } from './v
  * ileti gönderilmez.
  *
  * `voice` verilirse mikrofon düğmesi çizilir. Konuşmanın metni imlecin yerine eklenir ve hiçbir zaman kendiliğinden
- * gönderilmez; odak düzenleme için yazma alanına döner. Eklenen metin taslakta durdukça gönderin yanındaki silgi onu
- * siler, kullanıcının önüne ve ardına yazdığına dokunmaz. `draftKey` taslağın hangi konuşmaya ait olduğunu söyler.
+ * gönderilmez; odak düzenleme için yazma alanına döner. Alanda yazı varken gönderin yanındaki silgi alanın tümünü boşaltır.
+ * `draftKey` taslağın hangi konuşmaya ait olduğunu söyler.
  */
 
 const INSERTED_HINT = 'Metin eklendi. Göndermeden önce düzenleyebilirsiniz.';
@@ -176,14 +177,15 @@ export function AssistantComposer({
   const counterId = useId();
   const boxRef = useRef(null);
   const micRef = useRef(null);
-  // Eklemenin yeri ve o yerin ait olduğu taslak; `done`, kapanışta imlecin eklenen metnin sonuna konacağını söyler.
+  // Eklemenin yeri ve o yerin ait olduğu taslak; `done`, kapanışta odağın yazma alanına döneceğini söyler.
   const insertionRef = useRef({ at: 0, draft: '', done: false });
-  // Sesle yazılanın taslaktaki yeri; yalnızca ait olduğu konuşmanın o taslağında geçerlidir.
-  const [lastDictated, setDictated] = useState(null);
-  const dictated = lastDictated?.key === draftKey && lastDictated.draft === value ? lastDictated : null;
+  // Eklenen metnin sonu; yeni taslak çizilir çizilmez imleç bir kez oraya konur.
+  const caretRef = useRef(null);
   // Açık pencere, açıldığı andaki ayarla sürer; hazırlık bilgisi yenilense de kayıt kesilmez.
   const [activeVoice, setActiveVoice] = useState(null);
   const [storedHint, setHint] = useState(null);
+  // Son eklemenin ortaya çıkardığı taslak; ekleme ipucu yalnızca onun altında yazar.
+  const [inserted, setInserted] = useState(null);
   useEffect(() => {
     if (!generating) setHint((current) => (current === BUSY_HINT ? null : current));
   }, [generating]);
@@ -192,7 +194,7 @@ export function AssistantComposer({
   const overLimit = normalizedLength > maxChars;
   // "Yanıt sürerken gönderilemez" yalnızca yanıt sürerken geçerlidir; eklenen metin sınırı aştıysa önemli olan sınırdır.
   const hint = (storedHint === BUSY_HINT && !generating)
-    || (storedHint === INSERTED_HINT && (overLimit || disabled || !dictated)) ? null : storedHint;
+    || (storedHint === INSERTED_HINT && (overLimit || disabled || inserted.key !== draftKey || inserted.draft !== value)) ? null : storedHint;
   const blank = !normalizedValue;
   const submissionEnabled = !disabled && !submitDisabled && !generating;
   const canSubmit = submissionEnabled && !blank && !overLimit;
@@ -203,6 +205,11 @@ export function AssistantComposer({
     const node = inputRef?.current;
     node?.setSelectionRange?.(node.value.length, node.value.length);
   }, [inputRef]);
+  useLayoutEffect(() => {
+    const caret = caretRef.current;
+    caretRef.current = null;
+    if (caret?.draft === value) inputRef?.current?.setSelectionRange?.(caret.at, caret.at);
+  }, [value, inputRef]);
   // Alan içeriğe göre büyür; üst sınır CSS'tedir (sonrası kendi içinde kayar).
   useEffect(() => { fitDraft(inputRef?.current); }, [value, inputRef]);
   useEffect(() => {
@@ -228,42 +235,38 @@ export function AssistantComposer({
     setHint(result?.ok === false && result.message ? result.message : null);
   };
 
-  const openVoice = () => {
-    // Kapanan pencere henüz sönüyorsa eklemenin yeri hâlâ ona aittir.
-    if (activeVoice) return;
+  const openVoice = (event) => {
+    // Kapanan pencere henüz sönüyorsa eklemenin yeri hâlâ ona aittir. Çift tıklamanın ikincisi mikrofonu açmaz:
+    // silgi kalkınca mikrofon onun yerine kayar.
+    if (activeVoice || event.detail > 1) return;
     const { selectionStart, selectionEnd, selectionDirection } = inputRef.current;
     insertionRef.current = { at: selectionDirection === 'backward' ? selectionStart : selectionEnd, draft: value, done: false };
     setHint(null);
     setActiveVoice(voice);
   };
   const addTranscript = (text) => {
-    const { draft } = insertionRef.current;
+    const { at, draft } = insertionRef.current;
     // Kayıt sürerken taslak değiştiyse (ör. reddedilen soru geri geldi) eski yer ona ait değildir: metin sona eklenir.
-    const at = value === draft ? insertionRef.current.at : value.length;
-    const next = insertTranscript(value, text, at);
-    insertionRef.current = { at: next.caret, draft: next.value, done: true };
+    const next = insertTranscript(value, text, value === draft ? at : value.length);
+    insertionRef.current.done = true;
+    caretRef.current = { draft: next.value, at: next.caret };
     onChange(next.value);
-    // Öncekinin içine ya da ucuna eklenen söz onunla birlikte temizlenir.
-    const { start, end } = dictated && at >= dictated.start && at <= dictated.end ? dictated : { start: at, end: at };
-    setDictated({ key: draftKey, draft: next.value, start, end: end + next.value.length - value.length });
+    setInserted({ key: draftKey, draft: next.value });
     setHint(INSERTED_HINT);
   };
-  const clearTranscript = () => {
-    onChange(value.slice(0, dictated.start) + value.slice(dictated.end));
-    setDictated(null);
+  const clearDraft = () => {
+    onChange('');
     setHint(null);
     inputRef.current.focus();
   };
-  // Metin eklendiyse odak yazma alanında, imleç eklenen metnin sonundadır; vazgeçilirse odak tuzağı mikrofona döner.
-  // Pencerenin kendi odak tuzağı kalktıktan sonra çalışır; üstte açılmış başka bir yüzeyin odağı alınmaz.
+  // Metin eklendiyse odak yazma alanına geçer; vazgeçilirse odak tuzağı mikrofona döner. Pencerenin kendi odak tuzağı
+  // kalktıktan sonra çalışır; kullanıcının bu arada odakladığı ögeden ve üstte açılmış yüzeyden odak alınmaz.
   useEffect(() => {
-    const { at, done } = insertionRef.current;
-    const node = inputRef?.current;
-    if (activeVoice || !done) return;
+    if (activeVoice || !insertionRef.current.done) return;
     insertionRef.current.done = false;
-    if (!node) return;
-    node.setSelectionRange(at, at);
-    if (!node.disabled && !keyboardOwnedElsewhere()) node.focus();
+    const node = inputRef?.current;
+    const focused = document.activeElement;
+    if (node && !node.disabled && (!focused || focused === document.body) && !keyboardOwnedElsewhere()) node.focus();
   }, [activeVoice, inputRef]);
   const voiceButton = (props) => <VoiceButton {...props} ref={micRef} open={Boolean(activeVoice)} disabled={disabled} onClick={openVoice} />;
   // Mikrofon gönderin yerindeyken alan boşsa yuvada o, yazı varsa gönder düğmesi durur.
@@ -316,10 +319,7 @@ export function AssistantComposer({
           aria-describedby={`${hintId} ${counterId} ${keyboardId}`}
           enterKeyHint={canSubmit ? 'send' : undefined}
           onChange={(event) => {
-            const next = event.target.value;
-            const place = dictated && followTranscript(dictated, value, next);
-            setDictated(place && { key: draftKey, draft: next, ...place });
-            onChange(next);
+            onChange(event.target.value);
             setHint(null);
           }}
           onKeyDown={onKeyDown}
@@ -342,8 +342,8 @@ export function AssistantComposer({
             {counter && !overLimit ? counter : null}
           </span>
           {voice && voice.entry !== 'etiket' && voiceButton({ prominent: sharedSlot })}
-          {dictated && (
-            <button type="button" className="voice-clear" aria-label="Sesle yazılanı temizle" title="Sesle yazılanı temizle" disabled={disabled} onClick={clearTranscript}>
+          {voice && value && (
+            <button type="button" className="voice-clear" aria-label="Yazıyı temizle" title="Yazıyı temizle" disabled={disabled} onClick={clearDraft}>
               <Icons.Eraser size={18} aria-hidden="true" />
             </button>
           )}

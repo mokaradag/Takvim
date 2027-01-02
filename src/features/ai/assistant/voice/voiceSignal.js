@@ -26,12 +26,13 @@ export function levelOf(samples) {
 }
 
 export function createSignal() {
-  return { level: 0, trace: 0, elapsed: 0, history: [], quietMs: 0, speechMs: 0, strength: 0 };
+  return { level: 0, trace: 0, elapsed: 0, history: [], quietMs: 0, voicedMs: 0, speechMs: 0, strength: 0 };
 }
 
 /**
  * Yeni ölçümü sinyale işler: yükselişi hızlı, düşüşü yavaş izler. `null` ölçüm yok demektir; iz düz kalır ama sessizlik
- * sayılmaz. Sessizlik de yalnızca ölçülen süredir: sekme arkadayken geçen zaman ona eklenmez.
+ * sayılmaz. Sessizlik de yalnızca ölçülen süredir: sekme arkadayken geçen zaman ona eklenmez. Sessizliği konuşma bitirir,
+ * tek bir tıklama bitirmez: `voicedMs` seste artar, sessizlikte aynı hızla geri iner.
  */
 export function advanceSignal(signal, measured, elapsed) {
   const raw = measured ?? 0;
@@ -45,11 +46,15 @@ export function advanceSignal(signal, measured, elapsed) {
   signal.history[bucket] = signal.history[bucket] ? (signal.history[bucket] + signal.trace) / 2 : signal.trace;
   signal.elapsed = elapsed;
   if (raw > SPEECH_LEVEL) {
-    signal.quietMs = 0;
+    signal.voicedMs = Math.min(MIN_SPEECH_MS, signal.voicedMs + step);
+    if (signal.voicedMs >= MIN_SPEECH_MS) signal.quietMs = 0;
     // Başta gerçek ortalama, sonra son konuşmanın ağırlıklı ortalaması; ekranın yenileme hızına bağlı değildir.
     signal.speechMs += step;
     signal.strength += (raw - signal.strength) * Math.min(1, Math.max(step / STRENGTH_MS, step / (signal.speechMs || 1)));
-  } else if (measured !== null) signal.quietMs += step;
+  } else if (measured !== null) {
+    signal.quietMs += step;
+    signal.voicedMs = Math.max(0, signal.voicedMs - step);
+  }
 }
 
 /** Kullanıcıya yazılan durum: konuşma duyuluyor mu, ses düzeyi yeterli mi? */

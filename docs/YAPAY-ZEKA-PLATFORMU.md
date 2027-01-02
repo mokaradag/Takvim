@@ -1863,10 +1863,10 @@ görünmez. Yeni bağımlılık, tablo, geçiş, arka plan işi ya da dış hizm
   aşımında başvuru bırakılır. Döküm de günlüğe ve ölçüme yazılmaz. Bu güvence Rota içindir: ses, yapılandırılan konuşma hizmetine
   gönderilir ve oradaki saklama o hizmetin politikasıdır.
 - Kimliği doğrulanmamış isteğin gövdesi okunmaz. Tarayıcı bağlantıyı keserse sağlayıcı çağrısı da iptal edilir.
-- Konuşmaya yetkisi olmayan kurumsal anahtarın 403 yanıtı, anahtarın kendisi reddedilmiş ya da hizmet
-  bozulmuş gibi sistem sağlığına yazılmaz.
-- Ses sunucuda denetlenmiş, öteki alanlar sunucunundur: sağlayıcının 400, 413 ve 422 yanıtı kullanıcı hatası değil
-  `AI_CONFIGURATION_ERROR` olur.
+- Konuşmaya yetkisi olmayan kurumsal anahtarın 403 yanıtı ve uzun kaydın 413 yanıtı, anahtarın kendisi reddedilmiş ya da hizmet
+  bozulmuş gibi sistem sağlığına yazılmaz; hizmetin yanıt verdiğini de göstermez.
+- Ses sunucuda denetlenmiş, öteki alanlar sunucunundur: sağlayıcının 400 ve 422 yanıtı kullanıcı hatası değil
+  `AI_CONFIGURATION_ERROR` olur. 413 yalnız o kaydın uç için büyük olduğunu söyler: `AI_REQUEST_INVALID`.
 - Hata yanıtları kararlı kod ve Türkçe ileti taşır; adres, model adı ve sağlayıcı gövdesi taşımaz.
 - Döküm güvenilmez model çıktısıdır: denetim imleri atılır, düz metin olarak yazma alanına girer.
 - Ölçümler: `ai.api.assistant.transcription` (ucun tamamı), `ai.provider.transcription` (sağlayıcı çağrısı), `ai.queue.wait`.

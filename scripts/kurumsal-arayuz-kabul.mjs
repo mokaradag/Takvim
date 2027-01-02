@@ -320,6 +320,7 @@ const KUMELER = {
       ses('akis', { gorunum: 'akis' });
       ses('yatay', { gorunum: 'yatay' });
       ses('yazi-140', { tweaks: { fontScale: 1.4 } });
+      for (const gorunum of ['kisaMenu', 'mobil']) ses(`${gorunum}-yazi-140`, { gorunum, tweaks: { fontScale: 1.4 } });
       ses('yuksek-karsitlik', { tema: 'dark', tweaks: { highContrast: true } });
       ses('hareket-azalt', { hareketAzalt: true });
     }

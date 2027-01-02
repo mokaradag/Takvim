@@ -35,51 +35,27 @@ export function VoiceLayer({ voice, anchorRef, returnRef, appends, onText, onClo
   const [closing, setClosing] = useState(false);
   const [hadDraft] = useState(appends);
   const latest = useRef(null);
-  latest.current = { onText, onClosed };
-  const close = useCallback(() => setClosing(true), []);
   const [session] = useState(() => createVoiceSession({
     transcribe: voice.transcribe,
     onText: (text) => latest.current.onText(text),
-    onClose: close
+    onClose: () => latest.current.close()
   }));
+  // Vazgeçmek oturumu hemen bitirir: çizim beklenirken gelen yanıt taslağa giremez.
+  const close = useCallback(() => {
+    session.dispose();
+    setClosing(true);
+  }, [session]);
+  latest.current = { onText, onClosed, close };
   useEffect(() => {
     void session.start();
     return session.dispose;
   }, [session]);
   // Bilgin'in üstüne başka bir yüzey açılırsa görünmeyen bir kayıt sürmez.
-  useEffect(() => { if (suspended) setClosing(true); }, [suspended]);
+  useEffect(() => { if (suspended) close(); }, [suspended, close]);
   useEffect(() => {
     if (!closing) return undefined;
-    session.dispose();
     const timer = setTimeout(() => latest.current.onClosed(), EXIT_MS);
     return () => clearTimeout(timer);
-  }, [closing, session]);
+  }, [closing]);
   return <VoiceWindow layout={voice.window} feedback={voice.feedback} session={session} anchorRef={anchorRef} returnRef={returnRef} closing={closing || suspended} appends={hadDraft} onCancel={close} />;
-}
-
-/** Metni imlecin yerine ekler. Var olan taslaktan hiçbir şey silinmez ve sözcükler birbirine yapışmaz. */
-export function insertTranscript(draft, text, caret = draft.length) {
-  const before = draft.slice(0, caret);
-  const after = draft.slice(caret);
-  const lead = before && !/\s$/.test(before) ? ' ' : '';
-  const tail = after && !/^\s/.test(after) ? ' ' : '';
-  return { value: `${before}${lead}${text}${tail}${after}`, caret: before.length + lead.length + text.length };
-}
-
-/**
- * Taslak elle değişince sesle yazılanın yeni yeri. İçindeki düzeltme ve son sözcüğüne bitişik yazılan ek ona aittir,
- * önüne ve ardına yazılan kullanıcınındır. Tümü silindiyse ya da yerine başka metin yazıldıysa `null`.
- */
-export function followTranscript({ start, end }, draft, next) {
-  const shorter = Math.min(draft.length, next.length);
-  let head = 0;
-  while (head < shorter && draft[head] === next[head]) head += 1;
-  let tail = 0;
-  while (tail < shorter - head && draft[draft.length - 1 - tail] === next[next.length - 1 - tail]) tail += 1;
-  const changedEnd = draft.length - tail;
-  const grown = next.length - draft.length;
-  if (head > end || (head === end && !next[head]?.trim())) return { start, end };
-  if (changedEnd <= start) return { start: start + grown, end: end + grown };
-  if (head <= start && changedEnd >= end) return null;
-  return { start: Math.min(start, head), end: Math.max(end, changedEnd) + grown };
 }

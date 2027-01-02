@@ -9,6 +9,8 @@ import { VoiceFeedback } from './VoiceFeedback.jsx';
 const REMAINING_FROM_MS = 20_000;
 /** Yazma kutusu bundan darsa şerit sıkışık düzene geçer. */
 const NARROW_PX = 480;
+/** Bundan da darsa durum yazısı düğmelerle aynı satıra sığmaz. */
+const TIGHT_PX = 285;
 /** Çift tıklamanın ikincisi, ilkinin yerinde yeni beliren düğmeye (Bitir, Vazgeç) düşer; bu süre içinde sayılmaz. */
 const DOUBLE_CLICK_MS = 500;
 const clock = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
@@ -80,6 +82,7 @@ function useAnchorPlace(anchorRef, layer, panel, enabled) {
         if (node.style[name] !== text) node.style[name] = text;
       }
       node.toggleAttribute('data-narrow', place.width < NARROW_PX);
+      node.toggleAttribute('data-tight', place.width < TIGHT_PX);
     };
     follow();
     return () => cancelAnimationFrame(frame);
@@ -102,7 +105,7 @@ export function VoiceWindow({ layout, feedback, session, anchorRef, returnRef, c
   // Metin eklendiyse odağı yazma alanı alır; araya mikrofon girmez.
   const returns = useRef(true);
   returns.current = phase !== 'completed';
-  useModalFocusTrap({ containerRef: panel, initialFocusRef: panel, restoreFocusRef: returnRef, restoreFocusEnabledRef: returns, onClose: onCancel, enabled: !closing });
+  useModalFocusTrap({ containerRef: panel, initialFocusRef: panel, restoreFocusRef: returnRef, restoreFocusEnabledRef: returns, onClose: onCancel, enabled: !closing, priority: 500 });
   // Odak, o anda yapılabilecek asıl işlemdedir; işlem yokken penceredir, böylece Enter yanlışlıkla vazgeçmez. Evreyle
   // birlikte kalkan düğmedeki odak belgeye düşer; pencere onu geri alır.
   useEffect(() => {
@@ -116,7 +119,7 @@ export function VoiceWindow({ layout, feedback, session, anchorRef, returnRef, c
   const failed = phase === 'error';
   let act = null;
   if (phase === 'recording') act = { label: 'Bitir', icon: Icons.Check, run: (event) => { if (!secondClick(event)) void session.finish(); } };
-  else if (failed && !problem.final) act = { label: 'Yeniden dene', icon: Icons.Refresh, run: session.retry };
+  else if (failed && !problem.final) act = { label: 'Yeniden dene', icon: Icons.Refresh, run: (event) => { if (!secondClick(event)) void session.retry(); } };
   const PrimaryIcon = act?.icon;
   const note = failed ? problem.message : appends ? 'Metin taslağınıza eklenir, siz göndermeden gönderilmez.' : 'Metin yazma alanına gelir, siz göndermeden gönderilmez.';
   const dismiss = phase !== 'completed' && (
@@ -128,7 +131,7 @@ export function VoiceWindow({ layout, feedback, session, anchorRef, returnRef, c
     </button>
   );
   return createPortal(
-    <div ref={layer} className={`voice-layer is-${layout}`} data-closing={closing || undefined} role="presentation">
+    <div ref={layer} className={`voice-layer is-${layout}`} data-closing={closing || undefined} inert={closing ? '' : undefined} role="presentation">
       <div className="voice-backdrop" aria-hidden="true" />
       <div
         ref={panel}

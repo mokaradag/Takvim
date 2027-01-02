@@ -20,20 +20,26 @@ const OPEN_FAILURES = Object.freeze({ NotAllowedError: 'denied', SecurityError: 
 
 const TOO_LARGE = 'Kayıt, sunucunun kabul ettiği boyutu aşıyor. Daha kısa konuşun ya da sistem yöneticinize bildirin.';
 
+/** Ret durumu geldiği hâlde gövdesi okunamayan yanıtın kodları. */
+const UNREAD_CODES = new Set(['REQUEST_TIMEOUT', 'NETWORK']);
+
 /**
  * Aynı kaydı yeniden göndermek sonucu değiştirebilir mi? Önce sunucunun bu yanıt için bildirdiği geçerlidir. Katalog dışı
- * yanıtta isteği reddeden 4xx (oturum, vekil) ve isteği hiç göndermeyen oturum denetimi değişmez.
+ * yanıtta isteği reddeden 4xx (oturum, vekil) ve isteği hiç göndermeyen oturum denetimi değişmez. Gövdesi okunamayan 400
+ * yolda yarım kalmış bir yükleme de olabilir; nedeni bilinmeyen kayıt silinmez.
  */
 function canRetry({ code, error, httpStatus = 0 }) {
   if (isAiErrorCode(code)) return error?.details?.retryable ?? aiErrorDefinition(code).retryable;
   if (code === 'UNAUTHORIZED') return false;
+  if (httpStatus === 400 && UNREAD_CODES.has(code)) return true;
   return httpStatus < 400 || httpStatus >= 500 || httpStatus === 408 || httpStatus === 429;
 }
 
 /** Kayıt yalnızca yeniden denemek işe yarayacaksa tutulur ve bu söylenir: yeniden denemek yeniden konuşmak değildir. */
 function sendProblem(result) {
-  // Kayıt yoldaki vekilde ya da konuşma hizmetinin kendisinde büyük bulunmuş olabilir.
-  const tooLarge = result.httpStatus === 413 || result.error?.details?.providerStatus === 413;
+  // Kayıt yoldaki vekilde, Rota sunucusunda ya da konuşma hizmetinin kendisinde büyük bulunmuş olabilir.
+  const { providerStatus, reason } = result.error?.details || {};
+  const tooLarge = result.httpStatus === 413 || providerStatus === 413 || reason === 'BODY_TOO_LARGE';
   const message = tooLarge ? TOO_LARGE : aiFailureMessage(result);
   return canRetry(result) ? { message: `${message} Kaydınız duruyor.` } : { message, final: true };
 }
@@ -141,6 +147,11 @@ export function createVoiceSession({ transcribe, onText, onClose, maxMs = SPEECH
     timer = setTimeout(expire, maxMs);
     const listen = () => {
       const elapsed = performance.now() - begin;
+      // Gecikmiş zamanlayıcıdan önce gelen kare sınırın ötesini göstermez; kayıt orada biter.
+      if (elapsed >= maxMs) {
+        expire();
+        return;
+      }
       advanceSignal(session.signal, opened.read(), elapsed);
       const heard = hearing(session.signal);
       if (heard !== state.heard) update({ heard });

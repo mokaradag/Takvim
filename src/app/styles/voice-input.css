@@ -42,7 +42,7 @@
 .is-pencere .voice-clock small { margin-left: 8px; }
 .is-pencere .voice-status { justify-self: center; }
 .is-pencere .voice-note { margin-top: 4px; text-align: center; text-wrap: balance; }
-.is-pencere .voice-actions { justify-content: space-between; margin-top: 22px; }
+.is-pencere .voice-actions { flex-wrap: wrap; justify-content: space-between; margin-top: 22px; }
 
 /* Yazma alanında: kutunun yerine oturan tek şerit. Konuşma görünür kalır. */
 .is-alan > .voice-backdrop { background: rgb(7 11 20 / .2); }
@@ -82,6 +82,9 @@
 .is-alan > :where([data-narrow]) .voice-actions .btn { padding-inline: 10px; }
 .is-alan > :where([data-narrow]) .voice-cancel > svg { display: block; }
 .is-alan > :where([data-narrow]) .voice-cancel > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Telefonda büyük yazı: durum, süreyle birlikte kendi satırına çıkar. */
+.is-alan > .voice-window:where([data-tight]) { grid-template: "view view view" 74px "status status clock" auto "actions . finish" auto / auto minmax(0, 1fr) auto; row-gap: 4px; }
+.is-alan > :where([data-tight]) :is(.voice-status, .voice-clock) { padding-inline: 10px; }
 
 /* Sahne: yalnızca süre, ses ve tek düğme. */
 .is-sahne > .voice-backdrop { display: none; }
@@ -128,6 +131,8 @@
 /* Alçak ekran (yan tutulan telefon): aynı öğeler daha az yerle; düğme her zaman ekrandadır. */
 @container sesle-yaz (height < 460px) {
   .is-pencere > .voice-window { grid-template-rows: auto 76px auto auto auto; padding-block: 12px 14px; }
+  .is-pencere > .voice-window[data-phase="error"] { grid-template-rows: auto 0 auto auto auto; }
+  .is-pencere > .voice-window[data-phase="error"] .voice-view { display: none; }
   .is-pencere .voice-actions { margin-top: 12px; }
   .is-pencere .voice-stone { width: 70px; height: 70px; }
   .is-sahne > .voice-window { grid-template-rows: 38px minmax(min-content, 1fr) 62px auto auto minmax(min-content, 1fr); padding-block: 10px 12px; }
@@ -138,6 +143,20 @@
   .is-sahne .voice-note { margin-top: 2px; }
   .is-sahne .voice-finish { gap: 4px; margin-top: 8px; }
   .is-sahne .voice-finish > svg { padding: 12px; }
+}
+/* Çok alçak ekran (yan tutulan telefonda büyük yazı, %400 yakınlaştırma): sesin görüntüsü kalan yere sığar, uzun
+   açıklama kendi içinde kayar; düğmeler ekranda kalır. */
+@container sesle-yaz (height < 320px) {
+  .is-pencere > .voice-window { grid-template-rows: auto clamp(0px, 100cqh - 168px, 76px) auto auto auto; max-height: 100cqh; overflow-y: auto; }
+  .is-pencere .voice-window[data-phase="error"] .voice-note { max-height: calc(100cqh - 126px); }
+  :is(.is-pencere, .is-sahne) .voice-view > * { max-height: 100%; }
+  :is(.is-pencere, .is-sahne) .voice-note { overflow-y: auto; }
+  .is-sahne > .voice-window { grid-template: "title cancel" 38px "view view" minmax(0, 1fr) "status status" auto "note note" minmax(0, auto) "clock finish" auto / minmax(0, 1fr) auto; padding-inline: 16px; }
+  .is-sahne .voice-clock { display: block; align-self: center; justify-self: start; margin: 0; }
+  .is-sahne .voice-clock b { font-size: 20px; }
+  .is-sahne .voice-clock small { margin: 0 0 0 8px; }
+  .is-sahne .voice-finish { grid-auto-flow: column; align-items: center; gap: 8px; }
+  .is-sahne .voice-finish > svg { padding: 8px; }
 }
 
 /* ── Ses görünümleri ── */
@@ -204,7 +223,7 @@
 .voice-level[data-phase="completed"] .voice-level-done { opacity: 1; }
 .voice-level[data-phase="completed"] .voice-level-done path { stroke-dashoffset: 0; transition: stroke-dashoffset .3s ease-out; }
 
-/* ── Mikrofonun yeri ve sesle yazılanı temizleyen silgi ── */
+/* ── Mikrofonun yeri ve yazma alanını boşaltan silgi ── */
 :is(.voice-button, .voice-clear) {
   flex: 0 0 auto;
   display: inline-grid;

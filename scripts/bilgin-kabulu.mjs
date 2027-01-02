@@ -945,6 +945,8 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   const mikrofon = page.locator('.voice-button');
   const bitirDugmesi = page.locator('.voice-finish');
   const dokum = (sonuc) => page.evaluate((deger) => { window.__dokum = deger; window.__ac(`dokum-${window.__kayitlar.length}`); }, sonuc);
+  /** Kayda en az bir saniyelik ses girmesini bekler; makinenin hızına bağlı değildir. */
+  const konusulsun = () => page.waitForFunction(() => !['', '0:00'].includes(document.querySelector('.voice-clock b')?.textContent ?? ''));
   const mikrofonKapali = async () => assert.ok(await page.evaluate(() => window.__mikrofon.izler.every((iz) => iz.readyState === 'ended')), 'Mikrofon bırakılmalı.');
   await bilginiAc(page);
   await olc('Mikrofonlu yazma alanı', { kapsam: '.rota-assistant-composer', enAz: 1 });
@@ -956,7 +958,7 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   await page.keyboard.press('Enter');
   await evre('recording');
   await page.locator('.voice-status[data-heard="listening"]').waitFor();
-  await page.waitForTimeout(1200);
+  await konusulsun();
   await page.waitForFunction(() => document.activeElement.matches('.voice-finish'));
   await pencere('Kayıt');
   for (let i = 0; i < 3; i += 1) await page.keyboard.press('Tab');
@@ -981,7 +983,7 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   // Uzun bir hizmet hatası her düzende okunur; kayıt durur ve yeniden denemek yeniden konuşturmaz.
   await mikrofon.click();
   await evre('recording');
-  await page.waitForTimeout(700);
+  await konusulsun();
   await bitirDugmesi.click();
   await page.waitForFunction(() => window.__kayitlar.length === 2);
   await dokum({ hata: { ok: false, code: 'AI_PROVIDER_UNAVAILABLE', message: 'Yapay zekâ hizmeti şu anda yanıt vermiyor. Biraz sonra yeniden deneyin ya da sistem yöneticinize bilgi verin.', retryable: true } });
@@ -1018,18 +1020,19 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   await page.evaluate(() => { Object.assign(window.__mikrofon, { hata: null, sessiz: false }); });
   await mikrofon.click();
   await evre('recording');
-  await page.waitForTimeout(700);
+  await konusulsun();
   await bitirDugmesi.click();
   await page.waitForFunction(() => window.__kayitlar.length === 4);
   await page.keyboard.press('Escape');
   await kapansin();
   await dokum({ text: 'GEÇ KALAN' });
   await mikrofonKapali();
-  assert.ok(await panel(page).isVisible());
-  await page.waitForTimeout(300);
+  await panel(page).waitFor();
+  // Geç dökümün sözü çözülmüş ve ekran yeniden çizilmiştir; yine de taslağa bir şey eklenmez.
+  await page.evaluate(() => new Promise((cizildi) => { requestAnimationFrame(() => requestAnimationFrame(cizildi)); }));
   assert.equal(await alan(page).inputValue(), `${SOZ} Yalnızca açık olanlar.`, 'Vazgeçilen kaydın geç dökümü taslağa girmemeli.');
   await page.locator('.voice-clear').click();
-  assert.equal(await alan(page).inputValue(), '', 'Silgi sesle yazılanı siler.');
+  assert.equal(await alan(page).inputValue(), '', 'Silgi yazma alanını boşaltır.');
   assert.ok(await alan(page).evaluate((el) => document.activeElement === el));
   assert.equal(await page.locator('.voice-clear').count(), 0);
   await alan(page).fill(`${SOZ} Düzenlendi.`);
@@ -1040,6 +1043,6 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   assert.deepEqual(await page.evaluate(() => window.__turlar.map((tur) => tur.message)), [`${SOZ} Düzenlendi.`]);
   await bitsin(page);
   // Mikrofon gönderin yerindeyken yazı varsa gönder, alan boşken mikrofon görünür.
-  assert.equal(await page.locator('.rota-assistant-send').isVisible(), tweaks.assistantVoiceEntry !== 'yuva');
+  await page.locator('.rota-assistant-send').waitFor({ state: tweaks.assistantVoiceEntry === 'yuva' ? 'hidden' : 'visible' });
   bitir();
 }

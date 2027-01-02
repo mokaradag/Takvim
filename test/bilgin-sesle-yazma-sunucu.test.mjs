@@ -209,7 +209,7 @@ test('konuşmaya izni olmayan kurumsal anahtar reddedilmiş ya da hizmet bozuk s
   await assert.rejects(transcribe(), { code: 'AI_UNAUTHORIZED' });
   assert.equal(anahtar(), null);
   assert.equal(aiTelemetrySnapshot().lastFailure, null);
-  assert.notEqual(aiTelemetrySnapshot().provider.lastOutcome, 'failure');
+  assert.deepEqual([aiTelemetrySnapshot().provider.lastOutcome, aiTelemetrySnapshot().provider.lastContactAt], [null, null], 'vekilin de verebileceği ret, hizmetin çalıştığını göstermez');
   provider.enqueue({ type: 'status', status: 401 });
   await assert.rejects(transcribe(), { code: 'AI_KEY_INVALID' });
   assert.equal(anahtar(), 'AI_KEY_INVALID');
@@ -218,10 +218,18 @@ test('konuşmaya izni olmayan kurumsal anahtar reddedilmiş ya da hizmet bozuk s
 
 test('sağlayıcının denetlenmiş kaydı geçersiz bulması kullanıcı hatası değil, yapılandırma sorunudur', async (t) => {
   const { transcribe, provider } = gecit(t);
-  for (const status of [400, 413, 422]) {
+  for (const status of [400, 422]) {
     provider.enqueue({ type: 'status', status });
     await assert.rejects(transcribe(), (error) => error.code === 'AI_CONFIGURATION_ERROR' && error.details.providerStatus === status && !error.details.retryable, `${status}`);
   }
+});
+
+test('uzun kaydın ucun boyut sınırına takılması paylaşılan hizmetin arızası sayılmaz', async (t) => {
+  const { transcribe, provider } = gecit(t);
+  provider.enqueue({ type: 'status', status: 413 });
+  await assert.rejects(transcribe(), (error) => error.code === 'AI_REQUEST_INVALID' && error.details.providerStatus === 413 && !error.details.retryable);
+  const { lastFailure, provider: iz } = aiTelemetrySnapshot();
+  assert.deepEqual([lastFailure, iz.lastOutcome, iz.defaultKey.lastFailureCode], [null, null, null]);
 });
 
 test('konuşma modelinin uçta bildirdiği öteki ad kayıtla tanınır', async (t) => {

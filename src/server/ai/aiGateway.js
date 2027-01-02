@@ -260,10 +260,11 @@ function healthFailureFor(source) {
 }
 
 /**
- * İsteğe bağlı yeteneğin 403'ü yalnızca anahtarın o yeteneğe izni olmadığını söyler: ne anahtar reddedilmiştir ne de
- * paylaşılan hizmet bozuktur.
+ * İsteğe bağlı yeteneğin yalnızca kendisini anlatan reddi: 403 anahtarın o yeteneğe izni olmadığını, 413 bu girdinin
+ * uç için büyük olduğunu söyler. Ne anahtar reddedilmiştir ne de paylaşılan hizmet bozuktur; reddi yoldaki vekil de
+ * vermiş olabileceğinden hizmetin çalıştığını da göstermez.
  */
-const isCapabilityDenied = (failure) => failure?.code === AI_ERROR_CODES.AI_UNAUTHORIZED;
+const isCapabilityVerdict = (failure) => failure?.code === AI_ERROR_CODES.AI_UNAUTHORIZED || failure?.details?.providerStatus === 413;
 
 /**
  * Sabit (sunucunun ürettiği) istek sağlayıcıca geçersiz sayıldıysa (400/413/422)
@@ -432,9 +433,11 @@ export function createAiGateway({
       } catch (error) {
         const failure = deadline.failure() || toAiFailure(error);
         if (startedAt === null) throw failure;
-        const denied = optionalCapability && isCapabilityDenied(failure);
         recordProviderCall({
-          operation, latencyMs: now() - startedAt, code: failure.code, healthFailure: denied ? false : healthFailure(failure), source: denied ? null : source
+          operation, latencyMs: now() - startedAt, code: failure.code,
+          ...(optionalCapability && isCapabilityVerdict(failure)
+            ? { healthFailure: false, contact: false }
+            : { healthFailure: healthFailure(failure), source })
         });
         const delayMs = RETRY_BASE_DELAY_MS + Math.floor(random() * RETRY_JITTER_MS);
         const retry = allowRetry && attempt < MAX_PROVIDER_ATTEMPTS && isConnectFailure(failure)
@@ -612,7 +615,8 @@ export function createAiGateway({
    * kullanmaz: sunucu kapasite anahtarı ve kurumsal anahtarla yürür. Paylaşılan
    * işin sonucu ve faturası onu başlatan kullanıcıya bağlı değildir.
    *
-   * `optionalCapability`, anahtarın bu yeteneğe izni olmamasının (403) kurumsal anahtarın reddi ya da hizmet arızası olarak izlenmemesini söyler.
+   * `optionalCapability`, yalnızca bu yeteneği anlatan reddin (403, 413) kurumsal anahtarın reddi, hizmet arızası ya da
+   * erişim olarak izlenmemesini söyler.
    */
   async function semanticCall({ profile, capability, operation, signal, fixed, serverOwned = false, prepare, request, beforeDispatch = null, optionalCapability = false }) {
     const startedAt = now();
@@ -656,7 +660,9 @@ export function createAiGateway({
               baseUrl: config.baseUrl, apiKey: credential.apiKey, model: route.model, signal: attemptSignal
             }, resolved, input);
           } catch (error) {
-            if (fixed && isAiError(error) && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID) throw fixedRequestRejected(error);
+            if (fixed && !(optionalCapability && isCapabilityVerdict(error)) && isAiError(error) && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID) {
+              throw fixedRequestRejected(error);
+            }
             throw error;
           }
           if (result.model != null && result.model !== route.model && !(route.reportedModels ?? []).includes(result.model)) {
@@ -681,7 +687,7 @@ export function createAiGateway({
         serviceFailure: isServiceFailure(failure),
         details: failure.details,
         durationMs: now() - startedAt,
-        sharedKeyVerdict: !(optionalCapability && isCapabilityDenied(failure))
+        sharedKeyVerdict: !(optionalCapability && isCapabilityVerdict(failure))
       });
       throw failure;
     } finally {
@@ -767,8 +773,8 @@ export function createAiGateway({
   /**
    * Kaydı `speech.stt` yeteneği taşıyan profille yazıya çevirir. Ses çağıran tarafından doğrulanmıştır (`speechInput`);
    * burada tutulmaz, günlüğe ya da ölçüme yazılmaz. `text` güvenilmez model çıktısıdır: yalnızca kullanıcının
-   * düzenleyebileceği taslak metindir. Ses denetlenmiş, öteki alanlar sunucunundur: sağlayıcının 400/413/422 yanıtı
-   * kullanıcı hatası değil, uç yapılandırmasının sorunudur.
+   * düzenleyebileceği taslak metindir. Ses denetlenmiş, öteki alanlar sunucunundur: sağlayıcının 400/422 yanıtı
+   * kullanıcı hatası değil, uç yapılandırmasının sorunudur. 413 ise yalnızca bu kaydın uç için uzun olduğunu söyler.
    */
   async function transcribeAudio({ profile, audio, language, signal = null }) {
     const { response, ...call } = await semanticCall({

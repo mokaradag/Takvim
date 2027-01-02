@@ -14,11 +14,11 @@ import { inspectSpeechWav, SPEECH_INPUT } from '../src/domain/ai/speechInput.js'
 import { ASSISTANT_APPEARANCE } from '../src/features/ai/assistant/assistantAppearance.js';
 import { speechTimeoutMs, transcribeSpeechRequest } from '../src/features/ai/assistant/assistantClient.js';
 import { trimSilence } from '../src/features/ai/assistant/voice/voiceRecorder.js';
+import { insertTranscript } from '../src/features/ai/assistant/voice/insertTranscript.js';
 import { advanceSignal, createSignal, hearing, levelOf } from '../src/features/ai/assistant/voice/voiceSignal.js';
 import { keyboardOwnedElsewhere, PopoversSuspended, useModalFocusTrap } from '../src/hooks/useModalFocusTrap.js';
 
 const { AssistantComposer } = await import('../src/features/ai/assistant/AssistantComposer.jsx');
-const { followTranscript, insertTranscript } = await import('../src/features/ai/assistant/voice/VoiceInput.jsx');
 const { RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAssistant.jsx');
 const { createAssistantController } = await import('../src/features/ai/assistant/assistantController.js');
 
@@ -175,61 +175,32 @@ test('ekleme ipucu yalnızca metnin eklendiği taslakta görünür', async (t) =
   enter(ev.alan(), '');
   await ekle('kısa söz');
   ev.view.render({ voice: ev.voice, askida: false, maxChars: 15, draftKey: 'baska' });
-  assert.deepEqual([ipucu(ev), silgi(ev)], ['', null], 'aynı metni taşıyan başka konuşma');
+  assert.equal(ipucu(ev), '', 'aynı metni taşıyan başka konuşma');
   ev.view.render({ voice: ev.voice, askida: false, maxChars: 15 });
   assert.match(ipucu(ev), /^Metin eklendi/);
 });
 
-test('silgi yalnızca sesle yazılan taslaktayken gönderin yanındadır ve yalnızca onu siler', async (t) => {
+test('silgi yazma alanının tümünü boşaltır; çift tıklama ardından mikrofonu açmaz', async (t) => {
   sahteMikrofon(t);
   const ev = kur(t, { taslak: 'Başı sonu' });
-  const ekle = async (text) => { await ev.ac(); await ev.bitir(); await ev.yanitla({ ok: true, text }); await ev.kapanis(); };
-  assert.equal(silgi(ev), null);
-  ev.alan().setSelectionRange(4, 4);
-  await ekle('bir söz');
-  assert.equal(ev.alan().value, 'Başı bir söz sonu');
   assert.ok(silgi(ev).querySelector('svg'));
   assert.equal(silgi(ev).nextElementSibling.className, 'rota-assistant-composer-action');
-  enter(ev.alan(), 'Başı bir sözcük sonu');
-  enter(ev.alan(), 'Başı bir sözcük sonu ve eki');
+  act(() => ev.alan().setSelectionRange(4, 4));
+  await ev.ac();
+  await ev.bitir();
+  await ev.yanitla({ ok: true, text: 'bir söz' });
+  await ev.kapanis();
+  assert.equal(ev.alan().value, 'Başı bir söz sonu');
+  // Silgi kalkınca mikrofon onun yerine kayar; ikinci tıklama ona düşer.
   click(silgi(ev));
-  assert.equal(ev.alan().value, 'Başı sonu ve eki', 'düzeltilen söz gider, kullanıcının yazdığı kalır');
-  assert.deepEqual([silgi(ev), ipucu(ev), document.activeElement === ev.alan()], [null, '', true]);
-
-  enter(ev.alan(), '');
-  await ekle('ilk söz');
-  await ekle('ardından ikincisi');
-  assert.equal(ev.alan().value, 'ilk söz ardından ikincisi');
-  click(silgi(ev));
-  assert.equal(ev.alan().value, '', 'art arda eklenenler birlikte silinir');
-  assert.equal(ev.gonderilen.length, 0);
-
-  await ekle('gidecek söz');
-  key('Enter', ev.alan());
-  assert.deepEqual([ev.gonderilen, silgi(ev)], [['gidecek söz'], null]);
+  act(() => { button('Sesle yaz', ev.view.host).dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 2 })); });
+  await yerles();
+  assert.deepEqual([ev.alan().value, silgi(ev), ipucu(ev), pencere()], ['', null, '', null]);
+  assert.ok(document.activeElement === ev.alan());
+  assert.deepEqual(ev.gonderilen, []);
+  ev.view.render({ voice: null, askida: false });
   enter(ev.alan(), 'elle yazılan');
-  assert.equal(silgi(ev), null);
-});
-
-test('sesle yazılanın yeri elle düzenlemeyi izler', () => {
-  const izle = (onceki, sonraki) => {
-    const [bas, soz, son] = onceki.split('|');
-    const yer = followTranscript({ start: bas.length, end: bas.length + soz.length }, bas + soz + son, sonraki);
-    return yer && `${sonraki.slice(0, yer.start)}|${sonraki.slice(yer.start, yer.end)}|${sonraki.slice(yer.end)}`;
-  };
-  for (const [onceki, sonraki, beklenen] of [
-    ['ön |söz| art', 'ön söz artı', 'ön |söz| artı'],
-    ['ön |söz| art', 'yeni ön söz art', 'yeni ön |söz| art'],
-    ['ön |söz| art', 'ön söylenen art', 'ön |söylenen| art'],
-    ['ön |söz| art', 'ön söz ekle art', 'ön |söz| ekle art'],
-    ['ön |söz| art', 'ön sözler art', 'ön |sözler| art'],
-    ['ön |söz| art', 'ön sözart', 'ön |söz|art'],
-    ['ön |uzun söz| art', 'ön uzun', 'ön |uzun|'],
-    ['ön |uzun söz| art', 'söz art', '|söz| art'],
-    ['ön |söz| art', 'ön  art', null],
-    ['ön |söz| art', '', null],
-    ['|söz|', 'bambaşka', null]
-  ]) assert.equal(izle(onceki, sonraki), beklenen, sonraki);
+  assert.equal(silgi(ev), null, 'sesle yazma kapalıyken yazma alanı değişmez');
 });
 
 test('eklemeden sonra odak, üstte açılan pencereden ve kapanan alandan alınmaz', async (t) => {
@@ -246,14 +217,39 @@ test('eklemeden sonra odak, üstte açılan pencereden ve kapanan alandan alınm
   act(() => ev.alan().setSelectionRange(0, 0));
   await ev.kapanis();
   assert.equal(document.activeElement.id, 'ust');
-  assert.equal(ev.alan().selectionStart, 3, 'imleç üstteki pencere kapanınca da metnin sonundadır');
+  assert.equal(ev.alan().selectionStart, 0, 'kapanış kullanıcının taşıdığı imleci geri almaz');
   ust.unmount();
+  act(() => ev.alan().setSelectionRange(3, 3));
   await kullan();
   ev.view.render({ voice: ev.voice, askida: false, disabled: true });
   await ev.kapanis();
   assert.equal(ev.alan().value, 'söz söz', 'metin kaybolmaz');
   assert.notEqual(document.activeElement, ev.alan());
   assert.equal(ipucu(ev), '', 'düzenlenemeyen alanda düzenleme önerilmez');
+});
+
+test('kapanış sönerken yazılan ve odaklanan yer kullanıcınındır', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t);
+  const dugme = document.body.appendChild(document.createElement('button'));
+  t.after(() => dugme.remove());
+  await ev.ac();
+  await ev.bitir();
+  await ev.yanitla({ ok: true, text: 'söz geldi' });
+  assert.equal(ev.alan().selectionStart, 9, 'imleç metin çizilir çizilmez sonundadır');
+  assert.equal(document.querySelector('.voice-layer').hasAttribute('inert'), false);
+  await ev.gec(650);
+  assert.equal(document.querySelector('.voice-layer').hasAttribute('inert'), true, 'sönen pencerenin düğmelerine ulaşılamaz');
+  act(() => { ev.alan().focus(); ev.alan().setSelectionRange(3, 3); });
+  await ev.gec(150);
+  assert.equal(ev.alan().selectionStart, 3);
+  await ev.ac();
+  await ev.bitir();
+  await ev.yanitla({ ok: true, text: 'yine' });
+  await ev.gec(650);
+  act(() => dugme.focus());
+  await ev.gec(150);
+  assert.ok(document.activeElement === dugme);
 });
 
 test('eklenen metin ileti sınırını aşarsa hiçbir şey kırpılmaz ve sınır söylenir', async (t) => {
@@ -342,6 +338,24 @@ test('kapanış geçişi sürerken basılan düğme yeni kayıt başlatmaz ve ha
   assert.deepEqual([mikrofon.kaydediciler.length, mikrofon.acik(), ev.cevrilen.length], [kayitSayisi, 0, 1]);
 });
 
+test('vazgeçildiği anda gelen yanıt taslağa girmez', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t, { taslak: 'Taslak' });
+  await ev.ac();
+  await ev.bitir();
+  // İkisi aynı çizimde olur: oturum, kapanış çizilmeden biter.
+  await act(async () => {
+    button('Vazgeç').click();
+    ev.istekler[0].yanit({ ok: true, text: 'GEÇ' });
+    await null;
+    await null;
+    await null;
+    assert.equal(ev.istekler[0].signal.aborted, true);
+  });
+  await ev.kapanis();
+  assert.equal(ev.alan().value, 'Taslak');
+});
+
 test('çift tıklamanın ikincisi yeni beliren düğmeye basmaz; ayrı tıklama hemen geçerlidir', async (t) => {
   sahteMikrofon(t);
   const ev = kur(t);
@@ -355,8 +369,11 @@ test('çift tıklamanın ikincisi yeni beliren düğmeye basmaz; ayrı tıklama 
   assert.equal(evre(), 'processing');
   await tikla('Vazgeç', 2);
   assert.equal(evre(), 'processing');
+  await ev.yanitla({ ok: false, code: 'NETWORK', message: null });
+  await tikla('Yeniden dene', 2);
+  assert.deepEqual([evre(), ev.cevrilen.length], ['error', 1], 'kayıt istenmeden yeniden gönderilmez');
   simdi.mock.mockImplementation(() => 1600);
-  await tikla('Vazgeç', 2);
+  await tikla('Kapat', 2);
   await ev.gec(150);
   assert.equal(pencere(), null, 'hızlı ama geç tıklama geçerlidir');
 });
@@ -469,6 +486,11 @@ test('yeniden deneme yalnızca sonucu değiştirebilecekse önerilir; neden ekra
     [{ code: 'AI_TIMEOUT', httpStatus: 504, message: 'Kayıt sunucuya zamanında yüklenemedi.' }, true, /zamanında yüklenemedi/],
     [{ code: 'DATABASE_UNAVAILABLE', httpStatus: 503, message: 'Kaynak yanıt vermedi.' }, true, /Kaynak yanıt vermedi/],
     [{ code: 'REQUEST_FAILED', httpStatus: 502 }, true, /tamamlanamadı/],
+    [{ code: 'AI_REQUEST_INVALID', httpStatus: 400, error: { details: { providerStatus: 413, retryable: false } } }, false, /kabul ettiği boyutu aşıyor/],
+    [{ code: 'AI_REQUEST_INVALID', httpStatus: 400, error: { details: { reason: 'BODY_TOO_LARGE', retryable: false } } }, false, /kabul ettiği boyutu aşıyor/],
+    [{ code: 'REQUEST_TIMEOUT', httpStatus: 400 }, true, /süre sınırında/],
+    [{ code: 'NETWORK', httpStatus: 400 }, true, /ulaşılamadı/],
+    [{ code: 'REQUEST_TIMEOUT', httpStatus: 403 }, false, /süre sınırında/],
     [{ code: 'REQUEST_TIMEOUT' }, true, /süre sınırında/]
   ]) {
     await ev.ac();
@@ -573,6 +595,19 @@ test('sayfa zamanlayıcısı gecikse de kayıt sınırda biter', async (t) => {
   await yerles();
   assert.equal(evre(), 'processing');
   assert.equal(ev.cevrilen.length, 1);
+});
+
+test('sınırdan sonra çizilen ilk kare kaydı bitirir, süreyi sınırın ötesine taşımaz', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t);
+  let an = 0;
+  t.mock.method(performance, 'now', () => an);
+  await ev.ac();
+  an = SPEECH_INPUT.maxRecordingMs + 30_000;
+  await bekle(60);
+  await yerles();
+  assert.deepEqual([evre(), ev.cevrilen.length], ['processing', 1]);
+  assert.equal(pencere().querySelector('.voice-clock b').textContent, '2:00');
 });
 
 test('kalan süre ekran okuyucuya bir kez, gerçek değeriyle söylenir', async (t) => {
@@ -776,25 +811,36 @@ test('tıklama sesi sessizlik uyarısını kapatmaz; konuşma ardından uzun ses
   const gecir = (ms, duzey) => { for (const son = an + ms; an < son; an += 20) advanceSignal(signal, duzey, an); return hearing(signal); };
   gecir(100, 0.7);
   assert.equal(gecir(2600, 0), 'silent');
+  assert.equal(gecir(60, 0.7), 'silent', 'uyarı sürerken gelen tek tıklama');
+  assert.equal(gecir(600, 0), 'silent');
   assert.equal(gecir(600, 0.7), 'listening');
   assert.equal(gecir(5000, 0), 'paused');
   assert.equal(gecir(5200, 0), 'silent');
 });
 
-test('ölçülemeyen ses sessizlik sayılmaz', async (t) => {
+test('ölçülemeyen ses sessizlik sayılmaz', () => {
   const signal = createSignal();
   for (let ms = 0; ms <= 9000; ms += 20) advanceSignal(signal, null, ms);
   assert.equal(hearing(signal), 'listening');
   // Arka plandan dönüşte tek kare uzun bir aralığı kapsar.
   advanceSignal(signal, 0, 60_000);
   assert.equal(hearing(signal), 'listening');
-  sahteMikrofon(t, { baglam: 'suspended', duzey: 0 });
+});
+
+test('askıdaki ses bağlamı sessizlik uyarısı vermez, çalışan bağlam verir', async (t) => {
+  const mikrofon = sahteMikrofon(t, { duzey: 0 });
   const ev = kur(t);
   let an = 0;
-  t.mock.method(performance, 'now', () => { an += 20; return an; });
-  await ev.ac();
-  for (let tur = 0; tur < 6; tur += 1) { an += 1000; await bekle(40); }
-  assert.equal(durum(), 'Dinliyorum');
+  t.mock.method(performance, 'now', () => { an += 100; return an; });
+  for (const [baglam, beklenen] of [['suspended', 'Dinliyorum'], ['running', 'Sesiniz duyulmuyor']]) {
+    mikrofon.baglam = baglam;
+    an = 0;
+    await ev.ac();
+    for (let tur = 0; tur < 100 && evre() === 'recording' && an < 60_000 && !(baglam === 'running' && durum() === beklenen); tur += 1) await bekle(20);
+    assert.equal(durum(), beklenen, baglam);
+    key('Escape');
+    await ev.gec(150);
+  }
 });
 
 test('normal sesin ilk hecesi kısık sayılmaz; gerçekten kısık ses ekran hızından bağımsız söylenir', () => {

@@ -731,8 +731,8 @@ okur, düzeltir ve gönderir. Mikrofon yalnız model kaydında konuşmayı yazı
 
 - Metin imlecin olduğu yere girer; yeniden açılan taslakta imleç sondadır. Kayıt sürerken taslak değiştiyse metin sona eklenir. Seçili metin dahil taslaktan hiçbir şey silinmez, gerekirse
   araya boşluk konur. Vazgeçince ve hatada taslak olduğu gibi kalır. Tarayıcının **geri al** komutu eklenen metni geri almaz.
-- Sesle yazılan taslakta durdukça gönderin yanında bir silgi vardır: **Sesle yazılanı temizle**. Sözü ve içindeki düzeltmeleri siler,
-  kullanıcının önüne ve ardına yazdığına dokunmaz. Art arda eklenen sözler birlikte silinir.
+- Sesle yazma açıkken alanda yazı varsa gönderin yanında bir silgi vardır: **Yazıyı temizle**. Yazma alanının tümünü boşaltır; elle
+  yazılan da gider.
 - Kayıt sırasında ses gelmiyorsa, kısıksa ya da çok yüksekse pencere bunu yazar: "Sesiniz duyulmuyor", "Sesiniz kısık geliyor".
   Hiç konuşulmadıysa 2,5 saniye, konuştuktan sonra 10 saniye sessizlikte uyarır; tıklama sesi konuşma sayılmaz.
 - Esc ve **Vazgeç** kaydı siler. Sayfadan ayrılmak, Bilgin'i kapatmak ve sekmeyi kapatmak mikrofonu hemen bırakır.
