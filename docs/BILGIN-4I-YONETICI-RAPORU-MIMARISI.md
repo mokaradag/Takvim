@@ -309,7 +309,7 @@ aynı cümleler değil:** bölüm başlıkları sabittir (yalnızca stil belgesi
 | Bölüm planı | `src/domain/ai/report/reportSectionPlan.js` | Stil belgesinden doğrulanan yazar alt kümesi (`requireWriterStyle`); model bölümleri, başlıklar (`baslik_kisi` dâhil), ayrıntı düzeyine göre sözcük bütçesi (`anlati.bolum_plani`), bölüm başına öncelikli kanıt, kaldırılamaz bütünlük açıklamaları |
 | Yazar istemi | `src/domain/ai/report/reportWriterPrompt.js` | Kararlı sistem yönergesi (`yazar-istemi-5`), plan iletisi, ≤ 32 KiB (UTF-8 bayt) kanıt iletileri, plandan türetilen çıktı iskeleti (kapanış iletisi) |
 | Taslak ayrıştırıcısı | `src/domain/ai/report/reportDraft.js` | Kapalı şema, sınırlar, kanıt göndergesi, iddia eki ve biçim uyarıları; düzyazı aynen korunur |
-| Sunucu yazarı | `src/server/ai/report/reportWriter.js` | Paket sözleşmesi → plan → istem → gönderim öncesi yetki denetimi → `completeChat` (tek çağrı) → yetkinin yeniden doğrulanması → kimlik ve kesilme denetimi → ayrıştırma |
+| Sunucu yazarı | `src/server/ai/report/reportWriter.js` | Paket sözleşmesi → plan → istem → gönderim öncesi yetki denetimi → `completeChat` (en çok iki çağrı) → yetkinin yeniden doğrulanması → kimlik ve kesilme denetimi → ayrıştırma |
 
 Bağlayıcı kurallar:
 
@@ -342,8 +342,14 @@ Bağlayıcı kurallar:
   ya da prototip anahtarı, desteklenmeyen sözleşme, plan dışı/yinelenen/eksik zorunlu bölüm, pakette olmayan `E#`/`F#`,
   geçersiz paragraf göndergesi, denetim ve çift yönlü metin karakterleri reddedilir. İsteğe bağlı bölüm eksikliği, sıra
   düzeltmesi, alıntısı paragrafta bulunmayan iddia, düzyazıda kanıt kimliği, ISO tarih ve madde işareti uyarıdır.
-- **Yürütme:** Taslak başına en çok 1 yazım çağrısı (`REPORT_WRITER_CALLS_PER_DRAFT`); yeniden deneme, başka profile
-  geçiş ya da sınır yükseltmesi yoktur. `finishReason: length` kısmi çıktıdır ve reddedilir. Sohbet modellerinde kayıt
+- **Yürütme:** Taslak bir çağrıda yazılır. Gelen yanıt JSON olarak okunamaz ya da çıktı sınırında kesilirse aynı
+  istem aynı modele yalnızca bir kez daha yazdırılır (`REPORT_WRITER_CALLS_PER_DRAFT = 2`): model örneklemeyle yazdığından
+  bozuk yanıt çoğunlukla o çağrıya özgüdür. Yanıt onarılmaz, yanıtlar birleştirilmez; başka profile geçiş ya da sınır
+  yükseltmesi yoktur. Okunan ama sözleşmeyi çiğneyen taslak (ör. izinsiz atıf) ile ağ, kota, süre, yetki ve model
+  kimliği hataları yeniden yazdırmaz; ikinci çağrıdan önce yetki ve
+  rıza yeniden doğrulanır. Okunamayan her yanıt günlüğe metin olmadan yazılır (`REPORT_DRAFT_UNREADABLE`: ret kodu, belirteç sayıları,
+  yanıtın `{` ile başlayıp `}` ile bitmesi) ve ekranda yazım evresi yeniden başlar. Nitelendirme ve kıyas betikleri tek çağrıyı ölçer. `finishReason: length` kısmi
+  çıktıdır ve reddedilir. Sohbet modellerinde kayıt
   takma ad (`reportedModels`) tanımlamadığından bildirilen model kimliği yapılandırılan model adıyla bire bir
   eşleşmelidir; farklıysa taslak reddedilir, kimlik bildirilmemişse taslak doğrulanmamış işaretlenir. Çıktı belirteci
   isteği akıl yürüten modellerin düşünme payını

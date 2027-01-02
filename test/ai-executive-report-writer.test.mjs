@@ -376,13 +376,13 @@ test('taslak: isteğe bağlı bölüm eksikliği, sıra düzeltmesi, alıntı uy
 
 // ---------------------------------------------------------------- sunucu yazarı
 
-test('yazar: tek ağ geçidi çağrısı, rapor profili, sabit istek bayrağı ve doğrulanmış taslak', async () => {
+test('yazar: geçerli ilk yanıtta tek ağ geçidi çağrısı, rapor profili, sabit istek bayrağı ve doğrulanmış taslak', async () => {
   const pkg = pkgOf('S01');
   const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
   const gateway = fakeGateway(() => okResult(validDraftText(request.plan)));
   let revalidations = 0;
   const result = await writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway, revalidate: async () => { revalidations += 1; return true; } });
-  assert.equal(gateway.calls.length, 1, 'taslak başına en çok bir yazım çağrısı');
+  assert.equal(gateway.calls.length, 1, 'geçerli ilk yanıt yeniden yazdırılmaz');
   const call = gateway.calls[0];
   assert.equal(call.profile, 'report.writer');
   assert.equal(call.callerInput, false);
@@ -450,6 +450,69 @@ test('yazar: kesik yanıt, bozuk yanıt ve model kimliği uyuşmazlığı taslak
   const unknown = await run(okResult(validDraftText(request.plan), { model: null }));
   assert.equal(unknown.meta.modelKimligiDogrulandi, false);
   assert.equal(unknown.meta.bildirilenModel, null);
+});
+
+test('yazar: JSON olmayan ya da kesilen yanıt aynı istemle bir kez daha yazdırılır; yanıt metni günlüğe girmez', async (t) => {
+  const pkg = pkgOf('S01');
+  const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
+  const good = okResult(validDraftText(request.plan));
+  const log = t.mock.method(console, 'warn', () => {});
+  const emptyCut = () => { throw new AiError('AI_PROVIDER_RESPONSE_INVALID', { details: { reason: 'EMPTY_COMPLETION', finishReason: 'length' } }); };
+  const rejected = [
+    [() => okResult('Elbette, gizli taslak metni', { usage: { completionTokens: 812, reasoningTokens: 700 } }), 'REPORT_DRAFT_INVALID', 'REPORT_DRAFT_NOT_JSON', [812, 700, false, false]],
+    [() => okResult('{"sozlesme":"gizli" "bolumler":[]}'), 'REPORT_DRAFT_INVALID', 'REPORT_DRAFT_NOT_JSON', [20, null, true, true]],
+    [() => okResult('{"sozlesme":"gizli', { finishReason: 'length' }), 'REPORT_DRAFT_TRUNCATED', null, [20, null, true, false]],
+    [emptyCut, 'REPORT_DRAFT_TRUNCATED', null, [null, null, false, false]]
+  ];
+  for (const [bad, reason, draftCode, shape] of rejected) {
+    log.mock.resetCalls();
+    const stages = [];
+    const gateway = fakeGateway((options, call) => { options.onProviderAttempt(); return call === 1 ? bad() : good; });
+    let revalidations = 0;
+    const result = await writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway, onStage: (name) => stages.push(name),
+      revalidate: async () => { revalidations += 1; return true; } });
+    assert.equal(gateway.calls.length, 2, reason);
+    assert.deepEqual(gateway.calls[1].messages, gateway.calls[0].messages, 'istem değişmez');
+    assert.equal(result.meta.cagriSayisi, 2);
+    assert.equal(revalidations, bad === emptyCut ? 1 : 2, 'gelen her yanıttan sonra yetki yeniden doğrulanır');
+    assert.deepEqual(stages.slice(stages.indexOf('yeniden_yaziliyor')), ['yeniden_yaziliyor', 'yazim_basladi', 'yanit_dogrulaniyor']);
+    assert.equal(log.mock.callCount(), 1);
+    const line = log.mock.calls[0].arguments[0];
+    const { code, context } = JSON.parse(line);
+    assert.equal(code, 'REPORT_DRAFT_UNREADABLE');
+    assert.deepEqual([context.attempt, context.reason, context.draftCode], [1, reason, draftCode]);
+    assert.deepEqual([context.usage.completion, context.usage.reasoning, context.startsAsObject, context.endsAsObject], shape);
+    assert.equal(line.includes('gizli'), false);
+  }
+});
+
+test('yazar: ikinci yanıt da okunamazsa ya da çağrı tavanı 1 ise durur; sözleşmeyi çiğneyen taslak, diğer hatalar, yetki kaybı ve iptal yeniden yazdırmaz', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const pkg = pkgOf('S01');
+  const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
+  const run = (gateway, extra = {}) => writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway, revalidate: async () => true, ...extra });
+  const broken = fakeGateway(() => okResult('bozuk'));
+  await rejectsWithReason(run(broken), 'REPORT_DRAFT_INVALID');
+  assert.equal(broken.calls.length, 2);
+  const single = fakeGateway(() => okResult('bozuk'));
+  await rejectsWithReason(run(single, { maxCalls: 1 }), 'REPORT_DRAFT_INVALID');
+  assert.equal(single.calls.length, 1);
+  for (const [result, reason] of [
+    [okResult('{"sozlesme":"4i-yazim-1","bolumler":[]}'), 'REPORT_DRAFT_INVALID'],
+    [okResult(validDraftText(request.plan), { model: 'baska-model' }), 'REPORT_WRITER_MODEL_MISMATCH'],
+    [okResult('bozuk', { finishReason: 'content_filter' }), 'REPORT_DRAFT_INCOMPLETE_FINISH']
+  ]) {
+    const gateway = fakeGateway(() => result);
+    await rejectsWithReason(run(gateway), reason);
+    assert.equal(gateway.calls.length, 1, reason);
+  }
+  const unauthorized = fakeGateway(() => okResult('bozuk'));
+  await assert.rejects(run(unauthorized, { revalidate: async () => false }), (error) => error.code === 'AUTHORIZATION_CHANGED');
+  assert.equal(unauthorized.calls.length, 1);
+  const client = new AbortController();
+  const aborted = fakeGateway(() => { client.abort(); return okResult('bozuk'); });
+  await assert.rejects(run(aborted, { signal: client.signal }), (error) => error.code === 'AI_CANCELLED');
+  assert.equal(aborted.calls.length, 1);
 });
 
 test('yazar: uzun yazım sırasında yetki değişir ya da istemci iptal ederse içerik döndürülmez', async () => {
@@ -710,7 +773,7 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da u
     .filter((file) => /\.(m?[jt]s|[jt]sx)$/u.test(file) && !allowedInternalImporters.has(file.split(path.sep).join('/')))
     .filter((file) => hasWriterModuleImport(fs.readFileSync(path.join(ROOT, file), 'utf8'), file));
   assert.deepEqual(importers, []);
-  assert.equal(writer.REPORT_WRITER_CALLS_PER_DRAFT, 1);
+  assert.equal(writer.REPORT_WRITER_CALLS_PER_DRAFT, 2);
 });
 
 // ---------------------------------------------------------------- kıyas kümesi ve değerlendirme altyapısı

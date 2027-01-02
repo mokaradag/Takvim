@@ -269,13 +269,14 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
     dökümü, kayıt alanı anlatımı, kanıttan sayım ve gün aritmetiği yasaktır (gecikme süresi sunucu izdüşümünden gelir).
 11. **Regresyon gereksinimleri** — Sohbet profilleri, yönergesi ve kıyas kapıları değişmedi; ağ geçidi sınırları
     yükseltilmedi; planlayıcı köprüsünün varsayılanları (4096 belirteç, düşünme kapalı, tek API çağrısı) aynen geçerli.
-12. **Başarım ve kaynak** — Taslak başına 1 yazım çağrısı; çıktı isteği akıl yürütme payı içerir (profil sınırıyla
+12. **Başarım ve kaynak** — Taslak başına 1 yazım çağrısı, yanıt okunamazsa en çok 2 (02.01.2027); çıktı isteği akıl yürütme payı içerir (profil sınırıyla
     daraltılır); ön yazar süre kapısı `rapor_yazari_otomatik` için p95 ≤ 240 sn (kurum içinde ölçülecek; vekil süresi kurum içi başarımı öngörmez).
 13. **Bağımlılıklar** — 4I-A; canlı model kataloğu doğrulaması; kurum içi model erişimi; iki kör insan puanlayıcı.
 14. **Riskler ve geri alma** — `rapor_yazari_otomatik` için DeepSeek A, B ve p95 ≤ 240 sn eşiklerini geçmezse
     4I-B kabulü **ENGELLİ** olur (eşik gevşetilmez). İskeletsiz istem sürümlerinde vekil modelin sözleşme dışı yanıtları
-    (%4–15, tamamına yakını düşünmesiz yanıtlar) üretimde tek çağrı bütçesiyle raporun düşmesi demektir; kurum içi
-    yazarda bu oran ayrıca ölçülmelidir (otomatik onarım katmanı yoktur; sözleşme dışı yanıt raporu üretmez). 19.12.2026 kararıyla DeepSeek
+    (%4–15, tamamına yakını düşünmesiz yanıtlar) üretimde raporun düşmesi demektir; kurum içi yazarda bu oran ayrıca ölçülmelidir
+    (otomatik onarım katmanı yoktur). 02.01.2027'den beri yalnızca JSON olarak okunamayan ya da kesilen yanıt bir kez
+    yeniden yazdırılır (`REPORT_DRAFT_UNREADABLE` günlüğü). 19.12.2026 kararıyla DeepSeek
     üretimde hemen kullanılabilir. Oluşturma ve düzeltme çağrılarını durdurmak için etkin kayıt türünü doğrulayın.
     - `MERGEN_ROTA_AI_MODEL_REGISTRY_PATH` tanımlıysa etkin harici JSON kaydından `report.writer`
       eşlemesini kaldırıp yeniden başlatın. Profil `PROFILE_NOT_CONFIGURED` döndürür. Yerleşik modele geçilmez.

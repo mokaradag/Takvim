@@ -1385,6 +1385,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       onStage: (name) => {
         if (name === 'plan_hazir') stage('plan', 'tamamlandi');
         if (name === 'yazim_basladi') stage('yazim', 'basladi');
+        // Okunamayan yanıttan sonra taslak evresi beklemeye döner; yazım evresi yeni çağrıyla yeniden başlar.
+        if (name === 'yeniden_yaziliyor') stage('taslak', 'bekliyor');
         if (name === 'yanit_dogrulaniyor') { stage('yazim', 'tamamlandi'); stage('taslak', 'basladi'); }
       }
     });

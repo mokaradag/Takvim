@@ -327,6 +327,28 @@ test('olay akışı: geçersiz taslağın nedeni günlükte kararlı kodla durur
   });
 });
 
+test('olay akışı: okunamayan ilk yanıttan sonra taslak evresi beklemeye döner, yazım yeniden başlar ve rapor üretilir', async (t) => {
+  const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const { recordGenerationStage, generationSteps } = await import('../src/features/ai/reports/executive/studioModel.js');
+  t.mock.method(console, 'warn', () => {});
+  const gateway = studioGateway((options, call) => ({ text: call === 1 ? 'Yarım kalan yanıt' : writerResponseFor(options.messages) }));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const response = studioGenerationResponse({ deps, body: { yapilandirma: { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } } } });
+    const events = await readEvents(response);
+    assert.equal(gateway.calls.length, 2);
+    assert.equal(events.at(-1).event, 'taslak');
+    let generation = { startedAt: 0, stages: {}, times: {} };
+    let rewriting = null;
+    for (const { event, data } of events) {
+      if (event !== 'asama') continue;
+      generation = recordGenerationStage(generation, data, data.gecenMs);
+      if (data.durum === 'bekliyor') rewriting = generationSteps(generation, data.gecenMs);
+    }
+    assert.deepEqual(rewriting.find(({ id }) => id === 'taslak'), { id: 'taslak', status: 'pending', label: 'Taslak hazırlanıyor', time: '' });
+    assert.ok(generationSteps(generation, 1).every(({ status }) => status === 'done'));
+  });
+});
+
 test('olay akışı: altyapı hataları kararlı kodla bildirilir ve içeriksiz günlük kaydı oluşturur', async (t) => {
   const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
   const { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } = await import('../src/server/ai/tools/toolErrors.js');
