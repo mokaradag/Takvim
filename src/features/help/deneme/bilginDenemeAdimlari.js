@@ -17,16 +17,16 @@ export const ADIMLAR = [
     metin: 'Dolu bölümü çizgiye yetişmeyen iş, takvimin gerisinden geliyor olabilir. Çubuğun sonundan bugüne uzanan çizgi, terminin geçtiğini söyler.',
     hedef() {
       const c = kutu(document.querySelector('.gantt-today')); const y = yaprak();
-      return innerWidth < 700 ? { left: c.left - 40, right: c.right + 76, top: y.top + 1, bottom: y.top + 236 } : { left: c.left - 92, right: c.right + 34, top: y.top + 1, bottom: y.bottom - 1 };
+      return innerWidth < 700 ? { left: c.left - 58, right: c.right + 62, top: y.top + 1, bottom: y.top + 236 } : { left: c.left - 92, right: c.right + 34, top: y.top + 1, bottom: y.bottom - 1 };
     },
     dar() { const c = kutu(document.querySelector('.gantt-today')); const y = yaprak(); return { left: c.left - 22, right: c.right + 22, top: y.top + 1, bottom: y.bottom - 1 }; },
     isaretler() {
       const c = kutu(document.querySelector('.gantt-today'));
-      const geri = satir('CI/CD')?.querySelector('.gantt-bar > i'); const gec = satir('Q1 kampanya')?.querySelector('.gantt-late');
+      const geri = satir(innerWidth < 700 ? 'CI/CD' : 'Push notification')?.querySelector('.gantt-bar > i'); const gec = satir('Q1 kampanya')?.querySelector('.gantt-late');
       const ust = kutu(document.querySelector('.gantt-day.is-today'));
       return [
-        { yuz: 0, nokta: [c.left + 1, ust.bottom + 14], yazi: 'Bugün', yer: [70, 0] },
-        geri && { yuz: 2, nokta: [kutu(geri).right, orta(kutu(geri))[1]], yazi: 'Dolu bölüm çizginin gerisinde', yer: [109, 62] },
+        { yuz: 0, nokta: [c.left + 1, ust.bottom + (innerWidth < 700 ? 88 : 42)], yazi: 'Bugün', yer: [70, 0] },
+        geri && { yuz: 2, nokta: [kutu(geri).right, orta(kutu(geri))[1]], yazi: 'Dolu bölüm çizginin gerisinde', yer: [128, 0] },
         gec && { yuz: 4, nokta: [kutu(gec).right, orta(kutu(gec))[1]], yazi: 'Termin geçti, iş bitmedi', yer: [70, 0] }
       ].filter(Boolean);
     },
@@ -49,17 +49,18 @@ export const ADIMLAR = [
   },
   {
     id: 'ok', baslik: 'Ok, işlerin sırasını gösterir',
-    metin: 'Okun ucundaki iş, önceki bitmeden başlayamaz. Altı çizili işler kritik yoldadır: biri gecikirse proje de gecikir.',
+    metin: 'Bu okta ikinci iş, ilki bitmeden başlayamaz. Altı çizili işler kritik yoldadır: biri gecikirse proje de gecikir.',
     hedef() {
-      const s = ['Push notification', 'Entegrasyon', 'App Store'].map(satir); const bar = s.map((x) => kutu(x.querySelector('.gantt-bar'))); const r = s.map(kutu);
-      return kirp({ left: bar[0].right - 40, right: bar[2].left + 200, top: r[0].top - 2, bottom: r[2].bottom + 2 });
+      const s = ['Tipografi', 'Marka rehberi'].map(satir); const [a, b] = s.map((x) => kutu(x.querySelector('.gantt-bar'))); const r = s.map(kutu);
+      return kirp({ left: a.right - 130, right: b.right + 26, top: r[0].top - 2, bottom: r[1].bottom + 2 });
     },
     isaretler() {
-      const [a, b, c] = ['Push notification', 'Entegrasyon', 'App Store'].map((ad) => kutu(satir(ad).querySelector('.gantt-bar')));
+      const [a, b] = ['Tipografi', 'Marka rehberi'].map((ad) => kutu(satir(ad).querySelector('.gantt-bar')));
+      const alt = innerWidth < 700 ? 44 : 110;
       return [
         { yuz: 1, nokta: [a.right, (a.top + a.bottom) / 2], yazi: 'Bu iş bitince…', yer: [-40, -58] },
-        { yuz: 3, nokta: [c.left, (c.top + c.bottom) / 2], yazi: '…sıradaki başlar', yer: [-40, 62] },
-        { yuz: 5, nokta: [b.left + 70, b.bottom + 3], yazi: 'Altı çizili: kritik yol', yer: [-60, 128] }
+        { yuz: 3, nokta: [b.left, (b.top + b.bottom) / 2], yazi: '…bu iş başlayabilir', yer: [-40, 62] },
+        { yuz: 5, nokta: [b.left + alt, b.bottom + 3], yazi: 'Altı çizili: kritik yol', yer: [60, 92] }
       ];
     },
     blok: 'sol'
@@ -73,14 +74,18 @@ export function odakla(adim, alt = 0) {
   const tablo = document.querySelector('.gantt-head .gantt-table')?.getBoundingClientRect().width ?? 0;
   const k = kap.getBoundingClientRect();
   const bas = document.querySelector('.gantt-head').getBoundingClientRect().height;
-  if (adim.id === 'bugun') { kap.scrollTop = 0; return; }
-  const satirlar = (adim.id === 'ok' ? ['Push notification', 'App Store'] : ['Push notification']).map((ad) => kutu(satir(ad)));
+  if (adim.id === 'bugun') {
+    const gec = satir('Q1 kampanya');
+    if (gec && innerWidth >= 700) kap.scrollTop += Math.max(-kap.scrollTop, kutu(gec).bottom + 30 - Math.min(k.bottom, innerHeight - 20));
+    if (innerWidth < 700) kap.scrollLeft += kutu(document.querySelector('.gantt-today')).left - (k.left + tablo + 66);
+    return;
+  }
+  const satirlar = (adim.id === 'ok' ? ['Tipografi', 'Marka rehberi'] : ['Push notification']).map((ad) => kutu(satir(ad)));
   const taban = Math.min(k.bottom, innerHeight - alt - 24);
-  if (satirlar.at(-1).bottom > taban || satirlar[0].top < k.top + bas) kap.scrollTop += satirlar[0].top - (k.top + bas) - Math.max(0, (taban - k.top - bas - (satirlar.at(-1).bottom - satirlar[0].top)) / 2);
-  const son = adim.id === 'ok' && kutu(satir('App Store').querySelector('.gantt-bar'));
-  if (innerWidth >= 700 && son && son.left > k.right - 130) kap.scrollLeft += son.left - (k.right - 130);
-  const bar = kutu(satir(adim.id === 'ok' ? 'Entegrasyon' : 'Push notification').querySelector('.gantt-bar'));
-  if (innerWidth < 700) kap.scrollLeft += (adim.id === 'ok' ? bar.left - 46 : bar.right - 118) - (k.left + tablo);
+  const [ilk, son] = [satirlar[0].top, satirlar.at(-1).bottom];
+  if (son > taban || ilk < k.top + bas) kap.scrollTop += ilk - (k.top + bas) - Math.max(0, (taban - k.top - bas - (son - ilk)) / 2);
+  const bar = kutu(satir(adim.id === 'ok' ? 'Marka rehberi' : 'Push notification').querySelector('.gantt-bar'));
+  if (innerWidth < 700) kap.scrollLeft += (adim.id === 'ok' ? bar.left - 62 : bar.right - 118) - (k.left + tablo);
 }
 
 export const hazirla = async () => {

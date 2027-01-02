@@ -4,6 +4,7 @@ import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { STONE_TONES, corner, stoneFacets } from '../../../components/assistantStone.js';
 import { HEPT_PATHS } from '../../../components/ui';
 import { Icons } from '../../../components/icons';
+import { etiketYerlestir } from './etiketYeri.js';
 import { ACILIS, ADIMLAR, hazirla, odakla } from './bilginDenemeAdimlari.js';
 import './bilgin-deneme.css';
 
@@ -179,6 +180,17 @@ function AcilisTasi({ refSvg }) {
     </svg>
   );
 }
+function Acilis({ tas, git, kapat }) {
+  return (
+    <section className="bd-acilis" role="dialog" aria-modal="true" aria-label={ACILIS.baslik}>
+      <AcilisTasi refSvg={tas} />
+      <h2>{ACILIS.baslik}</h2>
+      <p>{ACILIS.metin}</p>
+      <div className="bd-dugmeler"><button type="button" className="btn primary" autoFocus onClick={() => git(0)}>Başla</button><button type="button" className="btn ghost" onClick={kapat}>Şimdi değil</button></div>
+      <span className="bd-sayac">{ACILIS.sure}</span>
+    </section>
+  );
+}
 /** Küçük gösterim: ilk iş bir gün uzar, bağlı işler ve proje bitişi kayar. */
 function KaymaGosterimi({ tekrar }) {
   return (
@@ -224,20 +236,7 @@ function Anlatici({ sira, acilis, olcum, calisiyor, git, kapat }) {
     if (!e || acilis || e.width === k.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     tas.current.animate([{ transform: `translate(${e.left + e.width / 2 - k.left - k.width / 2}px, ${e.top + e.height / 2 - k.top - k.height / 2}px) scale(${e.width * .917 / k.width})` }, { transform: 'none' }], { duration: 760, easing: 'cubic-bezier(.5, 0, .15, 1)' });
   }, [acilis]);
-  if (acilis) {
-    return (
-      <>
-        <div className="bd-perde" />
-        <section className="bd-acilis" role="dialog" aria-modal="true" aria-label={ACILIS.baslik}>
-          <AcilisTasi refSvg={tas} />
-          <h2>{ACILIS.baslik}</h2>
-          <p>{ACILIS.metin}</p>
-          <div className="bd-dugmeler"><button type="button" className="btn primary" autoFocus onClick={() => git(0)}>Başla</button><button type="button" className="btn ghost" onClick={kapat}>Şimdi değil</button></div>
-          <span className="bd-sayac">{ACILIS.sure}</span>
-        </section>
-      </>
-    );
-  }
+  if (acilis) return <><div className="bd-perde" /><Acilis tas={tas} git={git} kapat={kapat} /></>;
   return (
     <>
       {kilit && <div className="bd-kilit" />}
@@ -253,7 +252,83 @@ function Anlatici({ sira, acilis, olcum, calisiyor, git, kapat }) {
   );
 }
 
-const DUZENLER = { A: YolArkadasi, B: YediNokta, C: Anlatici };
+/* ── D · Yedi nokta, sabit anlatım ────────────────────────────── */
+const YUZLER = [0, 2, 5];
+const azHareket = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('reduce-motion');
+const yaziEni = (() => {
+  let kalem;
+  return (yazi) => {
+    kalem ??= document.createElement('canvas').getContext('2d');
+    kalem.font = `600 13.5px ${getComputedStyle(document.body).fontFamily}`;
+    return Math.ceil(kalem.measureText(yazi).width) + 20;
+  };
+})();
+function Sahne({ sira, acilis, olcum, git, kapat }) {
+  const tas = useRef(null);
+  const bant = useRef(null);
+  const ortadaki = useRef(null);
+  const sonOlcum = useRef(null);
+  const [yuva, setYuva] = useState(null);
+  const [inen, setInen] = useState(false);
+  const [bantBoyu, setBantBoyu] = useState(0);
+  const [tekrar, setTekrar] = useState(0);
+  const adim = ADIMLAR[sira];
+  if (olcum?.id === adim.id) sonOlcum.current = olcum;
+  const o = acilis ? null : sonOlcum.current;
+  const alan = innerWidth < 700 ? 0 : document.querySelector('.main').getBoundingClientRect().left;
+  useLayoutEffect(() => {
+    if (acilis) return undefined;
+    const app = document.querySelector('.app');
+    const boy = bant.current.offsetHeight;
+    app.style.setProperty('--bd-serit', `${boy}px`);
+    app.classList.add('bd-anlatimda');
+    setBantBoyu(boy);
+    dispatchEvent(new Event('resize'));
+    return () => app.classList.remove('bd-anlatimda');
+  }, [acilis, sira]);
+  // Taş ortadan banda yürür; yerine oturunca yüzleri nokta olup ayrılır.
+  useLayoutEffect(() => {
+    const k = tas.current.getBoundingClientRect();
+    if (acilis) { ortadaki.current = k; return undefined; }
+    const e = ortadaki.current;
+    const sure = azHareket() ? 0 : 720;
+    if (sure) tas.current.animate([{ transform: `translate(${e.left + e.width / 2 - k.left - k.width / 2}px, ${e.top + e.height / 2 - k.top - k.height / 2}px) scale(${e.width / k.width})` }, { transform: 'none' }], { duration: sure, easing: 'cubic-bezier(.5, 0, .15, 1)' });
+    setYuva(BUYUK.map(({ node: [x, y] }) => [k.left + (x / 24) * k.width, k.top + (y / 24) * k.height]));
+    const s = setTimeout(() => setInen(true), sure + 30);
+    return () => clearTimeout(s);
+  }, [acilis]);
+  const isaretler = (o?.isaretler ?? []).filter(({ nokta: [x, y] }) => x >= o.kutu.left - 2 && x <= o.kutu.right && y >= o.kutu.top && y <= o.kutu.bottom).map((isaret) => ({ ...isaret, en: yaziEni(isaret.yazi) }));
+  const yerler = o ? etiketYerlestir(o.kutu, isaretler, { left: alan + 10, right: o.w - 10, top: 10, bottom: o.h - bantBoyu - 6 }) : [];
+  return (
+    <>
+      <div className="bd-kilit" />
+      <Ortu kutu={o?.kutu} sinif="bd-sahne" />
+      {o && <Cerceve key={o.id} kutu={o.kutu} sinif="is-sahne" />}
+      {acilis ? <Acilis tas={tas} git={git} kapat={kapat} /> : (
+        <section ref={bant} className="bd-bant" data-gosterim={adim.id === 'ok' || undefined} role="dialog" aria-modal="true" aria-label="Bilgin anlatıyor" style={{ left: alan }}>
+          <Tas boy={innerWidth < 700 ? 48 : 88} disarida={new Set(inen ? isaretler.map((_, i) => YUZLER[i]) : [])} refSvg={tas} />
+          <div key={adim.id} className="bd-bant-metin" aria-live="polite"><h2>{adim.baslik}</h2><p>{adim.metin}</p></div>
+          {adim.id === 'ok' && <figure><KaymaGosterimi tekrar={tekrar} /><button type="button" className="icon-btn" aria-label="Gösterimi yeniden oynat" title="Yeniden göster" onClick={() => setTekrar(tekrar + 1)}><Icons.Undo size={15} aria-hidden="true" /></button></figure>}
+          <footer><Sayac sira={sira} /><Dugmeler sira={sira} onGeri={() => git(sira - 1)} onIleri={() => git(sira + 1)} /></footer>
+          <Kapat onKapat={kapat} />
+        </section>
+      )}
+      {inen && isaretler.map(({ nokta: [x, y], yazi }, i) => yerler[i] && (
+        <div key={`${adim.id}-${yazi}`} className="bd-ad" style={{ '--i': i }}>
+          <svg className="bd-hat" aria-hidden="true">{['zemin', 'cizgi'].map((ad) => <path key={ad} className={`is-${ad}`} pathLength="1" d={`M${x} ${y}L${yerler[i].uc.join(' ')}`} />)}</svg>
+          <span className="bd-etiket" style={{ left: yerler[i].l, top: yerler[i].t, width: isaretler[i].en }}>{yazi}</span>
+        </div>
+      ))}
+      {yuva && YUZLER.map((yuz, i) => {
+        const disarida = inen && isaretler[i];
+        const [x, y] = disarida ? isaretler[i].nokta : yuva[yuz];
+        return <i key={yuz} className="bd-nokta" data-yuz={yuz} data-evde={disarida ? undefined : ''} style={{ '--i': i, transform: `translate(${x}px, ${y}px)` }} />;
+      })}
+    </>
+  );
+}
+
+const DUZENLER = { A: YolArkadasi, B: YediNokta, C: Anlatici, D: Sahne };
 
 export default function BilginDeneme({ secenek, onKapat }) {
   const [sira, setSira] = useState(0);
