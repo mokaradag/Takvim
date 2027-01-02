@@ -83,6 +83,7 @@ test('yapay zekâ uçları Node çalışma zamanında, önbelleksiz ve ai.api. i
     'src/app/api/mergen-rota/ai/assistant/conversations/before/[cursor]/route.js',
     'src/app/api/mergen-rota/ai/assistant/conversations/route.js',
     'src/app/api/mergen-rota/ai/assistant/route.js',
+    'src/app/api/mergen-rota/ai/assistant/transcriptions/route.js',
     'src/app/api/mergen-rota/ai/assistant/turns/route.js',
     'src/app/api/mergen-rota/ai/credential/route.js',
     'src/app/api/mergen-rota/ai/credential/validation/route.js',

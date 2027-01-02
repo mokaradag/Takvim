@@ -572,6 +572,20 @@ test('metin beklenen çağrıda boş yanıt sağlayıcı hatasıdır ve sağlık
   assert.equal((await chat()).text, '');
 });
 
+test('rapor yazarının boş yanıtı yazara döner ama sağlık izine, sayaca ve istek sonucuna hata olarak yazılır', async (t) => {
+  const provider = createFakeAiProvider();
+  provider.enqueue({ type: 'empty' });
+  const { chat } = gatewayFor(t, { provider, credential: { source: 'default', apiKey: DEFAULT_KEY } });
+  assert.equal((await chat({ profile: 'report.writer' })).text, '');
+  const failed = aiTelemetrySnapshot();
+  assert.deepEqual([failed.emptyCompletions, failed.requests, failed.succeeded, failed.provider.lastOutcome, failed.provider.lastFailureCode],
+    [1, 1, 0, 'failure', 'AI_PROVIDER_RESPONSE_INVALID']);
+  // Okunan yanıt hizmeti yeniden sağlıklı gösterir.
+  assert.ok((await chat({ profile: 'report.writer' })).text);
+  const recovered = aiTelemetrySnapshot();
+  assert.deepEqual([recovered.emptyCompletions, recovered.requests, recovered.succeeded, recovered.provider.lastOutcome], [1, 2, 1, 'contact']);
+});
+
 test('yanıtı gerçekten üreten model bildirilir; yapılandırılan modelden ayrılabilir', async (t) => {
   const provider = createFakeAiProvider();
   const chatCompletion = provider.chatCompletion.bind(provider);
@@ -1099,6 +1113,22 @@ test('kişisel anahtarla yapılan başarılı çağrı, kurumsal anahtarın redd
   await corporateChat();
   snapshot = aiTelemetrySnapshot();
   assert.equal(snapshot.provider.defaultKey.lastFailureCode, null);
+});
+
+test('boş yanıt veren hizmet kurumsal anahtarı kabul etmiştir: eski ret uyarısı kalkar, son çağrı yine başarısızdır', async (t) => {
+  const provider = createFakeAiProvider();
+  const { chat } = gatewayFor(t, { provider, credential: { source: 'default', apiKey: DEFAULT_KEY } });
+  for (const bosYanit of [
+    async () => assert.equal((await chat({ profile: 'report.writer' })).text, ''),
+    () => assert.rejects(chat({ requireText: true }), { code: 'AI_PROVIDER_RESPONSE_INVALID' })
+  ]) {
+    provider.enqueue({ type: 'status', status: 401 }, { type: 'empty' });
+    await assert.rejects(chat(), { code: 'AI_KEY_INVALID' });
+    assert.equal(aiTelemetrySnapshot().provider.defaultKey.lastFailureCode, 'AI_KEY_INVALID');
+    await bosYanit();
+    const { defaultKey, lastOutcome, lastFailureCode } = aiTelemetrySnapshot().provider;
+    assert.deepEqual([defaultKey.lastFailureCode, lastOutcome, lastFailureCode], [null, 'failure', 'AI_PROVIDER_RESPONSE_INVALID']);
+  }
 });
 
 function createAiGatewayForSource(provider, source) {

@@ -95,6 +95,19 @@ test('bozuk JSON gövdesi eşzamanlı iptal yüzünden REQUEST_CANCELLED sayılm
   }
 });
 
+test('gövdesi yarım kalan ret yanıtı sunucunun durumunu taşır; yarım kalan başarı belirsiz kalır', async (t) => {
+  let ok;
+  t.mock.method(globalThis, 'fetch', async (_url, { signal }) => ({
+    ok, status: ok ? 200 : 413,
+    json: () => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new DOMException('iptal', 'AbortError')), { once: true }); })
+  }));
+  const sonuc = async () => { const { code, httpStatus } = await requestJson('/api/mergen-rota/test', { method: 'POST' }, { timeoutMs: 5 }); return [code, httpStatus]; };
+  ok = false;
+  assert.deepEqual(await sonuc(), ['REQUEST_TIMEOUT', 413]);
+  ok = true;
+  assert.deepEqual(await sonuc(), ['REQUEST_TIMEOUT', undefined]);
+});
+
 test('karışık harfli yeni tekrar şablonu çocuktan sonra gelse de önce kilitlenir ve yazılır', async () => {
   const stack = await createActualStack(corporateSeed(), { corporateWbsSource: false });
   try {

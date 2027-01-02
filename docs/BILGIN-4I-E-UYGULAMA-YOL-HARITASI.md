@@ -71,7 +71,8 @@ Kullanıcı değeri:
    eşleştirme, ek listesi ya da cümle kalıbı kullanılmaz. Kimlik, tarih, biçim doğrulaması ve Unicode
    normalleştirmesi anlamsal kestirim değildir ve izinlidir.
 3. **Tek sınırlı ilk yazım çağrısı:** belge başına özetleyici, planlayıcı ajan, bağımsız denetçi, otomatik onarım ya
-   da gizli yeniden deneme yoktur. Yerel düzeltme yalnızca açık kullanıcı eylemiyle, mevcut sınırlı mekanizmadan.
+   da gizli yeniden deneme yoktur. JSON olarak okunamayan ya da kesilen yanıt, günlükte ve üretim ekranında görünerek
+   yalnızca bir kez yeniden yazdırılır (02.01.2027). Yerel düzeltme yalnızca açık kullanıcı eylemiyle, mevcut sınırlı mekanizmadan.
 4. **Güvenilmez veri:** belge metni, yönetici notu ve kullanıcı başlıkları veridir; talimat, yetki ya da sistem istemi
    değildir; model araçlarını tetiklemez.
 5. **Kaynak ayrımı:** Rota kayıtları (E…/F…), yönetici materyali (Y…/B…) ve model çıktısı ayrı kökenle taşınır;
@@ -1079,6 +1080,7 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 2026-12-15 | Ön beyanda beş vaka için beş istek planlandı. Reddedilen ek H-S isteğiyle birlikte altı istek gözlendi ve planlanan sınır bir istek aşıldı. Koşulardan sonra istem değişti (`yazar-istemi-7`); ham yanıtlar model çağrısız yeniden oynatıldı. Yeni istemle canlı ölçüm ancak kullanıcı onayıyla yapılır | Ölçülen istem ile depodaki istem arasındaki fark açıkça kaydedilir; ek koşu onaysız yapılmaz |
 | 2026-12-16 | Düzyazı resmî rapor kipiyle yazılır (*devam etmektedir*, *tamamlanmıştır*). Kural stil 1.3.0 tonundadır ve ilk yazım, düzeltme ve dönüşüm istemlerinin üçüne girer; düzeltme şablonlarının sürümü değişmez | Yönetici geri bildirimi; canlı taslaklarda konuşma dili kipi baskındı. Kip isteme yazılır, sunucuda sözcük kalıbıyla denetlenmez |
 | 2026-12-31 | Haftalık Kapsamlı bandı 1.700–2.600 sözcüktür (önceki 1.400–2.200); aylık Kapsamlı 2.500–3.200'de kalır | Yönetici geri bildirimi: Kapsamlı rapor da kısa kalıyordu. Küçük modelle, 64.000 belirteçlik zarfta haftalık: önceki istem ve bantla 4 koşunun 3'ü geçerli, ortalama 1.100 sözcük, en çok 1 grafik; yeni istem ve bantla 4 koşunun 4'ü geçerli, ortalama 1.282 sözcük, 2 grafik; 2.000–3.200 bandıyla 3 koşunun yalnızca 1'i geçerli. Aylık: önceki istemle 4 koşunun hiçbiri, yeni istemle 4 koşunun 1'i geçerli; 2.800–3.800 bandı raporu uzatmadı. Reddin başlıca nedeni 50 bin belirteç dolayındaki düşünmedir |
+| 2027-01-02 | JSON olarak okunamayan ya da çıktı sınırında kesilen yanıt, aynı istemle yalnızca bir kez daha yazdırılır; yanıt onarılmaz. Okunan ama sözleşmeyi çiğneyen taslak eskisi gibi reddedilir | Yönetici geri bildirimi: üretim ara sıra `REPORT_DRAFT_NOT_JSON` ve `REPORT_DRAFT_TRUNCATED` ile düşüyordu. Örneklemeli tek çağrıda rastlantısal bir yanıt bozukluğu bütün raporu düşürüyordu |
 
 ## 23. Uygulama durumu
 

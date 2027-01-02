@@ -1122,7 +1122,7 @@ test('değişiklik yapmayan öneri incelemeyi düşürmez ve öneri hazırlanır
 
 test('Word indirme iptal ve onay denetimi sırasında yeni isteği önler ve klavye odağını korur', async () => {
   const { StudioDownload } = await import('../src/features/ai/reports/executive/StudioDownload.jsx');
-  const draft = { durum: 'onaylandi', yapilandirma: { istek: {}, sunum: { kapak: 'koyu', gorseller: 'temel' } }, rapor: {}, bolumler: [], model: {} };
+  const draft = { durum: 'onaylandi', yapilandirma: { istek: {}, sunum: { kapak: 'koyu', gorseller: 'temel' } }, rapor: {}, bolumler: [], model: { profil: 'Dengeli', yazimCagrisi: 2, duzeltmeCagrisi: 1 } };
   const response = Promise.withResolvers();
   let recheck;
   let requests = 0;
@@ -1132,6 +1132,7 @@ test('Word indirme iptal ve onay denetimi sırasında yeni isteği önler ve kla
     return response.promise;
   } });
   try {
+    assert.match(view.host.textContent, /Dengeli · yazım 2, düzeltme 1/u, 'yeniden yazım özette sayılır');
     const download = button('Word belgesini indir', view.host);
     click(download);
     assert.equal(document.activeElement, download);

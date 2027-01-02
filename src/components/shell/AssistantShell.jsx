@@ -1,5 +1,6 @@
 'use client';
 import '../../app/styles/assistant.css';
+import '../../app/styles/voice-input.css';
 import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { RotaAssistantLauncher, RotaAssistantPanel, useRotaAssistant } from '../../features/ai/assistant/RotaAssistant.jsx';

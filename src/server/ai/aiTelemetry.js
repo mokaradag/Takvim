@@ -241,17 +241,18 @@ function logFailure({ outcome, source, profile, model, durationMs, attempts, det
  * Uçtan uca istek sonucu (sıra beklemesi dâhil). `code` yoksa istek başarılıdır;
  * `serviceFailure` yalnızca yapay zekâ kataloğu dışındaki sunucu kodları için
  * okunur. Yinelemeler burada değil, gerçekleştikleri anda (`recordAiRetry`)
- * sayılır.
+ * sayılır. `sharedKeyVerdict: false`, ret kodunun kurumsal anahtarın kendisini anlatmadığını söyler (ör. isteğe bağlı
+ * bir yeteneğe izni yok).
  */
 const recordedFailures = new WeakSet();
 
 export function recordAiRequest({
   profile, model = null, source = null, code = null, serviceFailure = false, details = null,
-  durationMs, queueWaitMs = null, attempts = 1, error = null
+  durationMs, queueWaitMs = null, attempts = 1, error = null, sharedKeyVerdict = true
 }) {
   let outcome = null;
   safely(() => {
-    outcome = code ? outcomeOf(code, serviceFailure, { source, details }) : null;
+    outcome = code ? outcomeOf(code, serviceFailure, { source: sharedKeyVerdict ? source : null, details }) : null;
     const current = state();
     const now = new Date().toISOString();
     current.requests += 1;

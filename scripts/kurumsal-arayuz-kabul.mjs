@@ -31,7 +31,7 @@ import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoDuzenleriKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
 import { kabukKarsitligi, rehberYerlesimi, tamEkranDavranisi } from './kabuk-kabulu.mjs';
 import { oteTablolardaTasima, sutunDokunmatik, sutunKenardaKaydirir, sutunTasima, tabloKarsitligi } from './tablo-kabulu.mjs';
-import { bilginDavranisi, bilginGorunumleri, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginUzunKonusma, bilginYerlesimi } from './bilgin-kabulu.mjs';
+import { bilginDavranisi, bilginGorunumleri, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginSesleYazma, bilginUzunKonusma, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -305,6 +305,25 @@ const KUMELER = {
       liste.push(senaryo(`bilgin-gorunum-${ad}-yuksek-karsitlik`, { ...ortak, gorunum: 'dizustu2', tema: 'dark', vurgu: 'kurumsal', tweaks: { ...tweaks, highContrast: true }, dogrula: bilginGorunumleri }));
     }
     for (const gorunum of ['kurumsal', 'mobil']) liste.push(senaryo(`bilgin-uzun-konusma-${gorunum}`, { ...ortak, gorunum, dogrula: bilginUzunKonusma }));
+    // Sesle yazma: her pencere, ses gösterimi ve mikrofon yeri en az bir kez; varsayılan her yerde.
+    const sesler = {
+      varsayilan: {},
+      'pencere-tas-yuva': { assistantVoiceWindow: 'pencere', assistantVoiceFeedback: 'tas', assistantVoiceEntry: 'yuva' },
+      'sahne-duzey-etiket': { assistantVoiceWindow: 'sahne', assistantVoiceFeedback: 'duzey', assistantVoiceEntry: 'etiket' }
+    };
+    for (const [ad, tweaks] of Object.entries(sesler)) {
+      const ses = (yer, ek) => liste.push(senaryo(`bilgin-ses-${ad}-${yer}`, { ...ortak, tema: 'light', vurgu: 'kurumsal', dogrula: bilginSesleYazma, ...ek, tweaks: { ...tweaks, ...ek.tweaks } }));
+      for (const tema of ['light', 'dark']) {
+        for (const gorunum of ['dizustu2', 'tablet', 'mobil']) ses(`${gorunum}-${tema}`, { tema, gorunum });
+        ses(`yanda-${tema}`, { tema, gorunum: 'masaustu', tweaks: { assistantPlace: 'yan' } });
+      }
+      ses('akis', { gorunum: 'akis' });
+      ses('yatay', { gorunum: 'yatay' });
+      ses('yazi-140', { tweaks: { fontScale: 1.4 } });
+      for (const gorunum of ['kisaMenu', 'mobil']) ses(`${gorunum}-yazi-140`, { gorunum, tweaks: { fontScale: 1.4 } });
+      ses('yuksek-karsitlik', { tema: 'dark', tweaks: { highContrast: true } });
+      ses('hareket-azalt', { hareketAzalt: true });
+    }
     const yerlesim = (ad, ek) => liste.push(senaryo(`bilgin-yerlesim-${ad}`, { ...ortak, tema: 'light', vurgu: 'kurumsal', dogrula: bilginYerlesimi, ...ek }));
     for (const gorunum of ['genis', 'masaustu', 'dizustu2', 'kompakt', 'kisa', 'kucuk', 'tablet', 'yatay', 'mobil', 'kucukmobil', 'akis']) yerlesim(gorunum, { gorunum });
     for (const gorunum of ['masaustu', 'kompakt', 'kucuk', 'tablet']) yerlesim(`yanda-${gorunum}`, { gorunum, tweaks: { assistantPlace: 'yan' } });

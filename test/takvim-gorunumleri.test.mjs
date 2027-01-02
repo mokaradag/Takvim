@@ -5,6 +5,8 @@ import React, { act } from 'react';
 import { button, click, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { calendarSpans, dayKey, layoutWeek, resolveCalendarView, spansBetween } from '../src/features/calendar/calendarLayout.js';
 
+const { createPortal } = await import('react-dom');
+const { useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
 const { CalendarView } = await import('../src/features/calendar/CalendarView.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 
@@ -29,11 +31,11 @@ function openCalendar(t, { tasks = TASKS, tweaks = {}, now = new Date(2026, 11, 
     workspace: { mode: 'portfolio', projects: [], tasks, wbs: [], people: PEOPLE, selectedProject: null },
     actions: { openTask: (opened) => calls.push(['openTask', opened.id]) }
   };
-  function Screen() {
+  function Screen({ ust: Ust = null }) {
     const [values, setValues] = React.useState({ calendarView: 'termin', calLarge: false, ...tweaks });
     return React.createElement(TaskOrganizationFilterProvider, null, React.createElement(CalendarView, {
       t: values, setTweak: (name, value) => { calls.push([name, value]); setValues((current) => ({ ...current, [name]: value })); }
-    }));
+    }), Ust && React.createElement(Ust));
   }
   const view = mountDom(Screen, {}, state);
   t.after(() => view.unmount());
@@ -44,6 +46,22 @@ const place = (node) => ['--from', '--days', '--lane'].map((name) => Number(node
 const cell = (host, day) => host.querySelector(`.cal-cell[data-day="${day}"]`);
 const popover = () => document.querySelector('.cal-day-pop');
 const month = (host) => host.querySelector('[aria-label="Ay"]').value;
+
+test('gövdeye taşınan kipli pencere açıkken ok tuşları arkadaki ayı değiştirmez', (t) => {
+  const { host, view } = openCalendar(t);
+  const once = month(host);
+  function Pencere() {
+    const ref = React.useRef(null);
+    useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, onClose() {} });
+    return createPortal(React.createElement('div', { ref, tabIndex: -1, role: 'dialog' }), document.body);
+  }
+  view.render({ ust: Pencere });
+  key('ArrowRight', document.querySelector('[role="dialog"]'));
+  assert.equal(month(host), once);
+  view.render({});
+  key('ArrowRight', document.body);
+  assert.notEqual(month(host), once);
+});
 
 /* ── Yerleşim kuralları ──────────────────────────────────────── */
 

@@ -451,6 +451,7 @@ async function withScenario(respond, work, kind = 'haftalik') {
   const harness = await import('../test/helpers/executiveStudioHarness.mjs');
   const scenario = await import('../test/helpers/weeklyTeamReportScenario.mjs');
   const sources = await import('../src/server/ai/report/reportSourceService.js');
+  const { writeExecutiveReportDraft } = await import('../src/server/ai/report/reportWriter.js');
   const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
   const calls = [];
   const gateway = {
@@ -467,7 +468,9 @@ async function withScenario(respond, work, kind = 'haftalik') {
   resetSourceStoreForTests();
   try {
     return await harness.withStudioStack({ sicil: senaryo.leader, seed: senaryo.seed(), gateway, now: senaryo.now }, async (context) => {
-      const deps = { ...context.deps, sourcesFlag: () => true };
+      // Kıyas tek yazım çağrısını ölçer; üretimdeki yeniden yazım ham yanıtı ve bütçeyi karıştırırdı.
+      const writeDraft = (options) => writeExecutiveReportDraft({ ...options, rewriteUnreadable: false });
+      const deps = { ...context.deps, writeDraft, sourcesFlag: () => true };
       const sourceDeps = { readConfig: deps.readConfig, studioFlag: deps.studioFlag, sourcesFlag: () => true, now: deps.now };
       return work({ ...context, deps, sourceDeps, scenario, senaryo, sources, gateway });
     });

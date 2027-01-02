@@ -93,6 +93,8 @@ const SAFE_FIELD_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;
  * fark edilmeden kalkardı.
  */
 const DOCUMENT_FIELDS = new Set(['version', 'models', 'profiles']);
+/** Yanıttaki model adı denetlenen yetenekler; başka ad (`reportedModels`) yalnızca bunlarda bildirilebilir. */
+const REPORTED_MODEL_CAPABILITIES = new Set([AI_CAPABILITIES.EMBEDDING, AI_CAPABILITIES.RERANK, AI_CAPABILITIES.SPEECH_TO_TEXT]);
 const MODEL_FIELDS = new Set(['id', 'provider', 'capabilities', 'contextTokens', 'maxConcurrency', 'enabled', 'preprocessing', 'reportedModels']);
 const PROFILE_FIELDS = new Set(['model', 'enabled', 'maxOutputTokens', 'timeoutMs']);
 const PREPROCESSING_FIELDS = new Set(['id', 'queryPrefix', 'documentPrefix', 'truncateTokens']);
@@ -215,15 +217,15 @@ function validatePreprocessing(entry, capabilities, contextTokens, path, add) {
 
 /**
  * Uçun yanıtta bildirebileceği öteki adlar (ör. vLLM yanıtı her zaman ilk
- * `--served-model-name` ile döner). Yalnızca model kimliği doğrulanan gömme ve
- * yeniden sıralama modelinde tanımlanır; joker yoktur, her ad bire bir eşleşir.
+ * `--served-model-name` ile döner). Yalnızca model kimliği doğrulanan gömme,
+ * yeniden sıralama ve konuşma modelinde tanımlanır; joker yoktur, her ad bire bir eşleşir.
  * Adlar arası çakışma (başka modelin kimliği ya da adı) kayıtta reddedilir.
  */
 function validateReportedModels(entry, id, capabilities, path, add) {
   if (!Object.hasOwn(entry, 'reportedModels') || entry.reportedModels === undefined) return Object.freeze([]);
   const value = entry.reportedModels;
-  if (!capabilities?.some((capability) => capability === AI_CAPABILITIES.EMBEDDING || capability === AI_CAPABILITIES.RERANK)) {
-    add(path, 'yalnızca gömme ya da yeniden sıralama modelinde tanımlanabilir');
+  if (!capabilities?.some((capability) => REPORTED_MODEL_CAPABILITIES.has(capability))) {
+    add(path, 'yalnızca gömme, yeniden sıralama ya da konuşma modelinde tanımlanabilir');
     return Object.freeze([]);
   }
   const valid = Array.isArray(value) && value.length >= 1 && value.length <= MAX_REPORTED_MODELS

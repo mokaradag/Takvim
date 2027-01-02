@@ -253,7 +253,7 @@
 
 /* Görünüm adımı: etiket solda, seçim aynı satırda. */
 .stage-rows {
-  max-width: 440px;
+  max-width: 540px;
   margin-top: 24px;
   border-top: 1px solid var(--border);
 }

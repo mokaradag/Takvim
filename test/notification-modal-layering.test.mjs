@@ -340,7 +340,7 @@ function stylesheets() {
   const paths = [...read('src/app/layout.js').matchAll(/^import '\.\/(.+\.css)';$/gm)].map((match) => `src/app/${match[1]}`);
   assert.ok(paths.includes('src/app/globals.css') && paths.includes('src/app/styles/features.css'), 'kök yerleşimin biçim dosyaları bulunur');
   // Tembel yüklenen yüzeylerin biçim dosyaları (Bilgin paneli, Yönetici Rapor Stüdyosu) da katman sözleşmesine girer.
-  return [...paths, 'src/app/styles/assistant.css', 'src/app/styles/executive-report.css'].map((path) => [path, postcss.parse(read(path))]);
+  return [...paths, 'src/app/styles/assistant.css', 'src/app/styles/voice-input.css', 'src/app/styles/executive-report.css'].map((path) => [path, postcss.parse(read(path))]);
 }
 
 /**
@@ -525,6 +525,7 @@ const TRAP_LAYERS = {
   'src/components/AnchoredPopover.jsx': [['--z-popover', 'anchored-popover']],
   'src/components/shell/CommandPalette.jsx': [['--z-command', 'cmd-backdrop']],
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
+  'src/features/ai/assistant/voice/VoiceWindow.jsx': [['--z-modal', 'voice-layer']],
   'src/features/ai/reports/executive/StudioSourceInspector.jsx': [['--z-modal', 'ers-modal-backdrop']],
   'src/features/ai/reports/executive/StudioStructure.jsx': [[null, 'ers-structure-confirm']],
   'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-drawer', 'ers-panel'], ['--z-modal', 'ers-modal-backdrop']],
@@ -684,7 +685,7 @@ async function loadAppShell() {
       return nextResolve(specifier === 'next/dynamic' ? 'next/dynamic.js' : specifier, context);
     },
     load(url, context, nextLoad) {
-      if (url === new URL('../src/app/styles/assistant.css', import.meta.url).href) {
+      if (['assistant', 'voice-input'].some((name) => url === new URL(`../src/app/styles/${name}.css`, import.meta.url).href)) {
         return { format: 'module', source: '', shortCircuit: true };
       }
       return nextLoad(url, context);

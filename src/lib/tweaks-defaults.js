@@ -87,11 +87,14 @@ export const TWEAK_DEFAULTS = {
   // Bilgin'in yeri: sayfa | yan. Dar ekranda her zaman sayfadır (bkz. components/shell/assistantPlace.js).
   assistantPlace: 'sayfa',
   // Bilgin'in görünümü (bkz. features/ai/assistant/assistantAppearance.js): tam sayfa düzeni, soru ve yanıtın ayrımı,
-  // konuşma içinde gezinme ve yanıt hazırlanırken gösterilen.
+  // konuşma içinde gezinme, yanıt hazırlanırken gösterilen; sesle yazmanın penceresi, ses çizimi ve mikrofonun yeri.
   assistantLayout: 'masa',
   assistantMessages: 'zemin',
   assistantNavigation: 'serit',
   assistantWaiting: 'iz',
+  assistantVoiceWindow: 'alan',
+  assistantVoiceFeedback: 'iz',
+  assistantVoiceEntry: 'yan',
   // Kullanıcının fotoğrafı Bilgin'deki sorularının solunda görünür.
   assistantPhoto: true,
 };

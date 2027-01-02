@@ -2,6 +2,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { SEMANTIC_LIMITS } from '../../../domain/ai/semanticContract.js';
+import { normalizeTranscript, SPEECH_INPUT } from '../../../domain/ai/speechInput.js';
 import { AiError } from '../aiErrors.js';
 import {
   AI_STREAM_LIMITS,
@@ -320,6 +321,17 @@ export function createControlApiKey() {
   return `${AI_CONTROL_KEY_PREFIX}${randomBytes(24).toString('base64url')}`;
 }
 
+/**
+ * OpenAI uyumlu `/audio/transcriptions` yanıtı: `{ text }`. Boş metin geçerlidir (seste konuşma yoktur). En uzun kaydın
+ * dökümünü aşan metin, kendini yineleyen model çıktısıdır ve kısaltılmadan reddedilir.
+ */
+export function parseTranscriptionResponse(payload) {
+  if (!isRecord(payload) || typeof payload.text !== 'string') throw invalidResponse('TRANSCRIPTION_RESPONSE_INVALID');
+  const text = normalizeTranscript(payload.text);
+  if (text.length > SPEECH_INPUT.maxTranscriptChars) throw invalidResponse('TRANSCRIPTION_TOO_LONG');
+  return { model: semanticResponseModel(payload, 'TRANSCRIPTION_RESPONSE_INVALID'), text };
+}
+
 function requestHeaders(apiKey, { json = false, accept = 'application/json' } = {}) {
   return {
     accept,
@@ -579,6 +591,24 @@ export function createOpenAiCompatibleProvider({
         throw classifyProviderStatus(response.status, response.headers.get('retry-after'));
       }
       return parseRerankResponse(await readBoundedJson(response, maxResponseBytes, signal));
+    },
+
+    /**
+     * Konuşmanın yazıya çevrilmesi (`POST /audio/transcriptions`). Ses tek dosya olarak bellekten gider, diske yazılmaz.
+     * Yalnızca ortak sözleşmenin alanları kullanılır: dosya, model ve konuşma dili. Çok parçalı gövdenin içerik türünü
+     * (ayırıcısıyla) `fetch` belirler.
+     */
+    async transcribe({ baseUrl, apiKey, model, audio, language, signal }) {
+      const form = new FormData();
+      form.set('file', new Blob([audio], { type: SPEECH_INPUT.mediaType }), 'konusma.wav');
+      form.set('model', model);
+      form.set('language', language);
+      const response = await send(`${baseUrl}/audio/transcriptions`, { method: 'POST', headers: requestHeaders(apiKey), body: form }, signal);
+      if (!response.ok) {
+        await discardBody(response);
+        throw classifyProviderStatus(response.status, response.headers.get('retry-after'));
+      }
+      return parseTranscriptionResponse(await readBoundedJson(response, maxResponseBytes, signal));
     },
 
     /**

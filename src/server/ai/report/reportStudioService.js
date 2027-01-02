@@ -1053,7 +1053,7 @@ function draftView(entry, assets, now, deps) {
       profil: STUDIO_LABELS.model[entry.yazim.model],
       bildirilenModel: entry.meta.bildirilenModel,
       kimlikDogrulandi: entry.meta.modelKimligiDogrulandi,
-      yazimCagrisi: 1,
+      yazimCagrisi: entry.meta.cagriSayisi,
       duzeltmeCagrisi: entry.duzeltmeSayisi,
       kalanDuzeltme: Math.max(0, STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft - entry.duzeltmeSayisi)
     },
@@ -1385,6 +1385,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       onStage: (name) => {
         if (name === 'plan_hazir') stage('plan', 'tamamlandi');
         if (name === 'yazim_basladi') stage('yazim', 'basladi');
+        // Okunamayan yanıttan sonra iki evre de beklemeye döner; yazım, yeni çağrı sırasını alınca yeniden başlar.
+        if (name === 'yeniden_yaziliyor') { stage('yazim', 'bekliyor'); stage('taslak', 'bekliyor'); }
         if (name === 'yanit_dogrulaniyor') { stage('yazim', 'tamamlandi'); stage('taslak', 'basladi'); }
       }
     });
@@ -1983,6 +1985,18 @@ function renderStudioWordDocument(entry, assets, approvalTime, logos, compositio
   }
 }
 
+/** Belge logosuz indirilince nedenini yalnızca durum kodlarıyla günlüğe yazar; dosya yolu taşınmaz. */
+function logMissingLogo(durum) {
+  logEvent({
+    severity: EVENT_SEVERITIES.WARNING,
+    component: COMPONENTS.AI,
+    operation: 'ai.report.studio.logo',
+    code: 'REPORT_LOGO_MISSING',
+    message: 'Yönetici raporu kapağında kurum logosu yok.',
+    context: { darkCoverLogo: durum?.koyuZemin ?? null, lightCoverLogo: durum?.acikZemin ?? null }
+  });
+}
+
 /**
  * Onaylanmış taslağın kurumsal Word belgesi. Her indirmede onayın güncel sürüme ve kanıt özetine bağlı olduğu,
  * yetkinin ve kanıtın güncel olduğu yeniden doğrulanır; belge 4I-C üreticisiyle dondurulmuş kanıt kesitinden üretilir.
@@ -2007,6 +2021,7 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
     throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   }
   const { buffer, ozet } = renderStudioWordDocument(entry, assets, entry.onay.an, logos, composition);
+  if (ozet.logo.kapak === 'yok') logMissingLogo(logos?.durum);
   return { buffer, dosyaAdi: safeFileName(entry), ozet, kayitlarDegisti: entry.kayitlarDegisti };
 }
 

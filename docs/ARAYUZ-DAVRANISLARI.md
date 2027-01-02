@@ -646,7 +646,7 @@ taslak, kaydırma ve süren yanıt korunur, istek yinelenmez.
 
 ### Bilgin görünüm tercihleri
 
-Ayarlar › **Yapay zekâ** dört görünüm tercihi ve bir anahtar sunar. İlk seçenek varsayılandır. Seçim yalnız sunumu değiştirir:
+Ayarlar › **Yapay zekâ** yedi görünüm tercihi ve bir anahtar sunar. İlk seçenek varsayılandır. Seçim yalnız sunumu değiştirir:
 konuşma, istek, yetki ve doğrulama hepsinde aynıdır; konuşma ve süren yanıt seçim değişince korunur.
 
 | Tercih | Seçenekler |
@@ -655,6 +655,9 @@ konuşma, istek, yetki ve doğrulama hepsinde aynıdır; konuşma ve süren yan�
 | Soru ve yanıt | **Zeminli soru**: okuma sütunu boyunca açık zemin · **Sağda soru** · **Kenarda soru**: soru yanıt okunurken solda durur; 820 pikselden dar yerde zeminli görünür |
 | Konuşma içinde gezinme | **İleti şeridi** · **Soru dizini** · **Sabit soru satırı** |
 | Yanıt hazırlanırken | **Adım izi** · **Tek satır** · **Dolan taş** |
+| Sesle yazma penceresi | **Yazma alanında**: kayıt, yazma alanının yerinde açılır · **Ortada pencere** · **Sahne**: tam ekran |
+| Sesin gösterimi | **Konuşma izi**: kaydın tamamı tek çizgide · **Dinleyen taş** · **Ses düzeyi** |
+| Mikrofonun yeri | **Gönderin yanında** · **Gönderin yerinde**: alan boşken mikrofon, yazı varken gönder düğmesi · **Adıyla** |
 | Sorularda fotoğrafım | Açık: soranın fotoğrafı, yoksa baş harfleri, sorunun solunda durur |
 
 ### Bilgin karşılaması
@@ -712,6 +715,33 @@ Dar yerde geçmiş başlıktan, kaynaklar yanıtın içinden açılır. Odak dü
 Enter gönderir, Shift+Enter satır ekler. Bilgi kaynağı (Rota verisi, Genel sohbet), yalnız o ileti için geçerli **Notlar ve iletiler** onayı ve
 **Derin düşünme** tek etiketin menüsündedir; etiket seçimi yazar. Menüde yalnız o anda kullanılabilen seçenekler bulunur.
 Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa değişiminde ve gönderim hatasında korunur.
+
+### Sesle yazma
+
+Yazma alanındaki mikrofon konuşmayı metne çevirir. **Metin hiçbir zaman kendiliğinden gönderilmez**: yazma alanına eklenir, kullanıcı
+okur, düzeltir ve gönderir. Mikrofon yalnız model kaydında konuşmayı yazıya çeviren bir model varsa görünür; Demo Kipi'nde görünmez.
+
+| Durum | Kullanıcının gördüğü | Çıkış |
+| --- | --- | --- |
+| İzin | "Mikrofon izni bekleniyor" | **Vazgeç** |
+| Kayıt | "Dinliyorum", geçen süre ve gerçek ses düzeyinin çizimi; son 20 saniyede kalan süre | **Bitir**, **Vazgeç**; 2 dakikada kendiliğinden biter |
+| Çeviri | "Yazıya çevriliyor" ve seçili çizimin bekleme hareketi | **Vazgeç** isteği sunucuda da keser |
+| Tamam | "Metin eklendi"; pencere kapanır, imleç eklenen metnin sonundadır | — |
+| Hata | Ne olduğu ve ne yapılabileceği | **Yeniden dene**, geçici bir gönderim hatasında duran kaydı yeniden gönderir; kayıt alınamadıysa ya da konuşma duyulmadıysa mikrofonu yeniden açar. Yetki ya da boyut sınırı gibi kalıcı hatada düğme yoktur. **Kapat** taslağa döner |
+
+- Metin imlecin olduğu yere girer; yeniden açılan taslakta imleç sondadır. Kayıt sürerken taslak değiştiyse metin sona eklenir. Seçili metin dahil taslaktan hiçbir şey silinmez, gerekirse
+  araya boşluk konur; imlecin önündeki yazıya bitişik virgül ya da nokta yeni metne de bitişik kalır. Vazgeçince ve hatada taslak olduğu gibi kalır. Tarayıcının **geri al** komutu eklenen metni geri almaz.
+- Sesle yazma açıkken alanda yazı varsa gönderin yanında bir silgi vardır: **Yazıyı temizle**. Yazma alanının tümünü boşaltır; elle
+  yazılan da gider. Yanlışlıkla basan kullanıcı tarayıcının geri al komutuyla (Ctrl+Z) yazısını geri getirir. Geri alma yalnız o
+  konuşma açık kaldığı sürece geçerlidir: başka konuşmaya geçince, Bilgin'i kapatınca ya da sayfa yenilenince silinen yazı geri gelmez.
+- Kayıt sırasında ses gelmiyorsa, kısıksa ya da çok yüksekse pencere bunu yazar: "Sesiniz duyulmuyor", "Sesiniz kısık geliyor".
+  Hiç konuşulmadıysa 2,5 saniye, konuştuktan sonra 10 saniye sessizlikte uyarır; tıklama sesi konuşma sayılmaz.
+- Esc ve **Vazgeç** kaydı siler. Sayfadan ayrılmak, Bilgin'i kapatmak ve sekmeyi kapatmak mikrofonu hemen bırakır.
+- Baştaki ve sondaki sessizlik gönderilmez. Kayıt sessizse ya da yalnız çok kısa bir ses varsa istek gitmez: "Konuşma duyulmadı". Süzgeç
+  ses düzeyine bakar, konuşmayı tanımaz: yeterince yüksek bir arka plan gürültüsü gönderilir ve modele uydurma metin yazdırabilir.
+- Aynı anda tek kayıt ve tek çeviri vardır. Aynı kullanıcının ikinci sekmesindeki çeviri "yoğun" yanıtı alır; kaydı silinmez, yeniden denenir.
+- Tarayıcı mikrofonu yalnız HTTPS ya da `localhost` adresinde açar. Düz HTTP'de pencere bunu söyler; kayıt başlamaz.
+- Özel adlar, görev kodları ve kısaltmalar yanlış yazılabilir; bu yüzden metin her zaman önce yazma alanına gelir.
 
 ### Yanıt, kaynak ve grafik
 

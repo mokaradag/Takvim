@@ -56,7 +56,7 @@ Numaralı yol haritası **olduğu gibi korunur**:
 | --- | --- | --- |
 | 1–4 (4A–4E dâhil) | Altyapı, akış, kanıta dayalı araçlar, anlamsal katman, kanıta bağlı anlatım, analitik özet | Temel; yeniden kullanılır, genişletilir, yeniden yazılmaz |
 | **5** | Yapay zekâ eliyle görev oluşturma, düzenleme, atama ve diğer yetkili **yazma** işlemleri | **Dokunulmaz.** F–K görev, proje ve iş akışı verisini değiştiren iş araçları eklemez; J'nin rapor iş durumu kaydı bu iş verisi yazımlarından ayrıdır; Aşama 5'in amacı ve kapsamı değişmez |
-| **6** | Çok kipli yetenekler (ses ve görsel) | **Dokunulmaz** |
+| **6** | Çok kipli yetenekler (ses ve görsel) | **Dokunulmaz.** Konuşmadan metne (sesle yazma) ayrı bir işle yapıldı: [Yapay Zekâ Platformu §18.18](YAPAY-ZEKA-PLATFORMU.md#1818-sesle-yazma-konuşmadan-metne). Metinden konuşma ve görsel başlamadı |
 
 Bu girişim **harfli** aşamalar kullanır: **F, G, H, I, J, K**. Aşama F, "Aşama 4F" değildir; Aşama 5 yeniden
 numaralandırılmaz ya da yeniden amaçlandırılmaz. Harfli program, Aşama 5'ten **önce** bilinçli olarak yürütülen

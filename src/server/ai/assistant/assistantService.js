@@ -19,8 +19,8 @@ import { getTrustedCurrentSicil } from '../../identity/currentUserProvider.js';
 import { boundedExecutor } from '../../observability/boundedExecution.js';
 import { logEvent } from '../../observability/structuredLogger.js';
 import { readAiConfig, requireAiAvailable } from '../aiConfig.js';
-import { assertAiDirectoryMember, loadAiCredentialStatus } from '../aiCredentialService.js';
-import { abortableDelay, AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS, createAiDeadline, raceWithAbort } from '../aiDeadline.js';
+import { loadAiCredentialStatus, verifyAiDirectoryMember } from '../aiCredentialService.js';
+import { abortableDelay, AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS, createAiDeadline, raceWithAbort, withinDeadline } from '../aiDeadline.js';
 import { AiError, isAiError, isFailedCompletion } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
 import { recordGroundedEscalation } from '../aiTelemetry.js';
@@ -49,6 +49,7 @@ import {
 import { buildGroundedContext } from './groundedPrompt.js';
 import { runGroundedTurn } from './groundedAnswer.js';
 import { semanticPlanningAdvice } from './semanticPlanning.js';
+import { speechReadiness } from './speechTranscription.js';
 import { EVIDENCE_TEXT_FIELDS } from '../../../domain/ai/claimableEvidence.js';
 import { isAnswerDetail, normalizeAnswerDetail } from '../../../domain/ai/answerDetail.js';
 import { clarificationReferences, selectedCandidateOrdinal } from '../../../domain/ai/clarification.js';
@@ -148,14 +149,6 @@ function invalidRequest(reason, message = null) {
   return new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { message, details: { reason } });
 }
 
-function directoryTimeout() {
-  return new ServerPersistenceError(
-    'DATABASE_UNAVAILABLE',
-    'Kurumsal personel kaynağı süre sınırında yanıt vermedi. Biraz sonra yeniden deneyin.',
-    { details: { reason: 'DIRECTORY_PREFLIGHT_TIMEOUT' } }
-  );
-}
-
 function conversationTimeout() {
   return new ServerPersistenceError(
     'DATABASE_UNAVAILABLE',
@@ -169,26 +162,6 @@ function conversationSchemaMissing() {
     message: 'Bilgin konuşma geçmişi için veritabanı güncellemesi (0017) uygulanmamış. Sistem yöneticinize başvurun.',
     details: { reason: 'CONVERSATION_SCHEMA_MISSING' }
   });
-}
-
-/** Süre sınırlı bekleme; istemcinin iptali iptal, sürenin dolması `onTimeout()` olarak bildirilir. */
-async function withinDeadline(timeoutMs, signal, work, onTimeout) {
-  const deadline = createAiDeadline({ timeoutMs, parentSignal: signal });
-  try {
-    return await raceWithAbort(() => work(deadline.signal), deadline.signal);
-  } catch (error) {
-    const failure = deadline.failure();
-    if (failure?.code === AI_ERROR_CODES.AI_CANCELLED) throw failure;
-    if (failure) throw onTimeout();
-    throw error;
-  } finally {
-    deadline.dispose();
-  }
-}
-
-/** Rehber üyeliği (Phase 1'in sınırlı rehber kapısı); gövde ya da konuşma okunmadan ÖNCE. */
-function verifyDirectoryMember(sicil, signal) {
-  return withinDeadline(AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS, signal, (scoped) => assertAiDirectoryMember(sicil, { signal: scoped }), directoryTimeout);
 }
 
 /**
@@ -355,6 +328,7 @@ export async function loadAssistantReadiness({ signal = null } = {}) {
     credentialSource: status.effectiveSource,
     modes,
     limits: READINESS_LIMITS,
+    speech: speechReadiness({ config, registry }),
     ...(config.toolsEnabled ? { rotaData } : {})
   };
 }
@@ -797,7 +771,7 @@ function outcomeFailure(prepared, input) {
  */
 export async function prepareAssistantTurn({ readBody, signal = null }) {
   const sicil = await getTrustedCurrentSicil();
-  await verifyDirectoryMember(sicil, signal);
+  await verifyAiDirectoryMember(sicil, signal);
   const body = await withinDeadline(TURN_BODY_TIMEOUT_MS, signal, (scoped) => readBody(scoped), () => invalidRequest('BODY_TIMEOUT'));
   const input = parseTurnInput(body);
   let conversationId = input.conversationId;

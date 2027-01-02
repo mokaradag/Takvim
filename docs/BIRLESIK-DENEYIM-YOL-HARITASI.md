@@ -6,8 +6,8 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 0–6 `main` dalında. Aşama 7 (Karar Destek) doğrulandı, ürün sahibinin incelemesinde; denenemeyenler ve bekleyen
-kararlar Aşama 7 bölümünün sonundadır.
+**Güncel durum:** Aşama 0–7 `main` dalında. Aşama 8 (Bilgin'de sesle yazma) doğrulandı, ürün sahibinin incelemesinde; denenemeyenler
+Aşama 8 bölümünün sonundadır.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -624,6 +624,61 @@ bilinmiyor; sayfa kendi verisinde aynı sınamayı yapar ve sonucunu gösterir.
 - Silinen görevler ve değiştirilen terminlerin ilk hâli kayıtta yoktur; öngörü bunları göremez.
 - KARAR BEKLİYOR: kurulumun model kaydındaki `report.writer.timeoutMs` (üstteki not) ve model adlarının sunucudaki adlarla eşleşmesi.
 
+### Aşama 8 — Bilgin'de sesle yazma · DOĞRULANDI
+
+Kullanıcı konuşur, metin Bilgin'in yazma alanına gelir, kullanıcı düzeltir ve **kendisi gönderir**. Metin hiçbir zaman kendiliğinden
+gönderilmez. Mimari, güvenlik ve sınırlar [Yapay Zekâ Platformu §18.18](YAPAY-ZEKA-PLATFORMU.md#1818-sesle-yazma-konuşmadan-metne),
+davranış [Arayüz Davranışları · Sesle yazma](ARAYUZ-DAVRANISLARI.md#sesle-yazma) belgesindedir. Bir yeni uç vardır; yeni tablo, geçiş,
+bağımlılık, arka plan işi, dış hizmet ya da özellik bayrağı yoktur.
+
+| Konu | Varsayılan | Ayarlar'daki öteki seçenekler | Durum |
+| --- | --- | --- | --- |
+| Pencere | Yazma alanında: kayıt, yazma alanının yerinde açılır | Ortada pencere, Sahne | DOĞRULANDI |
+| Sesin gösterimi | Konuşma izi: kaydın tamamı tek çizgide | Dinleyen taş, Ses düzeyi | DOĞRULANDI |
+| Mikrofonun yeri | Gönderin yanında | Gönderin yerinde, Adıyla | DOĞRULANDI |
+| Model | Kayıttaki `speech.stt` profili (`whisper-large-v3`), dil Türkçe | — | Kurum içi uç DENENMEDİ |
+
+**Başarım.** Kapsayıcıda üretim derlemesi, 1440×900, sahte ses aygıtı, gerçek uç. Model yerine hemen yanıt veren betikli sağlayıcı
+kullanıldı; **model süresi bu tabloda yoktur**. Ortanca/%95, ms.
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Mikrofona basınca kayda başlama (izin verilmişken) | 17 / 17 |
+| **Bitir**'den isteğin çıkmasına (sesi hazırlama): 1,5 sn · 3 sn · 20 sn · 120 sn kayıt | 11 / 15 · 20 / 23 · 78 · ≈ 290 |
+| İstek (gönderme ve Rota sunucusu, model 0 ms): 1,5 sn · 3 sn · 20 sn · 120 sn kayıt | 8 / 11 · 11 / 13 · 25 · 106 |
+| Yanıttan metnin yazma alanına girmesine | 14 / 17 |
+| Vazgeçince ya da bitince pencerenin kapanması | 150 / 152 |
+| Kayıtta kare aralığı · ana iş parçacığı | 16,7 / 16,8 (239 karede 34 ms'yi aşan yok) · %9,9 |
+| `main` → bu sürüm: sayfa yüklenmesi · Bilgin'in ilk açılışı | 59 / 73 → 50 / 60 · 128 → 125 |
+| `main` → bu sürüm: tuştan boyamaya · betik ve biçim boyutu | 4,8 / 16,5 → 4,9 / 16,0 · 657 + 82 → 663 + 86 KB |
+
+1,5 saniyelik kayıt 24, 3 saniyelik 8 kez ölçüldü; 20 ve 120 saniyelik değerler tek ölçümdür. `main` ile fark ölçüm oynaması içindedir.
+Gönderme süresi yerel ağ içindir; gerçek ağda en uzun kayıt 3,8 MB'tır.
+
+**Gerçek ağırlıklarla deneme.** Açık `whisper-large-v3` ağırlıkları yerel bir sunucuda (4 çekirdek CPU, int8) çalıştırıldı ve kayıtlar
+tarayıcıdan başlayarak bütün zincirden geçti. Bu, kurum içi uç **değildir**: doğruluk hakkında fikir verir, hız hakkında vermez.
+
+| Girdi | Kelime hatası | Gözlem |
+| --- | --- | --- |
+| 10 gerçek insan kaydı (FLEURS Türkçe, 6–17 sn) | 17 / 154 (%11) | Yarıdan çoğu yazım farkıdır ("on yıl" → "10 yıl", "Ortadoğu" → "Orta Doğu"). Yanlış duyma: "ırmak haliçleri" → "Irma Kaliçleri" |
+| 8 Rota cümlesi (bilgisayar sesi) | 12 / 85 (%14) | Tarih, sayı ve tutarlar doğru; üç kişi adından biri bozuk ("Karaağaçlı" → "Karaaçlı"). Kod ve İngilizce bozulabiliyor: "MR-2048" → "MERE 2048", "code review" → "joder evi", "SQL" → "sekürle" |
+| 70 saniyelik tek kayıt | — | Beş cümlenin hepsi yazıldı, atlanan bölüm yok |
+| Yalnız sessizlik | — | İstek gönderilmedi |
+| Yalnız gürültü | — | Model söz uydurdu: "Bu dizinin betimlemesi TRT tarafından…" |
+
+CPU'da model süresi kayıt başına 7–14 saniye, 70 saniyelik kayıtta 44 saniyeydi; zincirin kalanı 0,1–0,6 saniye ekledi.
+
+**Sınırlar ve bekleyenler:**
+
+- DENENMEDİ: kurum içi konuşma ucu. Geliştirme ortamından erişilemiyor; taban adresin `/audio/transcriptions` yolunu sunduğu, 30 saniyeden
+  uzun sesi böldüğü ve ne kadar sürede yanıtladığı bilinmiyor. Gerçek mikrofonla, ofis gürültüsünde ve gerçek kullanıcılarla da denenmedi.
+- Tarayıcı mikrofonu yalnız HTTPS ya da `localhost` adresinde açar. Rota başka bir adresten düz HTTP ile açılıyorsa sesle yazma çalışmaz; pencere nedenini yazar.
+- Vekilin varsayılan 1 MB gövde sınırı 32 saniyeden uzun kaydı keser; gereken kural [Nginx belgesindedir](NGINX-ROTA-ON-EKI.md).
+- Özel ad, görev kodu, kısaltma ve İngilizce terim yanlış yazılabilir. Model gürültüyü söz sanabilir; metnin önce kullanıcıya gelmesi bunun içindir.
+- Söz akarken yazılmaz, metin kayıt bitince gelir. Tarayıcının **geri al** komutu eklenen metni geri almaz.
+
+**Metinden konuşma (TTS) bu aşamada yoktur.** Hiçbir parçası yazılmadı; ayrı bir tasarım ve uygulama aşaması gerektirir.
+
 ### Bileşen dili
 
 Ürün sahibi bugünkü kart, tablo ve grafikleri eskimiş buluyor (2026-12-22). Başlıkların sadeleşmesi yeterli sayılmaz:
@@ -656,6 +711,7 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Görev Hareketleri | Akış ve Defter, süzgeçler, görev geçmişi paneli | 4 | TAMAM |
 | Yönetici Raporu Stüdyosu | Beş aşama; belge ve Atölye düzeni, bileşen, dönüşüm, yapı ve kaynak panelleri, önizleme | 4 | TAMAM |
 | Bilgin | Sayfa ve dok, beş düzeyin karşılaması, sohbet, geçmiş, yazma alanı, kaynak ve kanıt kartları, 18 grafik türü | 5 | TAMAM |
+| Bilgin · Sesle yazma | Üç pencere, üç ses gösterimi, üç mikrofon yeri; izin, kayıt, çeviri, tamam ve hata durumları | 8 | TAMAM |
 | Komut paleti | Arama, sonuç grupları, Bilgin'e sor | 5 | TAMAM |
 | Ayarlar | Altı bölüm, yapay zekâ erişimi | 2 | TAMAM |
 | Karar Destek | Üç düzen; Öngörü, Senaryolar, Dengeleme; kanıt listeleri, tablo görünümü, varsayım paneli, Ana sayfa bileşenleri | 7 | TAMAM |
@@ -716,6 +772,9 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 11b | Dengeleme önerisini uygulama | Yalnız göster · tek tek devret | Tek tek | 7 | SEÇİLDİ: iş başına **Devret**; toplu ya da kendiliğinden uygulama yok |
 | 11c | Ana sayfada öngörü | Yok · yöneticilere bir bileşen · iki bileşen | Bir bileşen | 7 | SEÇİLDİ: ekip lideri ve üstünün standart düzeninde |
 | 11d | Raporu yazan model | Tek model · üç seçenek | Üç seçenek | 7 | SEÇİLDİ: Hızlı, Dengeli, Güçlü; varsayılan Dengeli |
+| 12a | Sesle yazma penceresi | Ortada pencere · Yazma alanında · Sahne | — | 8 | SEÇİLDİ: Yazma alanında; ötekiler tercihte |
+| 12b | Sesin gösterimi | Konuşma izi · Dinleyen taş · Ses düzeyi | — | 8 | SEÇİLDİ: Konuşma izi; ötekiler tercihte |
+| 12c | Mikrofonun yeri | Gönderin yanında · Gönderin yerinde · Adıyla | — | 8 | SEÇİLDİ: Gönderin yanında; ötekiler tercihte |
 
 **Seçimle birlikte geçerli olacak varsayılanlar** (itiraz edilirse değişir):
 
@@ -791,7 +850,7 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 kapsamında görünen denetimler; üç tarih kuralı; kaydedilmemiş değişiklik koruması; tekrarlayan serilerde düzenleme
 kapsamı; ters vekil ön eki; bölmeler arası sabit sütun ve katman sırası.
 
-**Ertelenenler (onaysız başlanmaz):** ürün, sürüm ve hedef kavramları; emek ve kapasite planlama; saklanan ya da paylaşılan senaryolar;
+**Ertelenenler (onaysız başlanmaz):** Bilgin'in yanıtı seslendirmesi (metinden konuşma); ürün, sürüm ve hedef kavramları; emek ve kapasite planlama; saklanan ya da paylaşılan senaryolar;
 paylaşılan görünümler; tercihlerin cihazlar arası eşitlenmesi; gerçek zamanlı ortak düzenleme. Bunların çoğu veri modeli, kalıcılık
 veya yetki sınırını genişletir. Akış öngörüsü ve bellekte yaşayan senaryo karşılaştırması Aşama 7'de, bu sınırlar genişlemeden yapıldı.
 
@@ -827,7 +886,7 @@ veya yetki sınırını genişletir. Akış öngörüsü ve bellekte yaşayan se
 - Word belgesinde grafikler değer tablosudur; PDF tarayıcının yazdırma penceresine bağlıdır.
 - Geçmişteki arama yalnız yüklenmiş başlıklardadır; ileti içinde arama yoktur.
 - Doğrulama bitmeden akan metindeki kaynak işaretleri ham görünür; yanıt tamamlanınca numaraya döner.
-- Sesli kullanım bu aşamanın dışındadır; mikrofon izni, uç ya da düğme eklenmedi.
+- Sesli kullanım bu aşamanın dışındaydı; sesle yazma Aşama 8'de eklendi.
 
 **Henüz denenmeyenler:** kurumsal kimlik doğrulama ile üretim verisi, Windows'ta Segoe UI ile piksel denetimi, ekran
 okuyucuyla elle geçiş. Aşama 2 ve 3'ün sunucu işlemleri yerel SQL Server 2022'de, büyük proje ölçümleri yapay veriyle
@@ -847,3 +906,4 @@ denendi.
 | 2026-12-25 | 4 | Raporlar panosu ve kataloğu, Görev Hareketleri'nin Akış ve Defter'i, kendi sayfasında Yönetici Raporu Stüdyosu ve gerçek evrelere bağlı geçişler, yeni görevde Sade ve Ayrıntılı, Word raporunda bant kapak ve sade iç sayfalar | `npm test` 9.486/9.486, lint ve üretim derlemesi temiz; 410 tarayıcı senaryosu başarılı (boyanan renklerle karşıtlık, %125–200 yakınlaştırma ve Word çıktısı dahil); axe WCAG 2.2 A/AA taraması 152 sahnede, tek bulgu tarih şeridindedir (Aşama 4'ün bilinen sınırları); 50 görevli haftalık senaryonun kanıt paketi ana dalla birebir aynı |
 | 2026-12-26 | 5 | Bilgin sayfası ve doku, beş düzeyin karşılaması ve açılışı, yanda geçmiş, tek etiketli yazma alanı, rapor biçiminde yanıt, etiketli grafikler ve seçilebilir tablo görünümleri, yoğun veride yanıt, Word/PDF çıktısı, gruplu komut araması, hesap menüsü | `npm test` 9.727/9.727, lint ve üretim derlemesi temiz; 458 tarayıcı senaryosu ve betikli modelle 130 soru turu başarılı; önce/şimdi ölçümü. Karşılamadaki hızlı sorular, küçük bir modelin en düşük ayarında ve yapay veriyle yanıtlandı. Kurum içi model ve üretim SQL Server denenmedi |
 | 2026-12-28 | 6 | Bilgin'in dört düzeni ve kişi fotoğrafları, yeni görev penceresi, sütun sırası ve toplu işlem, rapor hazırlanışı ve bölüm onayı, tam ekran, Kullanım Rehberi, giriş açılışı ve rapor düzeltmeleri | `npm test` 10.050 / 10.050, lint ve üretim derlemesi temiz; 74 tarayıcı işi, 89 soruluk iki uzun Bilgin konuşması, rapor üretim, onay ve kesinti denetimleri, kapsayıcıda gerçek Keycloak ve `main` ile başarım kıyası Aşama 6 bölümündedir. Kurum içi model ve üretim kimlik doğrulaması denenmedi |
+| 2027-01-01 | 8 | Bilgin'de sesle yazma: yazma alanında mikrofon, üç pencere, üç ses gösterimi, üç mikrofon yeri, tek yeni uç, Ayarlar ve Kullanım Rehberi | `npm test` 10.656 / 10.656, lint ve üretim derlemesi temiz; 108 Bilgin tarayıcı senaryosu (39'u sesle yazma), kapsayıcıda uçtan uca deneme ve başarım ölçümü, açık `whisper-large-v3` ağırlıklarıyla 19 konuşma kaydı. Kurum içi uç denenmedi |

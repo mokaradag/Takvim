@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { InfoButton } from '../../components/ui-extras';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
+import { modalTrapDepth } from '../../hooks/useModalFocusTrap.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { holidayFor } from '../../scheduling/calendars';
 import { TR_MONTHS_LONG, addDays, endOfMonth, endOfWeek, fmtISO, parseDate, startOfMonth, startOfWeek } from '../../scheduling/dates';
@@ -73,8 +74,8 @@ export function CalendarView({ suspended = false, t = {}, setTweak, monthRef }) 
   }, [month]);
   useEffect(() => {
     const onKey = (event) => {
-      // Bilgin sayfası açıkken takvim gizlidir; dokta odak Bilgin'deyse ok tuşları onundur.
-      if (suspended || day || jumpOpen || event.defaultPrevented || scrollRef.current?.closest?.('[hidden]')
+      // Bilgin sayfası açıkken takvim gizlidir; dokta odak Bilgin'deyse ok tuşları onundur. Kipli pencere açıkken arkadaki ay değişmez.
+      if (suspended || day || jumpOpen || modalTrapDepth() > 0 || event.defaultPrevented || scrollRef.current?.closest?.('[hidden]')
         || event.target?.closest?.('.plan-views, .task-window, .anchored-popover, .ice-card, .rota-assistant')) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;

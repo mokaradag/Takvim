@@ -37,6 +37,7 @@ const {
   parseChatCompletion,
   parseEmbeddingResponse,
   parseRerankResponse,
+  parseTranscriptionResponse,
   streamInterrupted
 } = await import('../../src/server/ai/providers/openAiCompatibleProvider.js');
 const { DEFAULT_AI_MODEL_REGISTRY } = await import('../../src/server/ai/defaultModelRegistry.js');
@@ -121,6 +122,7 @@ export function createFakeAiProvider({
         results: input.documents.map((document, index) => ({ index, relevance_score: rerank(input.query, document, input.model) }))
       });
     }
+    if (kind === 'transcription') return parseTranscriptionResponse(behavior.payload ?? { model: reportedModel(behavior, input), text });
     return chatResult(text, input.model);
   }
 
@@ -160,7 +162,7 @@ export function createFakeAiProvider({
       case 'network':
         return Promise.reject(classifyNetworkFailure({ cause: { code: behavior.code } }));
       case 'malformed':
-        return Promise.resolve().then(() => (call.kind === 'embeddings' || call.kind === 'rerank'
+        return Promise.resolve().then(() => (['embeddings', 'rerank', 'transcription'].includes(call.kind)
           ? resultOf(call.kind, { payload: {} }, input) : parseChatCompletion({ choices: [] })));
       case 'delay': {
         let timer;
@@ -219,6 +221,8 @@ export function createFakeAiProvider({
       truncateTokens: input.truncateTokens ?? null,
       query: input.query ?? null,
       documents: input.documents ?? null,
+      audio: input.audio ?? null,
+      language: input.language ?? null,
       signal: input.signal ?? null,
       aborted: false,
       settled: false
@@ -491,6 +495,9 @@ export function createFakeAiProvider({
     },
     rerank(input) {
       return execute('rerank', input);
+    },
+    transcribe(input) {
+      return execute('transcription', input);
     }
   };
 }

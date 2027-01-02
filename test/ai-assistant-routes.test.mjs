@@ -242,7 +242,8 @@ test('hazırlık durumu kullanılabilirliği ve kipleri bildirir; yapılandırma
     reason: null,
     credentialSource: 'default',
     modes: [{ id: 'standard', label: 'Standart', available: true }, { id: 'deep', label: 'Derin düşünme', available: true }],
-    limits: { maxMessageChars: 8000, maxConversationMessages: 100 }
+    limits: { maxMessageChars: 8000, maxConversationMessages: 100 },
+    speech: { available: true, timeoutMs: 180_000 }
   });
   assertNoLeak(ready.text);
   await saveKey(PERSONAL_KEY_A);

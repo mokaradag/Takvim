@@ -749,7 +749,7 @@ yarıya indirir. Değer sabittir; isteğe göre değişen "topK" yoktur.
   yanıtta, istekte hangi takma ad kullanılmış olursa olsun her zaman ilk
   `--served-model-name` değerini bildirir. Kayıttaki kimlik o ad değilse
   gömme ya da yeniden sıralama modeli bu adları açıkça listeler:
-  `"reportedModels": ["e5-large"]`. Yalnızca gömme/yeniden sıralama modelinde,
+  `"reportedModels": ["e5-large"]`. Yalnızca gömme, yeniden sıralama ve konuşma modelinde,
   1–8 tekil ad, joker yok, modelin kendi kimliği ve kayıttaki başka bir modelin
   kimliği ya da adı olamaz. Köken (uzay) yine kayıttaki kimliktir. En basit
   kurulum kayıttaki kimliği vLLM'in ilk `--served-model-name` değeriyle aynı

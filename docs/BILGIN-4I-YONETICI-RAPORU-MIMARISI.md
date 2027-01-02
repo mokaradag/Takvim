@@ -309,7 +309,7 @@ aynı cümleler değil:** bölüm başlıkları sabittir (yalnızca stil belgesi
 | Bölüm planı | `src/domain/ai/report/reportSectionPlan.js` | Stil belgesinden doğrulanan yazar alt kümesi (`requireWriterStyle`); model bölümleri, başlıklar (`baslik_kisi` dâhil), ayrıntı düzeyine göre sözcük bütçesi (`anlati.bolum_plani`), bölüm başına öncelikli kanıt, kaldırılamaz bütünlük açıklamaları |
 | Yazar istemi | `src/domain/ai/report/reportWriterPrompt.js` | Kararlı sistem yönergesi (`yazar-istemi-5`), plan iletisi, ≤ 32 KiB (UTF-8 bayt) kanıt iletileri, plandan türetilen çıktı iskeleti (kapanış iletisi) |
 | Taslak ayrıştırıcısı | `src/domain/ai/report/reportDraft.js` | Kapalı şema, sınırlar, kanıt göndergesi, iddia eki ve biçim uyarıları; düzyazı aynen korunur |
-| Sunucu yazarı | `src/server/ai/report/reportWriter.js` | Paket sözleşmesi → plan → istem → gönderim öncesi yetki denetimi → `completeChat` (tek çağrı) → yetkinin yeniden doğrulanması → kimlik ve kesilme denetimi → ayrıştırma |
+| Sunucu yazarı | `src/server/ai/report/reportWriter.js` | Paket sözleşmesi → plan → istem → gönderim öncesi yetki denetimi → `completeChat` (en çok iki çağrı) → yetkinin yeniden doğrulanması → kimlik ve kesilme denetimi → ayrıştırma |
 
 Bağlayıcı kurallar:
 
@@ -342,8 +342,14 @@ Bağlayıcı kurallar:
   ya da prototip anahtarı, desteklenmeyen sözleşme, plan dışı/yinelenen/eksik zorunlu bölüm, pakette olmayan `E#`/`F#`,
   geçersiz paragraf göndergesi, denetim ve çift yönlü metin karakterleri reddedilir. İsteğe bağlı bölüm eksikliği, sıra
   düzeltmesi, alıntısı paragrafta bulunmayan iddia, düzyazıda kanıt kimliği, ISO tarih ve madde işareti uyarıdır.
-- **Yürütme:** Taslak başına en çok 1 yazım çağrısı (`REPORT_WRITER_CALLS_PER_DRAFT`); yeniden deneme, başka profile
-  geçiş ya da sınır yükseltmesi yoktur. `finishReason: length` kısmi çıktıdır ve reddedilir. Sohbet modellerinde kayıt
+- **Yürütme:** Taslak bir çağrıda yazılır. Gelen yanıt boşsa, JSON olarak okunamaz ya da çıktı sınırında kesilirse aynı
+  istem aynı modele yalnızca bir kez daha yazdırılır (`REPORT_WRITER_CALLS_PER_DRAFT = 2`): model örneklemeyle yazdığından
+  bozuk yanıt çoğunlukla o çağrıya özgüdür. Yanıt onarılmaz, yanıtlar birleştirilmez; başka profile geçiş ya da sınır
+  yükseltmesi yoktur. Okunan ama sözleşmeyi çiğneyen taslak (ör. izinsiz atıf) ile ağ, kota, süre, yetki ve model
+  kimliği hataları yeniden yazdırmaz; ikinci çağrıdan önce yetki ve
+  rıza yeniden doğrulanır, iki çağrının toplamı 15 dakikayı aşmaz (sıra beklemesinin sınırı ayrıdır). Okunamayan her yanıt günlüğe metin olmadan yazılır (`REPORT_DRAFT_UNREADABLE`: ret kodu, belirteç sayıları, yanıtın uzunluğu ve
+  `{` ile başlayıp `}` ile bitmesi) ve ekranda yazım evresi yeniden başlar. Nitelendirme ve kıyas betikleri tek çağrıyı ölçer. `finishReason: length` kısmi
+  çıktıdır ve reddedilir. Sohbet modellerinde kayıt
   takma ad (`reportedModels`) tanımlamadığından bildirilen model kimliği yapılandırılan model adıyla bire bir
   eşleşmelidir; farklıysa taslak reddedilir, kimlik bildirilmemişse taslak doğrulanmamış işaretlenir. Çıktı belirteci
   isteği akıl yürüten modellerin düşünme payını
@@ -568,13 +574,14 @@ Bağlayıcı kurallar:
   ekranındaki açık renkli logoyu sunar; davranışı değişmez.
 - **İki varyant:** `koyu_zemin` (açık renkli logo; mevcut ayar; lacivert kapakta kullanılabilir) ve `acik_zemin`
   (beyaz zemin logosu; öneri ayar adı `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`; **dosya henüz sağlanmadı**).
-- **Kaynak kuralları:** yalnızca sunucu okur; mutlak yerel dosya yolu (Windows sürücü yolu veya yerel bağlama yolu); yalnızca `.svg`;
+- **Kaynak kuralları:** yalnızca sunucu okur; mutlak dosya yolu (Windows sürücü ya da paylaşım yolu, yerel bağlama yolu); yalnızca `.svg`;
   en çok 1 MiB; düzenli dosya. Rapor üreticisi **ağdan logo indirmez** (eski `NEXT_PUBLIC_…_URL` HTTPS biçimi
   belgede kullanılmaz). Yol tarayıcıya gönderilmez; kullanıcı dosya adı seçemez; genel dizin ya da CDN yoktur.
   SVG, statik çizim öğeleri ve belge içi başvurularla sınırlıdır. `script`, `foreignObject`, animasyon, olay öznitelikleri,
   DTD, varlık bildirimleri ve dış başvurular reddedilir. Biçem sayfaları yerine güvenli satır içi biçemler
-  veya sunum öznitelikleri kullanılır. Rapor için UNC yolu reddedilir. Word için PNG yedeği **aynı klasördeki aynı
-  adlı onaylı PNG dosyasıdır** (≤ 1 MiB, ≤ 4096 piksel kenar, ≤ 32 MiB açılmış görüntü satırı verisi;
+  veya sunum öznitelikleri kullanılır. Word için PNG yedeği **aynı klasördeki aynı
+  adlı onaylı PNG dosyasıdır**. Yedek yoksa ya da kullanılamıyorsa logo yalnızca SVG ile gömülür (SVG göstermeyen Word'de alan boş kalır);
+  SVG denetimden geçmezse geçerli yedek tek başına gömülür (≤ 1 MiB, ≤ 4096 piksel kenar, ≤ 32 MiB açılmış görüntü satırı verisi;
   parça, sağlama toplamı ve görüntü satırları doğrulanır). SVG kökünde geçerli bir `viewBox` ya da iki pozitif,
   bağıl olmayan boyut bulunur.
   Uygulama: `src/server/branding/reportLogoAssets.js`.
@@ -582,8 +589,11 @@ Bağlayıcı kurallar:
   logosu, açık kapakta açık zemin logosu kullanılır.
   Uyumsuz varyant ikame edilmez, logo yeniden renklendirilmez, ters çevrilmez, kırpılmaz; oran korunur.
 - **Yeni uç yok:** logo belgeye sunucuda gömülür; 4I-0 ve 4I-C yeni logo ucu eklemez.
+- **Yanıt vermeyen paylaşım:** bir logo belgeyi en çok 5 saniye bekletir; süresi dolan logo eksik sayılır (`zaman_asimi`).
+  Aynı dosyanın süren okuması indirmeler arasında paylaşılır.
 - **Eksik logo:** alan boş bırakılır; yer tutucu metin, ikame görsel ya da çizilmiş benzetme kullanılmaz; belge
-  özelliklerine `BilginLogoDurumu = kapak=yok` biçiminde içeriksiz durum yazılır. Geliştirme ve gösterim
+  özelliklerine `BilginLogoDurumu = kapak=yok` biçiminde içeriksiz durum yazılır, indirmede günlüğe iki varyantın durum kodu düşer
+  (`REPORT_LOGO_MISSING`). Geliştirme ve gösterim
   belgeleri logosuzdur. Nihai markalı kabul resmî varlıklar dağıtım ortamında sağlanınca yapılır.
 
 ---

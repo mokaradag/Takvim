@@ -16,6 +16,8 @@ import { AiError, isAiError } from './aiErrors.js';
 
 const NO_STORE = Object.freeze({ 'cache-control': 'no-store' });
 const MAX_BODY_BYTES = 8192;
+/** Gövde tamponunun ilk boyu; dolunca iki katına, en çok gövde sınırına büyür. */
+const BODY_BUFFER_BYTES = 16 * 1024;
 
 export function aiJson(body, { status = 200 } = {}) {
   return Response.json(body, { status, headers: NO_STORE });
@@ -39,33 +41,32 @@ export function assertSameOriginAiRequest(request) {
   }
 }
 
+const requestMediaType = (request) => (request.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+
 /**
- * JSON gövdesini SINIRLI okur.
- *
- * Ayrıştırma hatası günlüğe yazılmaz ve yanıta taşınmaz: çalışma zamanının
- * JSON hata iletisi gövdenin bir parçasını (ör. bir API anahtarını) içerebilir.
- * İstemcinin gövde gönderirken bağlantıyı kesmesi iç hata değil, kararlı bir
- * istek sonucudur.
+ * İstek gövdesini SINIRLI okur; gövde yoksa `null` döner.
  *
  * `signal` işlemin süre sınırıdır: gövdeyi yavaşça damlatan istemci, okumayı
  * sınırın ötesinde tutamaz. Sinyal kesilince okuyucu iptal edilir ve
- * `signal.reason` fırlatılır.
+ * `signal.reason` fırlatılır. İstemcinin gövde gönderirken bağlantıyı kesmesi iç
+ * hata değil, kararlı bir istek sonucudur. `contentRejection` verilirse gövde
+ * yalnızca boş olabilir: ilk baytta o nedenle reddedilir.
+ *
+ * Parçalar geldikçe tek tampona kopyalanır: bellek gövdenin boyuyla artar, istemcinin onu kaç parçaya böldüğüyle değil.
  */
-export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal = null, allowEmpty = false } = {}) {
-  const mediaType = (request.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
-  const isJson = mediaType === 'application/json';
-  if (!isJson && !allowEmpty) throw invalidBody('CONTENT_TYPE');
+async function readBoundedBody(request, { maxBytes, signal, contentRejection = null }) {
   signal?.throwIfAborted();
   const reader = request.body?.getReader();
-  if (!reader) {
-    if (allowEmpty) return null;
-    throw invalidBody('EMPTY_BODY');
-  }
+  if (!reader) return null;
   const onAbort = () => {
     reader.cancel(signal.reason).catch(() => {});
   };
   signal?.addEventListener('abort', onAbort, { once: true });
-  const chunks = [];
+  const refuse = (reason) => {
+    void reader.cancel().catch(() => {});
+    return invalidBody(reason);
+  };
+  let buffer = Buffer.allocUnsafe(Math.min(maxBytes, BODY_BUFFER_BYTES));
   let total = 0;
   try {
     for (;;) {
@@ -81,31 +82,54 @@ export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal 
       const { done, value } = step;
       if (done) break;
       if (!value.byteLength) continue;
-      if (!isJson) {
-        void reader.cancel().catch(() => {});
-        throw invalidBody('CONTENT_TYPE');
+      if (contentRejection) throw refuse(contentRejection);
+      const end = total + value.byteLength;
+      if (end > maxBytes) throw refuse('BODY_TOO_LARGE');
+      if (end > buffer.length) {
+        const larger = Buffer.allocUnsafe(Math.min(maxBytes, Math.max(end, buffer.length * 2)));
+        buffer.copy(larger, 0, 0, total);
+        buffer = larger;
       }
-      total += value.byteLength;
-      if (total > maxBytes) {
-        void reader.cancel().catch(() => {});
-        throw invalidBody('BODY_TOO_LARGE');
-      }
-      chunks.push(value);
+      buffer.set(value, total);
+      total = end;
     }
   } finally {
     signal?.removeEventListener('abort', onAbort);
     reader.releaseLock();
   }
-  if (allowEmpty && total === 0) return null;
+  return buffer.subarray(0, total);
+}
+
+/**
+ * JSON gövdesini SINIRLI okur.
+ *
+ * Ayrıştırma hatası günlüğe yazılmaz ve yanıta taşınmaz: çalışma zamanının
+ * JSON hata iletisi gövdenin bir parçasını (ör. bir API anahtarını) içerebilir.
+ */
+export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal = null, allowEmpty = false } = {}) {
+  const isJson = requestMediaType(request) === 'application/json';
+  if (!isJson && !allowEmpty) throw invalidBody('CONTENT_TYPE');
+  const bytes = await readBoundedBody(request, { maxBytes, signal, contentRejection: isJson ? null : 'CONTENT_TYPE' });
+  if (allowEmpty && !bytes?.length) return null;
+  if (!bytes) throw invalidBody('EMPTY_BODY');
   let parsed = null;
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     parsed = JSON.parse(text);
   } catch {
     parsed = null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw invalidBody('MALFORMED_JSON');
   return parsed;
+}
+
+/** Tek türde ikili gövde. Sınırı aştığını baştan bildiren istek hiç okunmaz; bildirmeyen, sınırda kesilir. */
+export async function readBinaryBody(request, { mediaType, maxBytes, signal = null }) {
+  if (requestMediaType(request) !== mediaType) throw invalidBody('CONTENT_TYPE');
+  if (Number(request.headers.get('content-length')) > maxBytes) throw invalidBody('BODY_TOO_LARGE');
+  const bytes = await readBoundedBody(request, { maxBytes, signal });
+  if (!bytes?.length) throw invalidBody('EMPTY_BODY');
+  return bytes;
 }
 
 function aiErrorBody(error) {

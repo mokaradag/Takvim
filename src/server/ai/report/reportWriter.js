@@ -1,8 +1,8 @@
 import 'server-only';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
-import { AI_REPORT_PROFILES, isReportWriterProfile } from '../../../domain/ai/aiModelRegistry.js';
+import { AI_REPORT_PROFILES, isReportWriterProfile, REPORT_WRITER_TIMEOUT_BOUNDS } from '../../../domain/ai/aiModelRegistry.js';
 import { buildReportComponentPlan, REPORT_COMPOSITION_SCHEMA_V3 } from '../../../domain/ai/report/reportComponentComposition.js';
-import { parseReportDraft, ReportDraftError } from '../../../domain/ai/report/reportDraft.js';
+import { parseReportDraft, REPORT_DRAFT_ERROR_CODES, ReportDraftError } from '../../../domain/ai/report/reportDraft.js';
 import { bindReportPlan } from '../../../domain/ai/report/reportProvenance.js';
 import { validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
 import { buildReportSectionPlan, REPORT_WRITING_CONTRACT, ReportPlanError, requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
@@ -10,22 +10,28 @@ import { REPORT_STRUCTURE_VERSION } from '../../../domain/ai/report/reportStruct
 import { REPORT_SOURCE_PROMPT_EXTENSION, validateReportSourcePackage } from '../../../domain/ai/report/reportSources.js';
 import { buildReportWriterMessages, REPORT_WRITER_PROMPT_VERSION, ReportPromptError } from '../../../domain/ai/report/reportWriterPrompt.js';
 import { ServerPersistenceError } from '../../errors.js';
+import { COMPONENTS, EVENT_SEVERITIES } from '../../../domain/observability/eventModel.js';
+import { logEvent } from '../../observability/structuredLogger.js';
 import { AiError } from '../aiErrors.js';
 
 /**
  * Bilgin Aşama 4I-B — yönetici raporu anlatı yazarı (sunucu).
  *
  * Akış: yetkili kanıt paketi (4I-A) → sözleşme doğrulaması → belirlenimci bölüm planı → yazar istemi →
- * ağ geçidi üzerinden TEK model çağrısı → değiştirilmemiş yanıtın ayrıştırılması → yetkinin yeniden
- * doğrulanması → doğrulanmış taslak.
+ * ağ geçidi üzerinden model çağrısı → yetkinin yeniden doğrulanması → değiştirilmemiş yanıtın ayrıştırılması →
+ * doğrulanmış taslak.
  *
  * Yazar SQL çalıştırmaz, araç çağırmaz, veri istemez ve yetki kararı vermez. Kimlik, kapasite, süre sınırı,
- * iptal ve profil çözümü mevcut ağ geçidindedir (`completeChat`); bu modül ek yeniden deneme, daha güçlü
- * modele sessiz geçiş ya da sınır yükseltmesi yapmaz. Rapor başına model çağrısı tavanı 1'dir (yalnızca
- * yazım; belge üretimi ve inceleme model çağırmaz). Taslak, istem, not ve kanıt içeriği günlüğe yazılmaz.
+ * iptal ve profil çözümü mevcut ağ geçidindedir (`completeChat`); bu modül daha güçlü modele sessiz geçiş ya da
+ * sınır yükseltmesi yapmaz. Gelen yanıt JSON olarak okunamıyorsa ya da kesilmişse aynı istem bir kez daha
+ * yazdırılır: model örneklemeyle yazdığından bozuk yanıt çoğunlukla o çağrıya özgüdür. Yanıt onarılmaz ve iki yanıt
+ * birleştirilmez. Okunan ama sözleşmeyi çiğneyen taslak (ör. izinsiz atıf) ile ağ, yetki, kota, süre ve model kimliği
+ * hataları yinelenmez. Taslak, istem, not ve kanıt içeriği
+ * günlüğe yazılmaz.
  */
 
-export const REPORT_WRITER_CALLS_PER_DRAFT = 1;
+/** Taslak başına en çok yazım çağrısı: ilk yazım ve okunamayan yanıttan sonra tek yeniden yazım. */
+export const REPORT_WRITER_CALLS_PER_DRAFT = 2;
 /** Plan iletisindeki isteğe bağlı editoryal alanın sözleşme sürümü (4I-D). */
 export const REPORT_EDITORIAL_PROMPT_EXTENSION = 'editoryal-1';
 /** Nitelendirme ve üretim yazarı aynı örnekleme ayarını kullanır. */
@@ -227,6 +233,35 @@ export function finalizeReportWriterResponse({ text, finishReason = null, plan, 
   }
 }
 
+const UNREADABLE_DRAFT_CODES = new Set([REPORT_DRAFT_ERROR_CODES.EMPTY, REPORT_DRAFT_ERROR_CODES.NOT_JSON]);
+
+/** Yanıt geldi ama ortada okunacak bir taslak yok: boş, JSON değil ya da çıktı sınırında kesildi. */
+function isUnreadableDraft(error) {
+  return error instanceof AiError
+    && (error.details?.reason === 'REPORT_DRAFT_TRUNCATED' || UNREADABLE_DRAFT_CODES.has(error.details?.draftCode));
+}
+
+/** Okunamayan yanıtı içeriksiz kaydeder: ret kodu, belirteç sayıları, metnin uzunluğu ve JSON nesnesi olarak başlayıp bittiği. */
+function logUnreadableDraft(error, { result, attempt, durationMs }) {
+  const { reason, draftCode = null } = error.details;
+  const text = String(result.text ?? '').trim();
+  logEvent({
+    severity: EVENT_SEVERITIES.WARNING,
+    component: COMPONENTS.AI,
+    operation: 'ai.report.writer',
+    code: 'REPORT_DRAFT_UNREADABLE',
+    message: 'Model yanıtı rapor taslağı olarak okunamadı.',
+    durationMs,
+    context: {
+      attempt, reason, draftCode,
+      usage: { completion: result.usage?.completionTokens ?? null, reasoning: result.usage?.reasoningTokens ?? null },
+      textChars: text.length,
+      startsAsObject: text.startsWith('{'),
+      endsAsObject: text.endsWith('}')
+    }
+  });
+}
+
 /** Gerçek üretim evresini bildirir. Gözlemci hatası yazımı ya da üretimi durduramaz. */
 export function notifyReportProgress(observer, event) {
   if (typeof observer !== 'function') return;
@@ -247,12 +282,13 @@ export function notifyReportProgress(observer, event) {
  *   içerik dönmeden önce güncel yetki ve rızayı doğrulayan sunucu denetimi; `true` dönmezse işlem durdurulur.
  * @param {string} [input.profile] - Yazar profili (`AI_REPORT_PROFILES`); varsayılan `report.writer`.
  * @param {string[]} [input.kapaliBolumler] - Kullanıcının kapattığı isteğe bağlı bölümler.
- * @param {object|null} [input.yapi] - 4I-E2 rapor yapısı (`rapor-yapisi-1`); yazım yine tek model çağrısıdır.
+ * @param {object|null} [input.yapi] - 4I-E2 rapor yapısı (`rapor-yapisi-1`); ek model çağrısı gerektirmez.
  * @param {boolean} [input.comparisonTable] - Belgede proje tablosunun yerini karşılaştırma tablosu seçimi alıyorsa `true`.
  * @param {boolean} [input.flagClaimIssues] - Stüdyo: iddia ekindeki tek tek kayıt hataları taslağı düşürmez; sonuçta
  *   `sorunluIddialar` olarak döner. Varsayılan (kapalı) davranış 4I-B nitelendirmesiyle aynıdır.
  * @param {AbortSignal|null} [input.signal] - İstemci iptali.
  * @param {number} [input.revalidationTimeoutMs] - Gönderim öncesi ve üretim sonrası yetki doğrulaması için üst süre sınırı (ms).
+ * @param {boolean} [input.rewriteUnreadable] - Okunamayan yanıt yeniden yazdırılsın mı; tek çağrıyı ölçen kıyaslar kapatır.
  * @returns {Promise<{ draft: object, plan: object, meta: object }>} Doğrulanmış taslak ve içeriksiz üstveri.
  * Belge üretimi için çağıran, yazara verdiği kanıt paketinin içeriğini değiştirmeden kullanır.
  * Kanıt anlık görüntüsü yazar sonucuna eklenmez.
@@ -272,6 +308,7 @@ export async function writeExecutiveReportDraft({
   flagClaimIssues = false,
   signal = null,
   revalidationTimeoutMs = REPORT_WRITER_REVALIDATION_TIMEOUT_MS,
+  rewriteUnreadable = true,
   now = () => performance.now(),
   onStage = null
 }) {
@@ -297,46 +334,58 @@ export async function writeExecutiveReportDraft({
   const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, profile, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot, yapi, bilesenler, comparisonTable });
   stage('plan_hazir');
   const startedAt = now();
-  let result;
-  try {
+  let result = null;
+  const writeOnce = async () => {
+    // Boş yanıt da bir yanıttır (`requireText` verilmez): yetki, model kimliği ve bitiş nedeni onda da aynı yoldan denetlenir.
+    // Ağ geçidi onu sağlık izine yine sağlayıcı hatası olarak yazar.
     result = await gateway.completeChat({
       profile: request.profile,
       messages: request.messages,
       maxOutputTokens: request.maxOutputTokens,
       sampling: request.sampling,
       signal,
-      requireText: true,
       // İletiler sunucunun ürettiği sabit istektir: sağlayıcının 4xx yanıtı kullanıcı değil yapılandırma hatasıdır.
       callerInput: false,
-      // Yazar sözleşmesi taslak başına tek sağlayıcı denemesi zorunlu kılar; ağ yinelemesi yapılmaz.
+      // Ağ hatasında sağlayıcı denemesi yinelenmez; yeniden yazım yalnızca okunamayan yanıt içindir.
       allowRetry: false,
+      // Yeniden yazım yeni bir süre hakkı açmaz: iki çağrı birlikte raporun toplam süre sınırında kalır (sıra beklemesinin sınırı ayrıdır).
+      maxTimeoutMs: Math.max(1, REPORT_WRITER_TIMEOUT_BOUNDS[1] - (now() - startedAt)),
       // Kuyruk beklemesi sırasında yetki ya da rıza kaldırıldıysa kanıt sağlayıcıya hiç gönderilmez; asılı doğrulama yuvayı tutamaz.
       beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedRevalidationTimeoutMs),
       onProviderAttempt: () => stage('yazim_basladi')
     });
-  } catch (error) {
-    if (error instanceof AiError
-      && error.code === AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID
-      && error.details?.reason === 'EMPTY_COMPLETION') {
-      throwIfAbnormalFinishReason(error.details?.finishReason);
+    cancelled(signal);
+    stage('yanit_dogrulaniyor');
+    // Uzun süren yazım sırasında yetki ya da rıza değişmiş olabilir: geçersiz zaman aşımı girdisinde dahi varsayılan üst sınır korunur.
+    await assertStillAuthorized(revalidate, signal, boundedRevalidationTimeoutMs);
+    const identity = assessReportWriterModelIdentity(result);
+    // Stüdyo yolu: iddia ekindeki tek tek kayıt hataları taslağı düşürmez, işaretlenir (yönetici kararı gerekir).
+    const flaggedClaims = flagClaimIssues ? [] : null;
+    // 4I-E3B/C: geçersiz bileşen önerileri yalnızca kendi yerinde ayıklanır; sorun kayıtları yönetici kararını bekler.
+    const componentIssues = request.plan.bilesenler ? [] : null;
+    const draft = finalizeReportWriterResponse({
+      text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims, componentIssues,
+      // Kurumsal stilin kartları: model bileşenleri bu kartların ve (kartlar kapsamıyorsa) Şekil 1'in değerlerini yinelemez.
+      serverCards: request.serverCards,
+      comparisonTable: request.comparisonTable
+    });
+    return { identity, draft, flaggedClaims, componentIssues };
+  };
+  let written = null;
+  let attempt = 1;
+  while (!written) {
+    const attemptStartedAt = now();
+    try {
+      written = await writeOnce();
+    } catch (error) {
+      if (!isUnreadableDraft(error)) throw error;
+      logUnreadableDraft(error, { result, attempt, durationMs: now() - attemptStartedAt });
+      if (!rewriteUnreadable || attempt >= REPORT_WRITER_CALLS_PER_DRAFT) throw error;
+      attempt += 1;
+      stage('yeniden_yaziliyor');
     }
-    throw error;
   }
-  cancelled(signal);
-  stage('yanit_dogrulaniyor');
-  // Uzun süren yazım sırasında yetki ya da rıza değişmiş olabilir: geçersiz zaman aşımı girdisinde dahi varsayılan üst sınır korunur.
-  await assertStillAuthorized(revalidate, signal, boundedRevalidationTimeoutMs);
-  const identity = assessReportWriterModelIdentity(result);
-  // Stüdyo yolu: iddia ekindeki tek tek kayıt hataları taslağı düşürmez, işaretlenir (yönetici kararı gerekir).
-  const flaggedClaims = flagClaimIssues ? [] : null;
-  // 4I-E3B/C: geçersiz bileşen önerileri yalnızca kendi yerinde ayıklanır; sorun kayıtları yönetici kararını bekler.
-  const componentIssues = request.plan.bilesenler ? [] : null;
-  const draft = finalizeReportWriterResponse({
-    text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims, componentIssues,
-    // Kurumsal stilin kartları: model bileşenleri bu kartların ve (kartlar kapsamıyorsa) Şekil 1'in değerlerini yinelemez.
-    serverCards: request.serverCards,
-    comparisonTable: request.comparisonTable
-  });
+  const { identity, draft, flaggedClaims, componentIssues } = written;
   return Object.freeze({
     draft,
     plan: request.plan,
@@ -357,8 +406,9 @@ export async function writeExecutiveReportDraft({
       yapilandirilanModel: identity.configured,
       bildirilenModel: identity.reported,
       modelKimligiDogrulandi: identity.verified,
-      cagriSayisi: REPORT_WRITER_CALLS_PER_DRAFT,
+      cagriSayisi: attempt,
       sureMs: Math.max(0, now() - startedAt),
+      // İkisi de taslağı veren çağrınındır; okunamayan çağrının belirteç sayıları `REPORT_DRAFT_UNREADABLE` günlüğündedir.
       bitisNedeni: result.finishReason ?? null,
       kullanim: result.usage ?? null,
       uyariSayisi: draft.uyarilar.length,

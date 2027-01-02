@@ -118,6 +118,29 @@ Uygulamanın gövde okuma süresi 60 saniye, belge ayrıştırma süresi 20 sani
 zaman aşımıdır. Ek kaynak oturumları da süreç belleğinde tutulduğundan
 §18.14 tek süreç kuralına tabidir. Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §9.
 
+**Sesle yazma.** Bilgin'in mikrofonu kaydı `POST /api/mergen-rota/ai/assistant/transcriptions` ucuna tek WAV gövdesi olarak
+gönderir. En uzun kayıt (2 dakika) yaklaşık 3,9 MB'tır. Nginx'in varsayılan `client_max_body_size 1m` sınırı yaklaşık 32 saniyeden uzun
+kayıtları uygulamaya ulaşmadan `413` ile keser. Aşağıdaki konumu mevcut `location ^~ /rota/` bloğunun içine ekleyin:
+
+```nginx
+    location = /rota/api/mergen-rota/ai/assistant/transcriptions {
+        rewrite ^/rota(/.*)$ $1 break;
+        proxy_pass http://<ROTA_SERVER>:8008;
+        client_max_body_size 5m;
+        client_body_in_file_only off;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_read_timeout 200s;
+    }
+```
+
+- `proxy_request_buffering off`, sesin vekilde geçici dosyaya yazılmasını önler. Yoldaki diğer vekiller de gövdeyi diske ya da günlüğe
+  yazmamalıdır.
+- `200s`, varsayılan ayarlardaki en uzun süreyi (rehber 10, gövde 60, rehber 10, sıra 20, model 90 saniye) karşılar. `speech.stt` profilinin
+  `timeoutMs` değerini ya da sıra süresini artırırsanız bunu da artırın.
+- Tarayıcı mikrofonu yalnız HTTPS altında açar. Rota düz HTTP ile yayımlanıyorsa sesle yazma çalışmaz; arayüz nedenini yazar.
+- Vekil `Permissions-Policy` başlığı gönderiyorsa mikrofonu Rota'ya kapatmamalıdır: `microphone=(self)`.
+
 Daha uzun mevcut zaman aşımları (yukarıdaki `100000` değerleri gibi) uyumludur. Uygulamanın kendi AI zaman aşımları vekile uyum sağlamak için gevşetilmez: yanıtın tamamını arabelleğe alan veya bağlantıyı erken kesen vekilde düzeltme yapılmalıdır. Benzer biçimde vekil özgün ana makineyi ve şemayı iletmezse durum değiştiren AI istekleri tasarım gereği `403 FORBIDDEN` ile reddedilir; çözüm aynı-kaynak denetimini zayıflatmak değil, yukarıdaki iletim başlıklarıdır. Bkz. `docs/YAPAY-ZEKA-PLATFORMU.md` §18.11.
 
 ### Sahada doğrulanan aynı-kaynak tanısı — 28 Eylül 2026

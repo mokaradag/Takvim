@@ -376,6 +376,11 @@ export const GUIDE_TOPICS = Object.freeze([
         'Sorunuzu günlük dille yazın; kişi, proje ya da dönem adı vermek yanıtı daraltır.',
         '`Enter` ile gönderin; `Shift` `Enter` yeni satır ekler. Önceki yanıtın üzerine soru sorarak ilerleyebilirsiniz.'
       ] },
+      { title: 'Konuşarak yazma', question: 'Sorumu konuşarak nasıl yazarım?', steps: [
+        'Yazı alanındaki mikrofona basıp konuşun. Bir kayıt en çok 2 dakika sürer.',
+        '**Bitir**’e basın. Metin yazı alanına eklenir, kendiliğinden gönderilmez.',
+        'Özel adları, kodları ve tarihleri gözden geçirin, sonra gönderin. Ses, yazıya çevrilmek için kurumun yapay zekâ hizmetine iletilir; Rota kaydı saklamaz.'
+      ] },
       { title: 'Kaynağı ve derinliği seçme', question: 'Yanıtın neye dayanacağını nasıl seçerim?', steps: [
         'Yazı alanındaki kaynak düğmesini açın. **Rota verisi** kayıtlarınızdan, **Genel sohbet** kayıt okumadan yanıtlar.',
         'Karmaşık sorularda **Derin düşünme**’yi açın; yanıt daha uzun sürebilir.',
@@ -391,7 +396,10 @@ export const GUIDE_TOPICS = Object.freeze([
         'Tek bir yanıtı altındaki **Kopyala** ile alın.'
       ] }
     ],
-    notes: ['Yanıt ayrıntısı, Bilgin’in açıldığı yer ve konuşmanın görünümü Ayarlar’daki Yapay zekâ bölümünden seçilir.']
+    notes: [
+      'Yanıt ayrıntısı, Bilgin’in açıldığı yer, konuşmanın ve sesle yazmanın görünümü Ayarlar’daki Yapay zekâ bölümünden seçilir.',
+      'Mikrofon düğmesi, kurulumunuzda konuşmayı yazıya çeviren model açıksa görünür.'
+    ]
   },
   {
     id: 'kaynaklar', needs: 'bilgin', group: 'bilgin', title: 'Bilgin’in yanıtını denetleme',

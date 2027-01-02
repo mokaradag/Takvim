@@ -376,17 +376,17 @@ test('taslak: isteğe bağlı bölüm eksikliği, sıra düzeltmesi, alıntı uy
 
 // ---------------------------------------------------------------- sunucu yazarı
 
-test('yazar: tek ağ geçidi çağrısı, rapor profili, sabit istek bayrağı ve doğrulanmış taslak', async () => {
+test('yazar: geçerli ilk yanıtta tek ağ geçidi çağrısı, rapor profili, sabit istek bayrağı ve doğrulanmış taslak', async () => {
   const pkg = pkgOf('S01');
   const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
   const gateway = fakeGateway(() => okResult(validDraftText(request.plan)));
   let revalidations = 0;
   const result = await writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway, revalidate: async () => { revalidations += 1; return true; } });
-  assert.equal(gateway.calls.length, 1, 'taslak başına en çok bir yazım çağrısı');
+  assert.equal(gateway.calls.length, 1, 'geçerli ilk yanıt yeniden yazdırılmaz');
   const call = gateway.calls[0];
   assert.equal(call.profile, 'report.writer');
   assert.equal(call.callerInput, false);
-  assert.equal(call.requireText, true);
+  assert.equal(call.requireText, undefined, 'boş yanıt da yazarın kendi denetiminden geçer');
   assert.deepEqual(call.sampling, writer.REPORT_WRITER_SAMPLING, 'üretim yazarı nitelendirme örnekleme ayarını kullanır');
   assert.deepEqual(call.messages, request.messages, 'üretim ve nitelendirme aynı istemi kullanır');
   assert.ok(call.maxOutputTokens <= 65536);
@@ -450,6 +450,75 @@ test('yazar: kesik yanıt, bozuk yanıt ve model kimliği uyuşmazlığı taslak
   const unknown = await run(okResult(validDraftText(request.plan), { model: null }));
   assert.equal(unknown.meta.modelKimligiDogrulandi, false);
   assert.equal(unknown.meta.bildirilenModel, null);
+});
+
+test('yazar: boş, JSON olmayan ya da kesilen yanıt aynı istemle bir kez daha yazdırılır; yanıt metni günlüğe girmez', async (t) => {
+  const pkg = pkgOf('S01');
+  const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
+  const good = okResult(validDraftText(request.plan));
+  const log = t.mock.method(console, 'warn', () => {});
+  const rejected = [
+    [() => okResult('Elbette, gizli taslak metni', { usage: { completionTokens: 812, reasoningTokens: 700 } }), 'REPORT_DRAFT_INVALID', 'REPORT_DRAFT_NOT_JSON', [812, 700, 27, false, false]],
+    [() => okResult('{"sozlesme":"gizli" "bolumler":[]}'), 'REPORT_DRAFT_INVALID', 'REPORT_DRAFT_NOT_JSON', [20, null, 34, true, true]],
+    [() => okResult('{"sozlesme":"gizli', { finishReason: 'length' }), 'REPORT_DRAFT_TRUNCATED', null, [20, null, 18, true, false]],
+    [() => okResult('', { finishReason: 'length' }), 'REPORT_DRAFT_TRUNCATED', null, [20, null, 0, false, false]],
+    [() => okResult('\n ', { usage: { completionTokens: 900, reasoningTokens: 900 } }), 'REPORT_DRAFT_INVALID', 'REPORT_DRAFT_EMPTY', [900, 900, 0, false, false]]
+  ];
+  for (const [bad, reason, draftCode, shape] of rejected) {
+    log.mock.resetCalls();
+    const stages = [];
+    const gateway = fakeGateway((options, call) => { options.onProviderAttempt(); return call === 1 ? bad() : good; });
+    let revalidations = 0;
+    const result = await writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway, onStage: (name) => stages.push(name),
+      revalidate: async () => { revalidations += 1; return true; } });
+    assert.equal(gateway.calls.length, 2, reason);
+    assert.deepEqual(gateway.calls[1].messages, gateway.calls[0].messages, 'istem değişmez');
+    assert.equal(result.meta.cagriSayisi, 2);
+    assert.equal(revalidations, 2, 'gelen her yanıttan sonra yetki yeniden doğrulanır');
+    assert.deepEqual(stages.slice(stages.indexOf('yeniden_yaziliyor')), ['yeniden_yaziliyor', 'yazim_basladi', 'yanit_dogrulaniyor']);
+    assert.equal(log.mock.callCount(), 1);
+    const line = log.mock.calls[0].arguments[0];
+    const { code, context } = JSON.parse(line);
+    assert.equal(code, 'REPORT_DRAFT_UNREADABLE');
+    assert.deepEqual([context.attempt, context.reason, context.draftCode], [1, reason, draftCode]);
+    assert.deepEqual([context.usage.completion, context.usage.reasoning, context.textChars, context.startsAsObject, context.endsAsObject], shape);
+    assert.equal(line.includes('gizli'), false);
+  }
+});
+
+test('yazar: ikinci yanıt da okunamazsa ya da yeniden yazım kapalıysa durur, iki çağrı toplam süreyi aşmaz; sözleşmeyi çiğneyen taslak, diğer hatalar, yetki kaybı ve iptal yeniden yazdırmaz', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const pkg = pkgOf('S01');
+  const request = writer.prepareReportWriterRequest({ evidencePackage: pkg, style });
+  const run = (gateway, extra = {}) => writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway, revalidate: async () => true, ...extra });
+  const broken = fakeGateway(() => okResult('bozuk'));
+  await rejectsWithReason(run(broken), 'REPORT_DRAFT_INVALID');
+  assert.equal(broken.calls.length, 2);
+  const single = fakeGateway(() => okResult('bozuk'));
+  await rejectsWithReason(run(single, { rewriteUnreadable: false }), 'REPORT_DRAFT_INVALID');
+  assert.equal(single.calls.length, 1);
+  for (const [result, reason] of [
+    [okResult('{"sozlesme":"4i-yazim-1","bolumler":[]}'), 'REPORT_DRAFT_INVALID'],
+    [okResult(validDraftText(request.plan), { model: 'baska-model' }), 'REPORT_WRITER_MODEL_MISMATCH'],
+    [okResult('', { model: 'baska-model', finishReason: 'length' }), 'REPORT_WRITER_MODEL_MISMATCH'],
+    [okResult('bozuk', { finishReason: 'content_filter' }), 'REPORT_DRAFT_INCOMPLETE_FINISH']
+  ]) {
+    const gateway = fakeGateway(() => result);
+    await rejectsWithReason(run(gateway), reason);
+    assert.equal(gateway.calls.length, 1, reason);
+  }
+  // İlk yazım 14 dakika sürdüyse ikinciye toplam sınırdan kalan 1 dakika verilir.
+  let clock = 0;
+  const slow = fakeGateway((options, call) => { clock += 14 * 60_000; return okResult(call === 1 ? 'bozuk' : validDraftText(request.plan)); });
+  await run(slow, { now: () => clock });
+  assert.deepEqual(slow.calls.map(({ maxTimeoutMs }) => maxTimeoutMs), [900_000, 60_000]);
+  const unauthorized = fakeGateway(() => okResult('bozuk'));
+  await assert.rejects(run(unauthorized, { revalidate: async () => false }), (error) => error.code === 'AUTHORIZATION_CHANGED');
+  assert.equal(unauthorized.calls.length, 1);
+  const client = new AbortController();
+  const aborted = fakeGateway(() => { client.abort(); return okResult('bozuk'); });
+  await assert.rejects(run(aborted, { signal: client.signal }), (error) => error.code === 'AI_CANCELLED');
+  assert.equal(aborted.calls.length, 1);
 });
 
 test('yazar: uzun yazım sırasında yetki değişir ya da istemci iptal ederse içerik döndürülmez', async () => {
@@ -710,7 +779,7 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da u
     .filter((file) => /\.(m?[jt]s|[jt]sx)$/u.test(file) && !allowedInternalImporters.has(file.split(path.sep).join('/')))
     .filter((file) => hasWriterModuleImport(fs.readFileSync(path.join(ROOT, file), 'utf8'), file));
   assert.deepEqual(importers, []);
-  assert.equal(writer.REPORT_WRITER_CALLS_PER_DRAFT, 1);
+  assert.equal(writer.REPORT_WRITER_CALLS_PER_DRAFT, 2);
 });
 
 // ---------------------------------------------------------------- kıyas kümesi ve değerlendirme altyapısı
@@ -1118,11 +1187,11 @@ test('yazar ve ağ geçidi gerileme: profil prototipi, kanıt anlık görüntüs
     );
   }
 
-  // Ağ geçidi EMPTY_COMPLETION + finishReason: 'length' durumunu REPORT_DRAFT_TRUNCATED olarak sınıflandırır; sıradan boş yanıtı korur.
+  // Boş yanıt da bitiş nedenine göre sınıflandırılır: kesildiyse REPORT_DRAFT_TRUNCATED, normal bittiyse okunamayan taslaktır.
   await rejectsWithReason(
     writer.writeExecutiveReportDraft({
       evidencePackage: pkg, style,
-      gateway: fakeGateway(() => { throw new AiError('AI_PROVIDER_RESPONSE_INVALID', { details: { reason: 'EMPTY_COMPLETION', finishReason: 'length' } }); }),
+      gateway: fakeGateway(() => okResult('', { finishReason: 'length' })),
       revalidate: async () => true
     }),
     'REPORT_DRAFT_TRUNCATED'
@@ -1130,10 +1199,10 @@ test('yazar ve ağ geçidi gerileme: profil prototipi, kanıt anlık görüntüs
   await rejectsWithReason(
     writer.writeExecutiveReportDraft({
       evidencePackage: pkg, style,
-      gateway: fakeGateway(() => { throw new AiError('AI_PROVIDER_RESPONSE_INVALID', { details: { reason: 'EMPTY_COMPLETION', finishReason: 'stop' } }); }),
+      gateway: fakeGateway(() => okResult('')),
       revalidate: async () => true
     }),
-    'EMPTY_COMPLETION'
+    'REPORT_DRAFT_INVALID'
   );
 
   // Gerçek createAiGateway üzerinde çağrı öncesi yetki kontrolü (`beforeDispatch`) başarısızsa sağlayıcı hiç çağrılmaz; başarılıysa örnekleme iletilir.
@@ -3149,7 +3218,7 @@ test('nihai yakınsama kök neden regresyonları: kesit izdüşümü, doğrusal 
   assert.equal(utcLedgerDates.has('2026-11-08'), false);
   assert.equal(utcLedgerDates.has('2026-11-04'), false);
 
-  // E1-E2: beforeDispatch yeniden doğrulama zaman aşımını zorlar; EMPTY_COMPLETION anormal bitiş nedenini çevirir.
+  // E1-E2: beforeDispatch yeniden doğrulama zaman aşımını zorlar; boş yanıtın anormal bitiş nedeni korunur.
   const { AI_ERROR_CODES } = await import('../src/domain/ai/aiErrorCatalog.js');
   const { AiError } = await import('../src/server/ai/aiErrors.js');
   const hangingGateway = {
@@ -3171,14 +3240,11 @@ test('nihai yakınsama kök neden regresyonları: kesit izdüşümü, doğrusal 
       && err.details?.reason === 'REPORT_WRITER_REVALIDATION_TIMEOUT'
   );
   for (const reason of ['content_filter', 'tool_calls', 'function_call', 'other']) {
-    const emptyErr = new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
-      details: { reason: 'EMPTY_COMPLETION', finishReason: reason }
-    });
     await assert.rejects(
       () => writer.writeExecutiveReportDraft({
         evidencePackage: s01Entry.paket,
         style,
-        gateway: { async completeChat() { throw emptyErr; } },
+        gateway: { async completeChat() { return { text: '', finishReason: reason }; } },
         revalidate: async () => true
       }),
       (err) => err instanceof AiError
@@ -3193,9 +3259,7 @@ test('nihai yakınsama kök neden regresyonları: kesit izdüşümü, doğrusal 
       style,
       gateway: {
         async completeChat() {
-          throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
-            details: { reason: 'EMPTY_COMPLETION', finishReason: 'length' }
-          });
+          return { text: '', finishReason: 'length' };
         }
       },
       revalidate: async () => true

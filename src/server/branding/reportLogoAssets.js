@@ -13,9 +13,11 @@ import { companyLogoSource } from './companyLogo.js';
  * Kaynaklar yalnızca sunucu ortam ayarlarıdır; rapor isteği yol seçemez ve yeni HTTP ucu yoktur.
  *   - koyu zemin (açık renkli logo, lacivert kapak): mevcut `MERGEN_ROTA_COMPANY_LOGO_PATH` çözümü aynen kullanılır;
  *   - açık zemin (beyaz zemin logosu, açık kapak ve iç sayfa üst bilgisi): `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`.
- * Her varyant mutlak yerel `.svg` yoludur; Word'ün SVG desteklemeyen sürümleri için aynı klasörde aynı adlı `.png`
- * yedeği zorunludur (SVG sunucuda rasterleştirilmez). URL kaynağı ağdan indirilmez. Başarılı varyant, doğrulanmış SVG
- * ve PNG baytlarını belge üreticisi için taşır. `durum` özeti yalnızca içeriksiz kodlar taşır; yol ve hata ayrıntısı döndürülmez.
+ * Her varyant, açılış ekranının logosu gibi sunucunun okuyabildiği mutlak `.svg` yoludur (Windows'ta sürücü ya da
+ * paylaşım). Aynı klasördeki aynı adlı `.png` yedeği SVG gösteremeyen Word içindir; yoksa logo yalnızca SVG ile gömülür ve
+ * o sürümlerde alan boş kalır (SVG sunucuda rasterleştirilmez). SVG güvenlik denetiminden geçmezse doğrulanmış PNG tek
+ * başına gömülür. URL kaynağı ağdan indirilmez. Yanıt vermeyen paylaşım belgeyi bekletmez: süresi dolan logo yok sayılır.
+ * `durum` özeti yalnızca içeriksiz kodlar taşır; yol ve hata ayrıntısı döndürülmez.
  */
 
 export const LIGHT_BACKGROUND_LOGO_ENV = 'MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH';
@@ -33,7 +35,8 @@ export const REPORT_LOGO_STATUS = Object.freeze({
   MISSING: 'yok',
   URL_UNSUPPORTED: 'url_desteklenmez',
   INVALID: 'gecersiz',
-  FALLBACK_MISSING: 'png_yedegi_yok'
+  FALLBACK_MISSING: 'png_yedegi_yok',
+  TIMED_OUT: 'zaman_asimi'
 });
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -292,9 +295,10 @@ export function readSafePngDimensions(buffer) {
   return null;
 }
 
-function isLocalSvgPath(filePath) {
-  return typeof filePath === 'string' && path.isAbsolute(filePath) && !/^[\\/]{2}/u.test(filePath)
-    && (path.sep !== '\\' || /^[a-z]:[\\/]/iu.test(filePath)) && /\.svg$/iu.test(filePath);
+/** Windows'ta yalnızca sürücü ve paylaşım yolları tamdır; `\\logo.svg` o anki sürücüye bağlıdır. */
+export function isReadableSvgPath(filePath, { isAbsolute, sep, parse } = path) {
+  return typeof filePath === 'string' && isAbsolute(filePath) && (sep !== '\\' || parse(filePath).root.length > 1)
+    && filePath.toLowerCase().endsWith('.svg');
 }
 
 async function readBoundedRegularFile(filePath) {
@@ -316,40 +320,59 @@ async function readBoundedRegularFile(filePath) {
   }
 }
 
-const unavailable = (durum) => ({ durum, varlik: null });
+/** Kullanılabilir PNG yedeği olmayan logoda SVG gösteremeyen Word'e verilen 1 × 1 piksellik saydam görüntü. */
+const TRANSPARENT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=', 'base64');
+/** Yalnızca SVG'den bilinen oran, tam sayı ölçüye bu kenarla çevrilir. */
+const RATIO_EDGE = 4096;
 
-/** Tek logo varyantını yükler; başarısızlıkta yalnızca durum kodu döner (yol ya da hata metni değil). */
-async function loadVariant(source) {
-  if (!source) return unavailable(REPORT_LOGO_STATUS.MISSING);
-  if (source.url) return unavailable(REPORT_LOGO_STATUS.URL_UNSUPPORTED);
-  if (!isLocalSvgPath(source.path)) return unavailable(REPORT_LOGO_STATUS.INVALID);
+/** Bir varyantın belgeyi en çok bekletebileceği süre. */
+const LOAD_TIMEOUT_MS = 5_000;
+/** Süren okumalar. Askıdaki dosya okuması iptal edilemez; paylaşılmasaydı her indirme sunucuda bir okumayı daha askıda bırakırdı. */
+const reading = new Map();
+
+const unavailable = (durum) => ({ durum, varlik: null });
+/** PNG dışa aktarımında bir kenar en yakın tam piksele yuvarlanabilir. */
+const hasRatio = ({ genislik, yukseklik }, ratio) => Math.abs(genislik - yukseklik * ratio) <= 0.5 || Math.abs(yukseklik - genislik / ratio) <= 0.5;
+
+async function readVariant(svgPath) {
   let svg;
   try {
-    svg = await readBoundedRegularFile(source.path);
+    svg = await readBoundedRegularFile(svgPath);
   } catch (error) {
     return unavailable(error.code === 'ENOENT' ? REPORT_LOGO_STATUS.MISSING : REPORT_LOGO_STATUS.INVALID);
   }
   const ratio = readSafeSvgRatio(svg);
-  if (ratio === null) return unavailable(REPORT_LOGO_STATUS.INVALID);
-  let png;
-  try {
-    png = await readBoundedRegularFile(source.path.replace(/\.svg$/iu, '.png'));
-  } catch (error) {
-    return unavailable(error.code === 'ENOENT' ? REPORT_LOGO_STATUS.FALLBACK_MISSING : REPORT_LOGO_STATUS.INVALID);
-  }
+  const png = await readBoundedRegularFile(`${svgPath.slice(0, -'.svg'.length)}.png`).catch(() => null);
   const dimensions = png ? readSafePngDimensions(png) : null;
-  if (!dimensions) return unavailable(REPORT_LOGO_STATUS.INVALID);
-  const { genislik, yukseklik } = dimensions;
-  // PNG dışa aktarımında bir kenar en yakın tam piksele yuvarlanabilir.
-  if (Math.abs(genislik - yukseklik * ratio) > 0.5 && Math.abs(yukseklik - genislik / ratio) > 0.5) {
-    return unavailable(REPORT_LOGO_STATUS.INVALID);
+  if (dimensions && (ratio === null || hasRatio(dimensions, ratio))) {
+    return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg: ratio === null ? null : svg, png, ...dimensions }) };
   }
-  return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg, png, ...dimensions }) };
+  if (ratio === null) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  // Yedeğin olmaması da kullanılamaması da geçerli SVG'yi düşürmez.
+  return {
+    durum: REPORT_LOGO_STATUS.FALLBACK_MISSING,
+    varlik: Object.freeze({
+      svg, png: TRANSPARENT_PNG,
+      genislik: Math.max(1, Math.round(RATIO_EDGE * Math.min(1, ratio))), yukseklik: Math.max(1, Math.round(RATIO_EDGE / Math.max(1, ratio)))
+    })
+  };
+}
+
+/** Tek logo varyantını süre sınırıyla yükler; başarısızlıkta yalnızca durum kodu döner (yol ya da hata metni değil). */
+async function loadVariant(source) {
+  if (!source) return unavailable(REPORT_LOGO_STATUS.MISSING);
+  if (source.url) return unavailable(REPORT_LOGO_STATUS.URL_UNSUPPORTED);
+  if (!isReadableSvgPath(source.path)) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  const svgPath = source.path;
+  if (!reading.has(svgPath)) reading.set(svgPath, readVariant(svgPath).finally(() => reading.delete(svgPath)));
+  let timer;
+  const expired = new Promise((resolve) => { timer = setTimeout(resolve, LOAD_TIMEOUT_MS, unavailable(REPORT_LOGO_STATUS.TIMED_OUT)); });
+  return Promise.race([reading.get(svgPath), expired]).finally(() => clearTimeout(timer));
 }
 
 function configuredLogoSource(raw) {
   if (!raw) return null;
-  if (!isLocalSvgPath(raw) && /^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) return { url: true };
+  if (!isReadableSvgPath(raw) && /^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) return { url: true };
   return { path: raw };
 }
 
