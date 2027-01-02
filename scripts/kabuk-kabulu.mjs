@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { calismaAlaniTasmasi, hesapMenusu, sayfayiAc } from './kurumsal-arayuz-davranislari.mjs';
+import path from 'node:path';
+import { calismaAlaniTasmasi, hesapMenusu, raporStudyosuTamAkis, sayfayiAc } from './kurumsal-arayuz-davranislari.mjs';
 import { olcumDefteri } from './raporlama-kontrast-denetimi.mjs';
 
 /*
- * Bütün sayfaların paylaştığı yüzeyler: Kullanım Rehberi'nin üç yerleşimi, sayfa açıklaması, tam ekranın üç
+ * Bütün sayfaların paylaştığı yüzeyler: yardım menüsü, Kullanım Rehberi, yandaki yazı, rehberli tur, tam ekranın üç
  * görünümü, hesap menüsü, bildirimler ve arama penceresi.
  */
 
@@ -13,12 +14,41 @@ async function rehberDuzeni(page, ad) {
   await page.getByRole('group', { name: 'Kullanım Rehberi' }).getByRole('button', { name: ad, exact: true }).click();
 }
 
-async function sayfaAciklamasiniAc(page) {
-  await page.locator('.topbar .page-help').click();
-  const kart = page.locator('.page-help-card');
-  await kart.waitFor();
-  return kart;
+async function yardimMenusunuAc(page) {
+  await page.getByRole('button', { name: 'Bu sayfayı öğren' }).click();
+  const menu = page.locator('.help-menu');
+  await menu.waitFor();
+  return menu;
 }
+
+const yazisiniAc = async (page) => (await yardimMenusunuAc(page)).getByRole('button', { name: /yazısı$/u }).click();
+
+/** Turun açılışı sayfadaki denetimleri bekler; düğme o zaman etkindir. */
+async function turuAc(page) {
+  await (await yardimMenusunuAc(page)).getByRole('button', { name: /^Turu /u }).first().click();
+  const basla = page.locator('.tour-opening .btn.primary:not([aria-busy="true"])');
+  await basla.waitFor();
+  return basla;
+}
+
+/** Adımın bölgesi yerine oturana dek bekler: çerçeve art arda üç ölçümde aynı yerdedir ve süren hareket yoktur. */
+const adimYerlesti = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+  let onceki = null;
+  let ayni = 0;
+  let deneme = 0;
+  const bak = () => {
+    const tur = document.querySelector('.tour');
+    const r = tur?.querySelector('.tour-frame')?.getBoundingClientRect();
+    const simdi = r && [r.left, r.top, r.width, r.height].join();
+    const sakin = simdi && !tur.getAnimations({ subtree: true }).some((hareket) => hareket.playState === 'running');
+    ayni = sakin && simdi === onceki ? ayni + 1 : 0;
+    onceki = simdi;
+    if (ayni >= 2) { resolve(); return; }
+    if ((deneme += 1) > 80) { reject(new Error(`Adımın sahnesi yerleşmedi: ${tur?.textContent.slice(0, 80)}`)); return; }
+    setTimeout(bak, 100);
+  };
+  bak();
+}));
 
 /** Yatay taşma, ekran dışına çıkan panel ve üst üste binen üst çubuk öğesi olmamalı. */
 async function yerlesimSaglam(page, ad, seciciler) {
@@ -31,9 +61,7 @@ async function yerlesimSaglam(page, ad, seciciler) {
       const r = oge.getBoundingClientRect();
       if (!r.width) continue;
       if (oge.scrollWidth > oge.clientWidth + 1) sorun.push(`${secici} yatay taşıyor: ${oge.scrollWidth - oge.clientWidth}`);
-      // Sayfayla kayan soru listesi ekrandan uzundur; genişliği denetlenir.
-      const kayar = oge.matches('.guide-questions');
-      if (r.left < -1 || r.right > innerWidth + 1 || (!kayar && (r.top < -1 || r.bottom > innerHeight + 1))) sorun.push(`${secici} ekran dışında: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+      if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) sorun.push(`${secici} ekran dışında: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
     }
     return sorun;
   }, seciciler);
@@ -44,24 +72,39 @@ async function yerlesimSaglam(page, ad, seciciler) {
 export async function kabukKarsitligi(page) {
   const { olc, bitir } = olcumDefteri(page);
   await olc('Ana sayfa', { kapsam: '.app' });
-  const kart = await sayfaAciklamasiniAc(page);
-  await olc('Sayfa açıklaması', { kapsam: '.page-help-card', enAz: 5 });
-  await kart.getByRole('button', { name: 'Rehberde aç' }).click();
-  await page.locator('.guide-article').waitFor();
-  await olc('Rehber konusu', { kapsam: '.guide', kayan: '.guide-article' });
-  await page.getByRole('searchbox', { name: 'Rehberde ara' }).fill('görev');
-  await olc('Rehber araması', { kapsam: '.guide', kayan: '.guide-topics' });
-  await page.getByRole('searchbox', { name: 'Rehberde ara' }).fill('zzzz');
-  await olc('Bulunamayan konu', { kapsam: '.guide', enAz: 5 });
+  const menu = await yardimMenusunuAc(page);
+  await olc('Yardım menüsü', { kapsam: '.help-menu', enAz: 8 });
+  await menu.getByRole('button', { name: 'Bütün turlar' }).click();
+  await page.locator('.learning-article').waitFor();
+  await olc('Kullanım Rehberi', { kapsam: '.learning', kayan: '.learning-article' });
+  await olc('Rehberin dizini', { kapsam: '.learning', kayan: '.learning-index' });
+  await page.locator('.learning-topic summary').first().click();
+  await olc('Açılan soru', { kapsam: '.learning', kayan: '.learning-article' });
+  const arama = page.getByRole('searchbox', { name: 'Rehberde ara' });
+  await arama.fill('görev');
+  await olc('Rehber araması', { kapsam: '.learning', kayan: '.learning-index' });
+  await arama.fill('zzzz');
+  await olc('Bulunamayan konu', { kapsam: '.learning', enAz: 5 });
+  await page.locator('.learning-preview select').selectOption({ label: 'Müdür' });
+  await page.locator('.learning-steps li').first().waitFor();
+  await olc('İçerik önizlemesi', { kapsam: '.learning', kayan: '.learning-article' });
 
-  await rehberDuzeni(page, 'Soru listesi');
-  await sayfayiAc(page, 'yardim', 'Kullanım Rehberi');
-  await page.locator('.guide-questions summary').first().click();
-  await olc('Soru listesi', { kapsam: '.guide-questions', kayan: '.content' });
+  await sayfayiAc(page, 'veri', 'Liste');
+  const basla = await turuAc(page);
+  await olc('Turun açılışı', { kapsam: '.tour', enAz: 5 });
+  await basla.click();
+  for (let adim = 1; adim <= 7; adim += 1) {
+    await adimYerlesti(page);
+    await olc(`Tur adımı ${adim}`, { kapsam: '.tour', enAz: 8 });
+    if (adim < 7) await page.locator('.tour-band .btn.primary').click();
+  }
+  await page.locator('.tour').getByRole('button', { name: 'Küçült ve dene' }).click();
+  await olc('Küçülmüş tur', { kapsam: '.tour', enAz: 3 });
+  await page.getByRole('button', { name: 'Turu kapat' }).click();
 
   await rehberDuzeni(page, 'Sayfanın yanında');
   await sayfayiAc(page, 'ozet', 'Ana sayfa');
-  await (await sayfaAciklamasiniAc(page)).getByRole('button', { name: 'Rehberde aç' }).click();
+  await yazisiniAc(page);
   await page.locator('.guide-panel').waitFor();
   await olc('Yandaki rehber', { kapsam: '.guide-panel', kayan: '.guide-panel .guide-article', enAz: 10 });
   await page.locator('.guide-panel').getByRole('searchbox').fill('görev');
@@ -116,28 +159,25 @@ export async function tamEkranDavranisi(page) {
   }
 }
 
-/** Rehber ve sayfa açıklaması her genişlikte sığar; yanda yer yoksa rehber kendi sayfasında açılır. */
+const odakKayboldu = (page) => page.waitForFunction(() => document.activeElement !== document.body, null, { timeout: 2000 }).then(() => false, () => true);
+
+/** Yardım menüsü ve yazı her genişlikte sığar; yanda yer yoksa yazı Kullanım Rehberi'nde açılır. */
 export async function rehberYerlesimi(page) {
-  const kart = await sayfaAciklamasiniAc(page);
-  await yerlesimSaglam(page, 'Sayfa açıklaması', ['.page-help-card']);
-  await kart.getByRole('button', { name: 'Rehberde aç' }).click();
-  await page.locator(':is(.guide-article, .guide-questions)').first().waitFor();
+  await yardimMenusunuAc(page);
+  await yerlesimSaglam(page, 'Yardım menüsü', ['.help-menu']);
+  await page.locator('.help-menu').getByRole('button', { name: /yazısı$/u }).click();
+  await page.locator(':is(.guide-article, .learning-article)').first().waitFor();
   const yanda = await page.locator('.guide-panel').count();
-  await yerlesimSaglam(page, 'Rehber', yanda ? ['.guide-panel', '.guide-panel > header', '.guide-panel > footer'] : ['.guide', '.guide-index']);
-  const odakKayboldu = () => page.waitForFunction(() => document.activeElement !== document.body, null, { timeout: 2000 }).then(() => false, () => true);
-  assert.equal(await odakKayboldu(), false, 'Rehber açılınca odak kaybolmamalı.');
-  const arama = page.getByRole('searchbox', { name: 'Rehberde ara' });
-  await arama.fill('termin');
-  if (await page.locator('.guide-questions').count()) {
-    const soru = page.locator('.guide-questions summary').first();
-    await soru.click();
-    assert.equal(await page.locator('.guide-questions details[open]').count(), 1);
-    await yerlesimSaglam(page, 'Açılan soru', ['.guide-questions']);
-    return;
-  }
-  await yerlesimSaglam(page, 'Rehber araması', [yanda ? '.guide-panel' : '.guide-index']);
-  await page.locator('.guide-topics .is-part').first().click();
-  await page.waitForFunction(() => document.activeElement?.localName === 'h3');
+  await yerlesimSaglam(page, 'Rehber', yanda ? ['.guide-panel', '.guide-panel > header', '.guide-panel > footer'] : ['.learning', '.learning-article']);
+  assert.equal(await odakKayboldu(page), false, 'Rehber açılınca odak kaybolmamalı.');
+  // Dar ekranda dizin ve yazı sırayla görünür.
+  const geri = page.locator('.learning-back');
+  const dar = !yanda && await geri.isVisible();
+  if (dar) await geri.click();
+  await page.getByRole('searchbox', { name: 'Rehberde ara' }).fill('termin');
+  await yerlesimSaglam(page, 'Rehber araması', [yanda ? '.guide-panel' : '.learning-index']);
+  await page.locator('.is-part').first().click();
+  await page.waitForFunction((aranan) => document.activeElement?.matches(aranan), yanda ? 'h3' : 'summary');
   assert.ok(await page.evaluate(() => {
     const r = document.activeElement.getBoundingClientRect();
     return r.top >= 0 && r.bottom <= innerHeight;
@@ -145,6 +185,88 @@ export async function rehberYerlesimi(page) {
   if (yanda) {
     await page.keyboard.press('Escape');
     await page.locator('.guide-panel').waitFor({ state: 'detached' });
-    assert.equal(await odakKayboldu(), false, 'Rehber kapanınca odak kaybolmamalı.');
+    assert.equal(await odakKayboldu(page), false, 'Rehber kapanınca odak kaybolmamalı.');
   }
+}
+
+/** Sahnenin ölçüsü: bant ve adlar ekranda durur, adlar banda binmez, yazı kesilmez, odak turdadır. */
+const sahneSorunlari = (page) => page.evaluate(() => {
+  const sorun = [];
+  const kutu = (oge) => oge.getBoundingClientRect();
+  const tur = document.querySelector('.tour');
+  const bant = kutu(tur.querySelector('.tour-band'));
+  const icinde = (r) => r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+  if (!icinde(bant)) sorun.push('bant ekran dışında');
+  for (const oge of tur.querySelectorAll('.tour-text, .tour-band footer, .tour-corner')) if (!icinde(kutu(oge))) sorun.push(`${oge.className || oge.localName} ekran dışında`);
+  const kose = kutu(tur.querySelector('.tour-corner'));
+  for (const oge of tur.querySelectorAll('.tour-chapters, .tour-text h2')) {
+    const r = kutu(oge);
+    if (r.right > kose.left + 1 && r.top < kose.bottom - 1 && r.bottom > kose.top + 1) sorun.push(`${oge.className || oge.localName} köşedeki düğmelerin altında`);
+  }
+  const adlar = [...tur.querySelectorAll('.tour-callout span')].map((oge) => [oge.textContent, kutu(oge)]);
+  for (const [ad, r] of adlar) if (!icinde(r) || r.bottom > bant.top + 1) sorun.push(`“${ad}” yerinde değil`);
+  for (const [sira, [ad, a]] of adlar.entries()) for (const [oteki, b] of adlar.slice(sira + 1)) {
+    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) sorun.push(`“${ad}” ile “${oteki}” üst üste`);
+  }
+  if (!tur.contains(document.activeElement)) sorun.push('odak turun dışında');
+  if (tur.querySelector('.tour-missing')) sorun.push('anlatılan bölüm sayfada yok');
+  return sorun;
+});
+
+/** Açılıştan bitişe bütün adımlar yalnız klavyeyle gezilir; her adımda sahne ölçülür. */
+async function turuIzle(page, adimda = async () => {}) {
+  await page.keyboard.press('Enter');
+  const baslik = page.locator('.tour-text h2');
+  for (let bitti = false; !bitti;) {
+    await adimYerlesti(page);
+    const ad = await baslik.textContent();
+    assert.deepEqual(await sahneSorunlari(page), [], `${ad}: sahne bozulmamalı.`);
+    await adimda(ad);
+    bitti = await page.locator('.tour-count').textContent().then((sayi) => new Set(sayi.split(' / ')).size === 1);
+    await page.keyboard.press('Enter');
+    if (!bitti) await page.waitForFunction((eski) => document.querySelector('.tour-text h2')?.textContent !== eski, ad);
+  }
+  await page.locator('.tour-opening.is-done').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.tour').waitFor({ state: 'detached' });
+  // Odak, sahne kalktıktan bir kare sonra yardım düğmesine döner.
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Bu sayfayı öğren', null, { timeout: 2000 });
+}
+
+/** Yönetici Raporu turu gerçek hizmet akışıyla açılan stüdyoda gezilir; taslak oluşturmaz. */
+export async function studyoTuru(page, { url, senaryo, cikti }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    await turuAc(page);
+    let adim = 0;
+    await turuIzle(page, () => page.screenshot({ path: path.join(cikti, `${senaryo.ad}-${adim += 1}.png`) }));
+    assert.match(await page.locator('.ers-stepper [aria-current]').textContent(), /Yapılandır/u, 'Tur raporu oluşturmamalı.');
+  });
+}
+
+/** Liste turu yalnız klavyeyle baştan sona izlenir; küçülür, sürer, kapanır ve ardında açık menü ya da seçim bırakmaz. */
+export async function turDavranisi(page) {
+  await sayfayiAc(page, 'veri', 'Liste');
+  await turuAc(page);
+  await turuIzle(page, async (ad) => {
+    if (ad !== 'Her sütunun kendi süzgeci var') return;
+    await page.locator('.col-filter-pop').waitFor();
+    await page.locator('.tour').getByRole('button', { name: 'Küçült ve dene' }).focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.tour[data-resting]').waitFor();
+    assert.equal(await page.locator('.col-filter-pop').count(), 0, 'Küçülen tur açtığı süzgeci kapatmalı.');
+    assert.equal(await odakKayboldu(page), false, 'Küçülünce odak kaybolmamalı.');
+    await yerlesimSaglam(page, 'Küçülmüş tur', ['.tour-band']);
+    await page.locator('.tour').getByRole('button', { name: 'Sürdür' }).focus();
+    await page.keyboard.press('Enter');
+    await adimYerlesti(page);
+    assert.equal(await page.locator('.tour-text h2').textContent(), ad, 'Tur küçüldüğü adımdan sürmeli.');
+    await page.locator('.tour-band .btn.primary').focus();
+  });
+  assert.deepEqual(await page.evaluate(() => ({
+    menu: document.querySelectorAll('.col-filter-pop, .searchable-select-panel').length,
+    secili: document.querySelectorAll('.tasks-select-box:checked').length,
+    suzgec: document.querySelectorAll('.col-th-filter.has-filter').length,
+    iz: document.body.hasAttribute('data-touring') || Boolean(document.body.style.getPropertyValue('--tour-band'))
+  })), { menu: 0, secili: 0, suzgec: 0, iz: false }, 'Tur sayfada iz bırakmamalı.');
+  await (await yardimMenusunuAc(page)).getByText('Turu yeniden izle').waitFor();
 }

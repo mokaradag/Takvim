@@ -29,7 +29,7 @@ import {
 import { ayarlarSutunu, kaydirmaSahipleri } from './kaydirma-denetimi.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoDuzenleriKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
-import { kabukKarsitligi, rehberYerlesimi, tamEkranDavranisi } from './kabuk-kabulu.mjs';
+import { kabukKarsitligi, rehberYerlesimi, studyoTuru, tamEkranDavranisi, turDavranisi } from './kabuk-kabulu.mjs';
 import { oteTablolardaTasima, sutunDokunmatik, sutunKenardaKaydirir, sutunTasima, tabloKarsitligi } from './tablo-kabulu.mjs';
 import { bilginDavranisi, bilginGorunumleri, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginSesleYazma, bilginUzunKonusma, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
@@ -532,7 +532,7 @@ KUMELER.tablo = function tablo(liste) {
 };
 
 KUMELER.kabuk = function kabuk(liste) {
-  // Rehber, sayfa açıklaması, tam ekran, hesap menüsü, bildirimler ve arama: renkler, davranış ve her genişlikte yerleşim.
+  // Yardım menüsü, rehber, rehberli tur, tam ekran, hesap menüsü, bildirimler ve arama: renkler, davranış ve her genişlikte yerleşim.
   const ortak = { sentetik: true, gorunum: 'dizustu2', raporVerisi: 60 };
   for (const tema of ['light', 'dark']) {
     for (const vurgu of Object.keys(VURGU_RENKLERI)) liste.push(senaryo(`kabuk-renk-${tema}-${vurgu}`, { ...ortak, tema, vurgu, tweaks: { fullscreenView: 'odak' }, dogrula: kabukKarsitligi }));
@@ -542,12 +542,19 @@ KUMELER.kabuk = function kabuk(liste) {
     ['mobil', { gorunum: 'mobil', tema: 'light' }], ['yatay', { gorunum: 'yatay' }], ['yazi-140', { gorunum: 'kurumsal', tweaks: { fontScale: 1.4 } }]]) {
     liste.push(senaryo(`kabuk-tam-ekran-${ad}`, { ...ortak, ...ek, dogrula: tamEkranDavranisi }));
   }
-  for (const guideLayout of ['konular', 'sorular', 'yanda']) {
+  for (const guideLayout of ['konular', 'yanda']) {
     for (const [ad, ek] of [['masaustu', { gorunum: 'masaustu' }], ['kurumsal', { gorunum: 'kurumsal' }], ['yakinlastirma-200', { gorunum: [960, 540], deviceScaleFactor: 2 }],
       ['tablet', { gorunum: 'tablet' }], ['mobil', { gorunum: 'mobil' }], ['yatay', { gorunum: 'yatay' }], ['yazi-140', { gorunum: 'dizustu2', yazi: 1.4 }], ['zorunlu-renkler', { forcedColors: true }]]) {
       const { yazi: fontScale = 1, ...kalan } = ek;
       liste.push(senaryo(`kabuk-rehber-${guideLayout}-${ad}`, { ...ortak, ...kalan, tema: 'light', vurgu: 'kurumsal', tweaks: { guideLayout, fontScale }, dogrula: rehberYerlesimi }));
     }
+  }
+  for (const [ad, ek] of [['masaustu', { gorunum: 'masaustu' }], ['dizustu2', { tema: 'dark' }], ['yakinlastirma-200', { gorunum: [960, 540], deviceScaleFactor: 2 }], ['tablet', { gorunum: 'tablet', tema: 'dark' }],
+    ['mobil', { gorunum: 'mobil' }], ['yazi-140', { gorunum: 'kurumsal', tweaks: { fontScale: 1.4 } }], ['zorunlu-renkler', { forcedColors: true }], ['hareketli', { tweaks: { animations: true } }]]) {
+    liste.push(senaryo(`kabuk-tur-${ad}`, { ...ortak, tema: 'light', vurgu: 'kurumsal', ...ek, dogrula: turDavranisi }));
+  }
+  for (const [ad, ek] of [['dizustu2', { tema: 'dark' }], ['mobil', { gorunum: 'mobil', tema: 'light' }]]) {
+    liste.push(senaryo(`kabuk-tur-studyo-${ad}`, { sentetik: true, gorunum: 'dizustu2', saat: '2026-11-09T05:30:00Z', ...ek, dogrula: studyoTuru }));
   }
 };
 

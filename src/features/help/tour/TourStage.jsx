@@ -282,7 +282,9 @@ export function TourStage({ tour, content, audiences, from = null, view, navigat
   const marks = useMemo(() => (shown?.marks ?? []).map((mark) => ({ ...mark, width: labelWidth(mark.label) })), [shown]);
   const places = useMemo(() => (shown?.region ? placeLabels(shown.region, marks, shown.stage) : []), [shown, marks]);
   const current = running ? steps[index] : null;
-  const missing = current && shown?.step === current && (shown.missing || !shown.region);
+  // Yeni adımın sahnesi ölçülene dek bölge eski yerinde bekler; eski adlar yeni anlatımın yanında kalmaz.
+  const placed = Boolean(current) && shown?.step === current;
+  const missing = placed && (shown.missing || !shown.region);
   // Yeri olmayan işaretin adı banda yazılır; ekran okuyucu hepsini banttan okur.
   const unplaced = marks.filter((_, order) => !places[order]);
 
@@ -338,7 +340,7 @@ export function TourStage({ tour, content, audiences, from = null, view, navigat
                 <h2>{current.title}</h2>
                 <p><GuideText>{current.text}</GuideText></p>
                 {missing && <p className="tour-missing">{MISSING}</p>}
-                {marks.length > 0 && <ul className={unplaced.length ? 'tour-unplaced' : 'sr-only'}>{(unplaced.length ? unplaced : marks).map(({ label }) => <li key={label}>{label}</li>)}</ul>}
+                {placed && marks.length > 0 && <ul className={unplaced.length ? 'tour-unplaced' : 'sr-only'}>{(unplaced.length ? unplaced : marks).map(({ label }) => <li key={label}>{label}</li>)}</ul>}
               </div>
               {current.demo && <TourDemo key={`gosterim-${current.id}`} name={current.demo} />}
               <footer>
@@ -356,7 +358,7 @@ export function TourStage({ tour, content, audiences, from = null, view, navigat
           </div>
         </section>
       )}
-      {arrived && marks.map((mark, order) => places[order] && <Callout key={`${shown.step.id}-${mark.label}`} {...mark} place={places[order]} order={order} />)}
+      {arrived && placed && marks.map((mark, order) => places[order] && <Callout key={`${shown.step.id}-${mark.label}`} {...mark} place={places[order]} order={order} />)}
       {homes && homes.map((home, order) => {
         const mark = arrived ? marks[order] : null;
         const [x, y] = mark?.point ?? home;

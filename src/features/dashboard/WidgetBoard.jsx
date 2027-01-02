@@ -130,7 +130,7 @@ function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleC
         const GroupIcon = Icons[group.icon];
         const widgets = catalog.widgets.filter((item) => item.group === group.id && catalog.available(item, page));
         return widgets.length > 0 && (
-          <fieldset key={group.id}>
+          <fieldset key={group.id} data-tour="duzenle.bilesenler">
             <legend><GroupIcon size={14} aria-hidden="true" />{group.label}</legend>
             {widgets.map((item) => (
               <button key={item.id} type="button" aria-pressed={used.has(item.id)} onClick={() => (used.has(item.id) ? onChange(removeWidget(items, item.id)) : onAdd(item.id))}>

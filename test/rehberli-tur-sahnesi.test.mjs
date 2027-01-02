@@ -66,7 +66,10 @@ test('tur açılır, adım adım ilerler, geri döner ve kazanımıyla biter', a
     await bekle(() => document.querySelector('.tour-callout span'), 'işaretin adı');
     assert.equal(document.querySelector('.tour-text li').textContent, 'Süzer', 'Ekran okuyucu işaretlerin adını yazıda bulur.');
     assert.equal(document.querySelector('.tour-callout').getAttribute('aria-hidden'), 'true');
-    s.sonraki(); await s.adim('menu');
+    s.sonraki();
+    assert.equal(s.baslik(), 'menu başlığı');
+    assert.equal(document.querySelectorAll('.tour-callout, .tour-text li').length, 0, 'Önceki adımın işaretleri yeni anlatımın yanında kalmaz.');
+    await s.adim('menu');
     s.sonraki(); await s.adim('liste');
     click(button('Geri', s.tur())); await s.adim('menu');
     s.sonraki(); await s.adim('liste');
@@ -154,10 +157,10 @@ test('küçülen tur sayfayı bırakır, menüsünü kapatır ve aynı adımdan 
     s.sonraki(); await s.adim('menu');
     await bekle(() => document.querySelector('[data-tour="acilan"]'), 'açılan menü');
     click(button('Küçült ve dene', s.tur()));
-    assert.equal(document.querySelector('[data-tour="acilan"]'), null);
+    assert.equal(document.querySelectorAll('[data-tour="acilan"]').length, 0);
     assert.equal(s.tur().getAttribute('role'), 'region');
     assert.equal(s.tur().hasAttribute('aria-modal'), false);
-    assert.equal(document.querySelector('.tour-lock'), null);
+    assert.equal(document.querySelectorAll('.tour-lock').length, 0);
     assert.match(s.tur().textContent, /Menü düğmesine basın/);
     assert.equal(document.activeElement.dataset.tour, 'menu', 'Odak denenecek denetime geçer.');
     // Kişi denetimi kendisi kullanır; Esc turu kapatmaz.
@@ -210,7 +213,7 @@ test('sonraki bölümden başlayan tur açılışı atlar ve tamamlanmış sayı
   const s = sahne({ from: { chapter: 1 } });
   try {
     await s.adim('liste');
-    assert.equal(document.querySelector('.tour-opening'), null);
+    assert.equal(document.querySelectorAll('.tour-opening').length, 0);
     s.sonraki();
     await bekle(() => document.querySelector('.tour-opening.is-done'), 'bitiş');
     assert.match(s.tur().textContent, /Turun sonuna geldiniz/);
@@ -253,7 +256,7 @@ test('yinelenen açma ve kapama sayfada iz ve dinleyici bırakmaz', async () => 
       assert.equal(document.body.hasAttribute('data-touring'), true);
       assert.ok(overlayViewport(1).height < window.innerHeight, 'Açılan menü bandın arkasına taşmaz.');
       s.view.unmount();
-      assert.equal(document.querySelector('.tour'), null);
+      assert.equal(document.querySelectorAll('.tour').length, 0);
       assert.equal(document.body.hasAttribute('data-touring'), false);
       assert.equal(document.body.style.getPropertyValue('--tour-band'), '');
       assert.equal(overlayViewport(1).height, window.innerHeight);

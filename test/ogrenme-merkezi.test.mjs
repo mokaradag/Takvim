@@ -163,13 +163,13 @@ test('önizleme yalnızca sırayı ve adımları değiştirir: sayfalar yönetic
       const beklenen = journeyOf([id]).filter(({ views }) => views.every(canOpen)).map(({ title }) => title);
       assert.deepEqual(sayfa.adlar(`${label} rotası`), beklenen, id);
       assert.match(host.querySelector('.learning-note').textContent, /Yetkiniz ve sayfalardaki veriler sizindir; önizlemede izlenen tur ilerlemenize yazılmaz/);
-      assert.equal(host.querySelector('.learning-index [data-status="done"]'), null);
+      assert.equal(host.querySelectorAll('.learning-index [data-status="done"]').length, 0);
     }
     await bekle(() => host.querySelector('.learning-steps ol li'), 'adım listesi');
     click(button('Başlat', host));
     assert.equal(sayfa.turlar.at(-1).audience, 'projectLead');
     sec('');
-    assert.equal(host.querySelector('.learning-note'), null);
+    assert.equal(host.querySelectorAll('.learning-note').length, 0);
     assert.ok(host.querySelector('.learning-index [data-status="done"]'));
   } finally { sayfa.view.unmount(); }
 });
@@ -197,7 +197,7 @@ test('yardım menüsü sayfanın turunu, bölümlerini, yazısını ve bütün t
     assert.equal(menu.getAttribute('role'), 'dialog');
     assert.ok(menu.getAttribute('aria-label') || menu.getAttribute('aria-labelledby'));
     click(button(`Turu başlat${liste.minutes} dk`, menu));
-    assert.equal(document.querySelector('.help-menu'), null);
+    assert.equal(document.querySelectorAll('.help-menu').length, 0);
     click(button(liste.chapters[2], await ac()));
     click(button(`${topicOfView('veri').title} yazısı`, await ac()));
     click(button('Bütün turlar', await ac()));

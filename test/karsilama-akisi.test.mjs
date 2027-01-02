@@ -75,7 +75,7 @@ test('kurum logosu her adımda sağ üsttedir; Atla ana düğmenin yanındadır'
     const head = flow.view.host.querySelector('.stage-head');
     // Üst satırda yalnızca marka ve logo vardır; hiçbir eylem logoyla aynı köşeyi paylaşmaz.
     assert.equal(head.lastElementChild.querySelector('img').alt, 'Kurum logosu');
-    assert.equal(head.querySelector('button'), null);
+    assert.equal(head.querySelectorAll('button').length, 0);
     assert.deepEqual([...flow.view.host.querySelectorAll('.stage-foot > button')].map((node) => node.textContent).slice(-2),
       [step < 3 ? 'Devam' : 'Başla', 'Atla']);
     if (step < 3) click(button('Devam'));

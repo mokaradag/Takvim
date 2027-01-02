@@ -43,4 +43,4 @@ export const chapters = [
 ];
 
 export const outcome = 'Raporu artık hazırlatıp, kanıtıyla okuyup onaylayabilirsiniz.';
-export const empty = 'Yönetici Raporu yalnızca Gerçek Sistem verisiyle çalışır. Oraya geçince turu buradan açın.';
+export const empty = 'Rapor ekranı şu an açık değil; yalnızca Gerçek Sistem verisiyle çalışır. Açıldığında turu yeniden başlatın.';

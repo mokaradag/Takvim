@@ -46,7 +46,7 @@ export const chapters = [
       {
         id: 'duzenle', anchor: 'duzenle', open: ['duzenle'], lit: ['duzenle.katalog'], title: 'Her bölüm sizin olsun', invite: 'Düzenle’ye basın',
         text: 'Bileşen ekleyin, sırasını ve boyunu değiştirin. Her bölümün düzeni ayrı saklanır.',
-        marks: [{ at: 'duzenle.katalog', x: .1, y: .4, label: 'Eklenebilen bileşenler' }]
+        marks: [{ at: 'duzenle.bilesenler', x: .5, y: .02, label: 'Eklenebilen bileşenler' }]
       },
       {
         id: 'hareketler', anchor: 'rapor.sekme:activities', lit: ['rapor.sekmeler'], title: 'Sayı neden değişti?',

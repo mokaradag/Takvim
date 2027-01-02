@@ -93,7 +93,7 @@ test('yan rehberde arama temizlenince odak arama alanında kalır', () => {
     assert.match(view.host.querySelector('.guide-empty').textContent, /“zzz” için bir şey bulunamadı/);
     enter(field, '');
     assert.ok(view.host.querySelector('article'));
-    assert.equal(document.activeElement, field);
+    assert.ok(document.activeElement === field);
   } finally { view.unmount(); }
 });
 
@@ -103,7 +103,7 @@ test('sayfa değişince yandaki rehber konuyu izler, odağı çalışılan yerde
   const view = yanda({ view: 'kanban', requested: false });
   try {
     assert.equal(view.host.querySelector('article h2').textContent, 'Kanban');
-    assert.equal(document.activeElement, menu);
+    assert.ok(document.activeElement === menu);
   } finally { view.unmount(); menu.remove(); }
 });
 
