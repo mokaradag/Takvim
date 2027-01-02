@@ -190,11 +190,11 @@ export function TaskDrawer({
 
   const properties = (
     <>
-      <Field label="Durum">
+      <Field mark="gorev.durum" label="Durum">
         <StatusControl task={local} onChange={save} />
       </Field>
 
-      <Field label="Öncelik">
+      <Field mark="gorev.oncelik" label="Öncelik">
         <div className="seg is-wide" role="group" aria-label="Görev önceliği">
           {Object.values(PRIORITIES).map((priority) => {
             const isActive = activePriority.id === priority.id;
@@ -219,7 +219,7 @@ export function TaskDrawer({
         </div>
       </Field>
 
-      <Field label="Sorumlular">
+      <Field mark="gorev.kisi" label="Sorumlular">
         {selectedAssignees.length > 0 && (
           <ul className="task-people">
             {selectedAssignees.map((record) => (
@@ -296,7 +296,7 @@ export function TaskDrawer({
         </p>
       )}
 
-      <Field label="Etiket">
+      <Field mark="gorev.etiket" label="Etiket">
         <TaskTagSelect
           value={local.keyword}
           project={selectedProject}
@@ -306,7 +306,7 @@ export function TaskDrawer({
         />
       </Field>
 
-      <Field label="Proje">
+      <Field mark="gorev.proje" label="Proje">
         <SearchableSelect
           value={local.projectId || ''}
           options={projectOptions}
@@ -404,9 +404,9 @@ export function TaskDrawer({
             <b>{selectedProject?.name || local.proje || 'Proje seçilmedi'}</b>
             <small>{[selectedProject?.code, wbsNode && `${wbsNode.code} ${wbsNode.name}`].filter(Boolean).join(' · ')}</small>
             {local.keyword && <TaskKeyword task={local} />}
-            <span className="task-window-tools">
+            <span className="task-window-tools" data-tour="gorev.gezin">
               <TaskStepper taskId={task.id} sequence={sequence} onStep={onStep} disabled={isSaving} />
-              <button type="button" className="icon-btn" onClick={dismiss} disabled={isSaving} aria-label="Kapat" title="Kapat (Esc)"><Icons.Close size={16} /></button>
+              <button type="button" className="icon-btn" data-tour="pencere.kapat" onClick={dismiss} disabled={isSaving} aria-label="Kapat" title="Kapat (Esc)"><Icons.Close size={16} /></button>
             </span>
           </div>
           {/* Başlık boşken KAYDEDİLMEZ. Boş başlık sunucuda
@@ -427,7 +427,7 @@ export function TaskDrawer({
             </span>
           )}
           {tabbed && (
-            <nav className="task-window-tabs" aria-label="Görev bölümleri">
+            <nav className="task-window-tabs" data-tour="gorev.sekmeler" aria-label="Görev bölümleri">
               {[['genel', 'Genel', Icons.Notes], ['tarihler', 'Tarihler', Icons.Calendar], canManageStructure && ['iliskiler', 'İlişkiler', Icons.Link]].filter(Boolean).map(([id, label, Icon]) => (
                 <button key={id} type="button" aria-current={tab === id ? 'true' : undefined} onClick={() => datesValid() && setTab(id)}><Icon size={14} aria-hidden="true" />{label}</button>
               ))}
@@ -438,12 +438,12 @@ export function TaskDrawer({
         <fieldset key={revision} className="task-window-body" disabled={isSaving}>
           <TaskWindowColumns layout={layout}>
             <div className="task-window-main">{main}</div>
-            <aside className="task-window-side" aria-label="Görev özellikleri">{properties}</aside>
+            <aside className="task-window-side" data-tour="gorev.ozellikler" aria-label="Görev özellikleri">{properties}</aside>
           </TaskWindowColumns>
         </fieldset>
 
         {saveError && <div className="drawer-save-error" role="alert">{saveError}</div>}
-        <footer className="task-window-foot">
+        <footer className="task-window-foot" data-tour="gorev.alt">
           {canDelete && (
             <button type="button" className="icon-btn is-danger" aria-label="Görevi sil" title="Görevi sil" disabled={isSaving} onClick={() => { if (confirm('Görev silinsin mi?')) onDelete(task.id); }}>
               <Icons.Trash size={16} />
@@ -455,11 +455,11 @@ export function TaskDrawer({
               değişiklik varken kapalıdır ki davet eski veriyle gitmesin. */}
           <OutlookCalendarAction task={task} disabledReason={savedDataOnly("Outlook'a eklemeden önce")} />
           {canProposeSchedule && (
-            <button type="button" className="btn sm schedule-propose-button" onClick={() => setScheduleDialogOpen(true)}>
+            <button type="button" className="btn sm schedule-propose-button" data-tour="gorev.oner" onClick={() => setScheduleDialogOpen(true)}>
               <Icons.Calendar size={13} /> {pendingScheduleRequest ? 'Öneriyi değiştir' : 'Yeni tarih öner'}
             </button>
           )}
-          <span className="task-window-save">
+          <span className="task-window-save" data-tour="gorev.kaydet">
             <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
             {hasUnsavedChanges && onRevert && (
               <button type="button" className="btn ghost" disabled={isSaving} onClick={() => { setNotifyAssignees(false); setRevision((value) => value + 1); onRevert(); }}>

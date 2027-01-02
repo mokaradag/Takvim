@@ -48,7 +48,7 @@ function DayCell({ date, month, todayKey, total, hidden, stop }) {
   return (
     <div className={`cal-cell ${tone}`} data-day={key}>
       {total
-        ? <button type="button" className="cal-day" data-stop={key} tabIndex={stop === key ? 0 : -1} aria-haspopup="dialog" aria-label={`${dayTitle(date)}${holiday ? `, ${holiday.name}` : ''}: ${total} iş`}>{content}</button>
+        ? <button type="button" className="cal-day" data-tour="takvim.gun" data-tour-key={key === todayKey ? 'bugun' : undefined} data-stop={key} tabIndex={stop === key ? 0 : -1} aria-haspopup="dialog" aria-label={`${dayTitle(date)}${holiday ? `, ${holiday.name}` : ''}: ${total} iş`}>{content}</button>
         : <span className="cal-day">{content}</span>}
     </div>
   );
@@ -64,6 +64,7 @@ function Segment({ segment, week, view, schedule, todayKey, stop }) {
       <button
         type="button"
         className={`cal-item is-${view} is-${status.id}${before ? ' is-before' : ''}${after ? ' is-after' : ''}`}
+        data-tour="takvim.is"
         data-stop={id}
         data-first-day={fmtISO(addDays(week, from))}
         data-task-id={task.id}
@@ -128,7 +129,7 @@ export function CalendarGrid({ month, weeks, spans, view, large, schedules, toda
   };
 
   return (
-    <div ref={ref} className={`cal${large ? ' cal-lg' : ''}`} onClick={openAt} onKeyDown={walk} onBlur={(event) => { if (event.relatedTarget) focused.current = null; }} onFocus={(event) => { focused.current = event.target; if (event.target.dataset?.stop) setStop(event.target.dataset.stop); }}>
+    <div ref={ref} data-tour="takvim.izgara" className={`cal${large ? ' cal-lg' : ''}`} onClick={openAt} onKeyDown={walk} onBlur={(event) => { if (event.relatedTarget) focused.current = null; }} onFocus={(event) => { focused.current = event.target; if (event.target.dataset?.stop) setStop(event.target.dataset.stop); }}>
       <div className="cal-head">
         {TR_DAYS.map((day) => <div className="dow" key={day}>{day}</div>)}
       </div>

@@ -115,7 +115,7 @@ function MeasureStrip({ model }) {
             onViewAll={open}
             renderItem={(task, _index, close) => <TaskLine key={task.id} task={task} onActivate={close} />}
           >
-            <button type="button" className={`number-card is-${card.id}`} aria-haspopup="dialog">
+            <button type="button" data-tour="sayi" data-tour-key={card.id} className={`number-card is-${card.id}`} aria-haspopup="dialog">
               <span className="number-card-label"><Icon size={14} aria-hidden="true" />{card.label}</span>
               <span className="measure-value">
                 {card.value == null ? <b className="is-unknown" aria-label="Hesaplanamıyor">—</b> : <b>{card.value}{card.unit && <i>{card.unit}</i>}</b>}

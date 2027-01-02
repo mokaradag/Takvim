@@ -42,14 +42,14 @@ export function ProjectPage({ row, todayKey, definition, onBack, onOpenView }) {
   return (
     <div className="project-page">
       <div className="project-bar">
-        <button type="button" className="btn ghost" onClick={onBack}><Icons.ArrowLeft size={14} aria-hidden="true" /> Projeler</button>
-        <div className="request-tabs" role="tablist" aria-label="Proje sayfası" ref={tabs}>
+        <button type="button" className="btn ghost" data-tour="proje.geri" onClick={onBack}><Icons.ArrowLeft size={14} aria-hidden="true" /> Projeler</button>
+        <div className="request-tabs" data-tour="proje.sekmeler" role="tablist" aria-label="Proje sayfası" ref={tabs}>
           {TABS.map(({ id, label, icon: Icon }, index) => (
-            <button key={id} type="button" role="tab" id={`project-tab-${id}`} aria-controls={`project-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => open(id)} onKeyDown={(event) => move(event, index)}><Icon size={15} aria-hidden="true" /> {label}</button>
+            <button key={id} type="button" role="tab" data-tour="proje.sekme" data-tour-key={id} id={`project-tab-${id}`} aria-controls={`project-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => open(id)} onKeyDown={(event) => move(event, index)}><Icon size={15} aria-hidden="true" /> {label}</button>
           ))}
         </div>
         <span className="plan-toolbar-gap" />
-        <div className="project-links">
+        <div className="project-links" data-tour="proje.baglanti">
           <button type="button" className="btn" onClick={() => onOpenView(DECISION_VIEW, { question: 'outlook', focus: 'all', organization: createEmptyOrgFilter() })}><Icons.Compass size={14} className="tone-amber" aria-hidden="true" /> Öngörü</button>
           <button type="button" className="btn" onClick={() => onOpenView('gantt')}><Icons.Gantt size={14} className="tone-blue" aria-hidden="true" /> Gantt</button>
           <button type="button" className="btn" onClick={() => onOpenView('yapi')}><Icons.Hierarchy size={14} className="tone-violet" aria-hidden="true" /> Yapı</button>

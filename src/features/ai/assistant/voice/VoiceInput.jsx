@@ -14,6 +14,7 @@ export const VoiceButton = forwardRef(function VoiceButton({ labelled = false, p
     <button
       ref={ref}
       type="button"
+      data-tour="bilgin.mikrofon"
       className={`voice-button${labelled ? ' is-labelled' : ''}${prominent ? ' is-prominent' : ''}`}
       aria-haspopup="dialog"
       aria-expanded={open}

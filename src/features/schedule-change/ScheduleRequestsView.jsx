@@ -104,8 +104,8 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
 
   return <div className="requests-view">
     <div className="request-bar">
-      <div ref={tabsRef} className="request-tabs" role="tablist" aria-label="Talep türü">
-        {TABS.map((tab, index) => <button key={tab.id} type="button" role="tab" id={`requests-${tab.id}-tab`}
+      <div ref={tabsRef} data-tour="talep.kutular" className="request-tabs" role="tablist" aria-label="Talep türü">
+        {TABS.map((tab, index) => <button key={tab.id} type="button" role="tab" data-tour="talep.kutu" data-tour-key={tab.id} id={`requests-${tab.id}-tab`}
           aria-controls="requests-panel" aria-selected={activeTab === tab.id} tabIndex={activeTab === tab.id ? 0 : -1}
           title={tab.hint}
           onClick={() => selectTab(tab.id)} onKeyDown={(event) => {
@@ -119,7 +119,7 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
             tabsRef.current?.querySelectorAll('[role="tab"]')[next]?.focus();
           }}><tab.icon size={14} aria-hidden="true" />{tab.label}<span>{tabCount(tab.id)}</span></button>)}
       </div>
-      <div className="seg" role="group" aria-label="Talepler görünümü">
+      <div className="seg" data-tour="talep.gorunum" role="group" aria-label="Talepler görünümü">
         {REQUESTS_VIEWS.map((item) => (
           <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => onViewChange?.(item.id)}><OptionIcon name={item.icon} />{item.label}</button>
         ))}

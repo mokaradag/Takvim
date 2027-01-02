@@ -1,5 +1,5 @@
 /* Ayarlar: tek yüzey; solda yerinde duran bölüm adları, sağda kendi içinde kayan seçili bölüm. */
-:is(.content-ayarlar, .content-yardim:has(> .guide)) {
+:is(.content-ayarlar, .content-yardim) {
   overflow: hidden;
   padding-bottom: 16px;
 }

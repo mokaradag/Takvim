@@ -119,11 +119,11 @@ export function DashboardView({
         widgetStyle={widgetStyle}
         onWidgetStyleChange={onWidgetStyleChange}
         head={<>
-          <div>
+          <div data-tour="ozet.baslik">
             <h2>{headline}</h2>
             <p>{longDate(today_)}</p>
           </div>
-          <div className="seg" role="group" aria-label="Ana sayfa odağı">
+          <div className="seg" data-tour="ozet.odak" role="group" aria-label="Ana sayfa odağı">
             {HOME_FOCUSES.map((item) => {
               const Icon = Icons[item.icon];
               return (

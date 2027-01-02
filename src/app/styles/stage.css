@@ -152,6 +152,87 @@
 /* Hattın yalnızca ilk %31'i görünen çeyrektedir; kalanı çizilseydi süre ekran dışında geçerdi. */
 .stage-heptagon .is-drawn { stroke-dashoffset: .68; }
 
+/* İlk adım: Bilgin'in taşından kişinin üç sayfasına çizgiler çıkar. Satırların ve taşın
+   ölçüsü çizimle ortaktır (bkz. features/help/tour/WelcomeStone.jsx). */
+.welcome-areas {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  align-items: center;
+  max-width: 560px;
+}
+
+.welcome-stone-place { height: 220px; }
+
+.welcome-areas ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome-areas li {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  height: 84px;
+}
+
+.welcome-areas strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.welcome-areas strong > svg { color: rgb(143 177 245); }
+
+.welcome-areas small {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* Son adım: isteğe bağlı tanışma turu */
+.welcome-tour { margin-top: 20px; }
+
+.welcome-tour > button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.welcome-tour > button:hover { background: rgb(255 255 255 / 6%); }
+
+.welcome-tour > button > span { flex: 1; }
+
+.welcome-tour strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.welcome-tour small {
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.welcome-tour .stage-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--text-muted);
+}
+
+.welcome-tour svg { flex: none; }
+
 /* Ana sayfa odağı */
 .stage-options {
   margin: 24px 0 0;
@@ -616,6 +697,8 @@
 
   .stage-preview { display: none; }
 
+  .welcome-areas { margin-top: 12px; }
+
   .brief-columns { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -635,6 +718,16 @@
   .stage-foot { padding-block: 14px 24px; }
 
   .stage-steps { flex-basis: 100%; }
+
+  /* Dar ekranda çizgi çekilmez; taş küçülür, sayfalar yanında sıralanır. */
+  .welcome-areas {
+    grid-template-columns: 108px minmax(0, 1fr);
+    column-gap: 18px;
+  }
+
+  .welcome-stone-place { height: 108px; }
+
+  .welcome-areas li { height: 58px; }
 
   .stage-head {
     flex-wrap: wrap;
@@ -677,6 +770,8 @@
   @starting-style { body:not(.reduce-motion) .stage-heptagon .is-drawn { stroke-dashoffset: 1; } }
 
   body:not(.reduce-motion) .stage-copy, body:not(.reduce-motion) .brief-columns { animation: stage-in .32s ease-out both; }
+
+  body:not(.reduce-motion) .welcome-areas li { animation: stage-in .5s calc(var(--n) * .16s + 1.9s) ease-out both; }
 
   body:not(.reduce-motion) .app-boot-terrain { animation: stage-in .6s ease-out both; }
 }

@@ -47,15 +47,15 @@ function useWidgetModel(view) {
 
 function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
   return (
-    <span className="widget-tools">
+    <span className="widget-tools" data-tour="bilesen.araclar">
       {about && <InfoButton title={name} size={16}><p>{about}</p></InfoButton>}
       {view.table && (
-        <button type="button" aria-label={`${name}: ${table ? 'grafiği' : 'tabloyu'} göster`} title={table ? 'Grafiği göster' : 'Tabloyu göster'} onClick={onTable}>
+        <button type="button" data-tour="bilesen.tablo" aria-label={`${name}: ${table ? 'grafiği' : 'tabloyu'} göster`} title={table ? 'Grafiği göster' : 'Tabloyu göster'} onClick={onTable}>
           {table ? <Icons.Chart size={15} /> : <Icons.Table size={15} />}
         </button>
       )}
       {onEnlarge && (
-        <button type="button" aria-label={`${name}: büyüt`} title="Büyüt" data-widget-enlarge={id} onClick={(event) => onEnlarge(id, event.currentTarget)}>
+        <button type="button" aria-label={`${name}: büyüt`} title="Büyüt" data-tour="bilesen.buyut" data-tour-open="" data-widget-enlarge={id} onClick={(event) => onEnlarge(id, event.currentTarget)}>
           <Icons.Maximize size={14} />
         </button>
       )}
@@ -84,6 +84,8 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
   return (
     <section
       className={`widget is-${id}${view.bare ? ' is-bare' : ''}${dragging ? ' is-dragging' : ''}`}
+      data-tour={view.table && !view.bare ? 'bilesen bilesen.cizim' : 'bilesen'}
+      data-tour-key={id}
       data-widget={id}
       aria-label={name}
       style={{ '--columns': columns, '--rows': rows, '--half': columns <= 4 ? 3 : 6 }}
@@ -121,12 +123,12 @@ export function WidgetWindow({ widget, view, opener, fallbackFocusRef, onClose, 
   return (
     <div className="schedule-modal-layer" hidden={Boolean(selectedTask)}>
       <button type="button" className="schedule-modal-backdrop" aria-label={`${name} penceresini kapat`} tabIndex={-1} onClick={onClose} />
-      <section onFocusCapture={(event) => { resumeFocusRef.current = event.target; }} ref={ref} className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
+      <section onFocusCapture={(event) => { resumeFocusRef.current = event.target; }} ref={ref} data-tour="pencere" className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
         <header className="widget-head">
           <div><h3 id="widget-window-title">{name}</h3><p>{finding}</p></div>
           {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget }, (next) => view.more(view.select(next)).items)}><Icons.Table size={13} aria-hidden="true" /> Ayrıntılı liste</button>}
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
-          <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
+          <button type="button" className="icon-btn" data-tour="pencere.kapat" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
         <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><DrawnPartContext.Provider value={onDrawn}><View model={model} large /></DrawnPartContext.Provider></SelectContext.Provider>}</div>
         {!table && <Foot legend={legend} />}

@@ -196,7 +196,7 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   const page = 'src/features/reports/ExecutiveReportPage.jsx';
   assert.deepEqual(importsOf(path.join(ROOT, page)).filter(({ target }) => target && isAiPath(target)).map(({ target }) => target),
     ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
-  assert.deepEqual(importsOf(path.join(ROOT, 'src/features/reports/StudioLazyPanel.jsx')).map(({ specifier }) => specifier), ['react']);
+  assert.deepEqual(importsOf(path.join(ROOT, 'src/components/LazyPanel.jsx')).map(({ specifier }) => specifier), ['react']);
   assert.match(code(read(page)), /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
   assert.match(read('src/components/shell/AppShell.jsx'), /const studioMounted = access\[EXECUTIVE_REPORT_VIEW\] && /);
 });

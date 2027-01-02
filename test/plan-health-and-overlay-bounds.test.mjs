@@ -287,7 +287,7 @@ test('aranabilir seçim paneli ölçeğe göre konumlanır', () => {
   const select = read('src/components/SearchableSelect.jsx');
   assert.match(select, /const scale = appZoom\(\);/);
   assert.match(select, /rect\.top \/ scale/);
-  assert.match(select, /window\.innerHeight \/ scale/);
+  assert.match(select, /overlayViewport\(scale\)/);
   assert.match(select, /maxHeight: placement\.panelMaxHeight/);
 });
 

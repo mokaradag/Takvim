@@ -29,7 +29,7 @@ function Trust({ outlook }) {
   const [label, icon] = STATES[readiness.state];
   const Icon = Icons[icon];
   return (
-    <span className={`trust is-${readiness.state}`}>
+    <span data-tour="karar.guven" className={`trust is-${readiness.state}`}>
       <Icon size={14} aria-hidden="true" />{label}
       <InfoButton title="Bu sonuçlar neye dayanıyor?" size={14}>
         <p>Son {outlook.weeks} haftada biten {outlook.finished} iş ve bugün açık {outlook.open.length} iş.{backtest?.origins ? ` Yöntem ${backtest.origins} geçmiş haftada sınandı: %80 aralık gerçekleşeni ${percentOf(backtest.coverage)} oranında tuttu; “bugünkü düzey sürer” varsayımına göre ${backtest.skill == null ? 'göreli hata ölçülemedi' : backtest.skill === 0 ? 'hata aynı' : `hata ${percentOf(Math.abs(backtest.skill))} ${backtest.skill > 0 ? 'daha az' : 'daha çok'}` }.` : ''}</p>
@@ -47,7 +47,7 @@ function Scope({ outlook, focus, onFocus, horizon, onHorizon, override, onOverri
   const { selection, setSelection } = useSharedTaskOrganizationFilter();
   const organization = useTaskOrganizationFilter(tasks, people, override ?? selection, override ? onOverride : setSelection, people);
   return (
-    <div className="decision-scope">
+    <div className="decision-scope" data-tour="karar.kapsam">
       <Segmented label="Kapsam" value={focus} onChange={onFocus} options={DECISION_FOCUSES.map(({ id, label, icon }) => [id, label, Icons[icon]])} />
       <TaskOrganizationFilterControls organization={organization} compact />
       <Segmented label="Öngörü süresi" value={horizon} onChange={onHorizon} options={HORIZONS.map((weeks) => [weeks, `${weeks} hafta`, HORIZON_ICONS[weeks]])} />

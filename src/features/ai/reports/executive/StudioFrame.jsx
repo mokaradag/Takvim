@@ -26,14 +26,14 @@ export function StageActions({ children }) {
 
 export function StudioStepper({ stage, availability, done, onSelect }) {
   const activeIndex = STUDIO_STAGES.findIndex((item) => item.kimlik === stage);
-  return <nav className="ers-stepper" aria-label="Rapor aşamaları">
+  return <nav className="ers-stepper" data-tour="rapor.asamalar" aria-label="Rapor aşamaları">
     <ol>
       {STUDIO_STAGES.map((item, index) => {
         const current = item.kimlik === stage;
         const complete = done.has(item.kimlik);
         const available = availability[item.kimlik];
         return <li key={item.kimlik} className={`ers-step${current ? ' is-current' : ''}${complete ? ' is-done' : ''}${index < activeIndex ? ' is-passed' : ''}`}>
-          <button type="button" onClick={() => onSelect(item.kimlik)} disabled={!available && !current} title={item.aciklama}
+          <button type="button" data-tour="rapor.asama" data-tour-key={item.kimlik} onClick={() => onSelect(item.kimlik)} disabled={!available && !current} title={item.aciklama}
             aria-current={current ? 'step' : undefined}
             aria-label={`${index + 1}. ${item.etiket}${current ? ' (geçerli aşama)' : complete ? ' (tamamlandı)' : !available ? ' (henüz kullanılamaz)' : ''}`}>
             <span className="ers-step-dot" aria-hidden="true">{complete && !current && <Icons.Check size={9} />}</span>
@@ -85,7 +85,7 @@ export function PanelTabs({ label, prefix, tabs, active, onSelect, activeRef = n
     <div role="tablist" aria-label={label}>{tabs.map(({ id, label: text, icon, count = 0, countLabel, alert = false }, index) => {
       const Icon = Icons[icon];
       const selected = active === id;
-      return <button key={id} type="button" role="tab" id={`${prefix}tab-${id}`} ref={selected ? activeRef : null}
+      return <button key={id} type="button" role="tab" data-tour="rapor.panel" data-tour-key={id} id={`${prefix}tab-${id}`} ref={selected ? activeRef : null}
         aria-selected={selected} aria-controls={`${prefix}panel-${id}`} tabIndex={selected ? 0 : -1} className={selected ? 'is-active' : ''}
         onClick={() => onSelect(id)} onKeyDown={(event) => move(event, index)}>
         <span className="ers-tab-icon" aria-hidden="true"><Icon size={16} />

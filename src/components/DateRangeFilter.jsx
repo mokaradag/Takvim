@@ -20,7 +20,7 @@ function DateRangePresets({ preset, label, onSelect, onKeyDown }) {
   const keys = DATE_RANGE_PRESETS.map((item) => item.id);
   const hasKnown = keys.includes(preset);
   return (
-    <div className="seg date-range-presets" role="radiogroup" aria-label={label}>
+    <div data-tour="donem.hazir" className="seg date-range-presets" role="radiogroup" aria-label={label}>
       {DATE_RANGE_PRESETS.map((item, index) => {
         const selected = preset === item.id;
         const tabStop = selected || (!hasKnown && index === 0);
@@ -68,7 +68,7 @@ function DateRangeCustomInputs({ value, onChange }) {
 function DateRangeLeading({ onFieldChange, field, compact, label }) {
   if (onFieldChange) {
     return (
-      <select className="input date-range-field" value={field} onChange={(event) => onFieldChange(event.target.value)} aria-label="Aralığın uygulanacağı tarih">
+      <select data-tour="donem.alan" className="input date-range-field" value={field} onChange={(event) => onFieldChange(event.target.value)} aria-label="Aralığın uygulanacağı tarih">
         {DATE_RANGE_FIELDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
     );
@@ -129,7 +129,7 @@ export function DateRangeFilter({ hidden = false, value, onChange, label = 'Tari
   const showCustomHint = preset === 'custom' && !(value?.start && value?.end);
 
   return (
-    <div hidden={hidden} className="date-range-filter">
+    <div hidden={hidden} data-tour="donem" className="date-range-filter">
       <DateRangeLeading onFieldChange={onFieldChange} field={field} compact={compact} label={label} />
       <DateRangePresets preset={preset} label={label} onSelect={(id) => onChange({ ...value, preset: id })} onKeyDown={onKeyDown} />
       {preset === 'custom' && <DateRangeCustomInputs value={value} onChange={onChange} />}
@@ -145,7 +145,7 @@ export function DateRangeFilter({ hidden = false, value, onChange, label = 'Tari
           onChange({ preset: 'all', start: '', end: '' });
         }}><Icons.Close size={12} /> Filtreleri Temizle</button>
       )}
-      {summary && <span className="date-range-summary">{summary}</span>}
+      {summary && <span data-tour="donem.ozet" className="date-range-summary">{summary}</span>}
     </div>
   );
 }

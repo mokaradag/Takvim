@@ -1,6 +1,7 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AccentDots } from '../AccentDots.jsx';
+import { AssistantMark } from '../AssistantMark.jsx';
 import { DENSITIES, FONT_SCALES, THEMES } from '../appearanceOptions.js';
 import { Icons } from '../icons';
 import { Segmented } from '../Segmented.jsx';
@@ -17,6 +18,9 @@ import { useAllPeople, useAssignmentScopeSicils } from '../../state/hooks';
 import { Stage, StageTitle } from './Stage.jsx';
 import { TaskFormPreview } from './TaskFormPreview.jsx';
 import { greetingForHour, welcomeFirstName } from './welcomeGreeting.js';
+
+// Taşın çizimi süstür: paketi inmezse karşılama onsuz sürer.
+const WelcomeStone = lazy(() => import('../../features/help/tour/WelcomeStone.jsx').catch(() => ({ default: () => null })));
 
 const TITLE_ID = 'karsilama-baslik';
 const STEPS = [
@@ -72,13 +76,39 @@ function Options({ legend, name, options, value, onChange }) {
  * karşılar, bu yüzden zamanla eskimez. Kip birleşmesi notu yalnızca tarayıcısında
  * eski kip kaydı bulunan kişiye, o kayıt silinene kadar bir kez görünür.
  */
-function IntroStep({ greeting, returning, demoData, taskState }) {
+function IntroStep({ greeting, returning, demoData, taskState, areas }) {
   return (
+    <>
     <div className="stage-copy">
       <StageTitle id={TITLE_ID}>{greeting}, {returning ? 'tekrar hoş geldiniz.' : 'MERGEN\u00a0Rota’ya hoş geldiniz.'}</StageTitle>
+      <p>Rota, kimin neyi ne zamana kadar yapacağını tek yerde tutar. Aradığınızı Bilgin gösterir.</p>
       <p>{taskState} Ana sayfanızı ve görünümü birlikte ayarlayalım; bir dakika sürmez.</p>
       {returning && <p className="stage-note">Temel ve Kapsamlı kip artık tek arayüz. Görevleriniz, tarihleriniz ve kayıtlı tercihleriniz aynen duruyor.</p>}
       {demoData && <p className="stage-note">Örnek verilerle çalışıyorsunuz. Ayarlar’dan Gerçek Sisteme geçebilirsiniz.</p>}
+    </div>
+    <div className="welcome-areas">
+      <span className="welcome-stone-place"><Suspense fallback={null}><WelcomeStone count={areas.length} /></Suspense></span>
+      <ul aria-label="Size en yakın sayfalar">
+        {areas.map(({ id, label, icon, gives }, index) => {
+          const Icon = Icons[icon];
+          return <li key={id} style={{ '--n': index }}><strong><Icon size={17} aria-hidden="true" />{label}</strong><small>{gives}</small></li>;
+        })}
+      </ul>
+    </div>
+    </>
+  );
+}
+
+/** Kurulumdan sonra isteğe bağlı tanışma turu; yardımın yeri de burada söylenir. */
+function TourOffer({ onTour }) {
+  return (
+    <div className="welcome-tour">
+      <button type="button" onClick={onTour}>
+        <AssistantMark size={34} />
+        <span><strong>Bilgin sizi gezdirsin</strong><small>Bir dakikalık tanışma turu. Küçültüp sonra sürdürebilirsiniz.</small></span>
+        <Icons.ArrowRight size={18} aria-hidden="true" />
+      </button>
+      <p className="stage-note"><Icons.Help size={15} aria-hidden="true" />Sağ üstteki bu simge, bulunduğunuz sayfanın turunu her zaman açar.</p>
     </div>
   );
 }
@@ -148,12 +178,13 @@ function AppearanceStep({ t, setTweak }) {
   );
 }
 
-function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange, available, unavailableReason, preview, theme }) {
+function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange, available, unavailableReason, preview, theme, onTour }) {
   if (!available) {
     return (
       <div className="stage-copy">
         <StageTitle id={TITLE_ID}>Hazırsınız.</StageTitle>
         <p>{unavailableReason}</p>
+        <TourOffer onTour={onTour} />
       </div>
     );
   }
@@ -176,6 +207,8 @@ function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange,
           options={TASK_FORM_VIEWS.map(([id, label, icon]) => ({ id, icon, title: label, detail: TASK_FORM_TEXT[id] }))}
         />
         <p className="stage-note">Görünümü görev penceresinde de değiştirebilirsiniz. Şimdi görev yazmak istemezseniz boş bırakın.</p>
+        {/* Başlık yazıldıysa görev penceresi açılacaktır; tur o metni yarıda bırakmaz. */}
+        {!title.trim() && <TourOffer onTour={onTour} />}
       </div>
       <TaskFormPreview title={title.trim()} detailed={planDetails} preview={preview} theme={theme} />
     </>
@@ -188,10 +221,14 @@ function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange,
  * Her seçim anında tercihlere yazılır; akış yarıda bırakılırsa yapılan
  * seçimler korunur. İlk görev burada kaydedilmez: yazılan başlık olağan yeni
  * görev penceresine taşınır, yetki ve alan denetimleri orada yapılır.
+ *
+ * @param {{id: string, label: string, icon: string, gives: string}[]} props.areas kişinin düzeyine göre öne çıkan sayfalar
+ * @param {number} props.startStep yarıda kalan ilk karşılamanın sürdüğü adım
  */
-export function WelcomeFlow({ exitFocus, t, setTweak, currentUser, demoData, returning, onClose, newTask }) {
+export function WelcomeFlow({ exitFocus, t, setTweak, currentUser, demoData, returning, onClose, newTask, areas, startStep = 0, onStep, onTour }) {
   const { isExecutive, workspace, tasks: allTasks } = useAppState();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => Math.min(startStep, LAST_STEP));
+  useEffect(() => { onStep?.(step); }, [step, onStep]);
   const [title, setTitle] = useState('');
   const firstName = welcomeFirstName(resolveUserDisplayName(currentUser, { fallback: '' }));
   const [greeting] = useState(() => `${greetingForHour(new Date().getHours())}${firstName ? ` ${firstName}` : ''}`);
@@ -228,7 +265,7 @@ export function WelcomeFlow({ exitFocus, t, setTweak, currentUser, demoData, ret
       labelledBy={TITLE_ID}
       // İlk adımda iki hat, sonraki her adımda bir hat daha çizilir.
       rings={step + 2}
-      className={step === 1 || step === 2 || (step === LAST_STEP && newTask.available) ? 'has-preview' : ''}
+      className={step < LAST_STEP || (step === LAST_STEP && newTask.available) ? 'has-preview' : ''}
       onKeyDown={(event) => {
         if (opening || event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') onClose();
@@ -254,10 +291,10 @@ export function WelcomeFlow({ exitFocus, t, setTweak, currentUser, demoData, ret
       )}
     >
       {error && <p role="alert">{error}</p>}
-      {step === 0 && <IntroStep greeting={greeting} returning={returning} demoData={demoData} taskState={taskState} />}
+      {step === 0 && <IntroStep greeting={greeting} returning={returning} demoData={demoData} taskState={taskState} areas={areas} />}
       {step === 1 && <FocusStep focus={resolveHomeFocus(t.homeFocus, { isExecutive })} recommended={recommended} onFocusChange={(focus) => setTweak('homeFocus', focus)} theme={t.theme} tasks={tasks} currentUser={currentUser} today={today} />}
       {step === 2 && <AppearanceStep t={t} setTweak={setTweak} />}
-      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} preview={preview} theme={t.theme} />}
+      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} preview={preview} theme={t.theme} onTour={onTour} />}
     </Stage>
   );
 }

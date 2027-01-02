@@ -79,7 +79,7 @@ export function ComposerTitle({ titleRef, title, missing, people, projectOptions
   };
 
   return (
-    <div className="composer-title">
+    <div className="composer-title" data-tour="gorev.baslik">
       <input
         ref={titleRef}
         value={title}

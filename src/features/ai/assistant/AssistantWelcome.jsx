@@ -138,7 +138,7 @@ export function AssistantWelcome({ content, reducedMotion = false, firstName = '
   const week = content && rotaSelected && (dataReady || pending) ? content : null;
   const [opening, onAnimationEnd] = useOpening(Boolean(content && !week), reducedMotion);
   return (
-    <div className="rota-assistant-welcome">
+    <div className="rota-assistant-welcome" data-tour="bilgin.karsilama">
       <div className="rota-assistant-welcome-copy">
         <h3>{welcomeGreeting(firstName)}</h3>
         <p className="rota-assistant-welcome-sub">{week ? week.sentence : pending || (rotaSelected && dataReady) ? 'Görev, proje ve ekip kayıtlarınızdan yanıtlar.' : sourceSentence({ rotaSelected, dataReady })}</p>
@@ -152,7 +152,7 @@ export function AssistantWelcome({ content, reducedMotion = false, firstName = '
 export function AssistantQuestions({ content, pending = false, rotaSelected = true, dataReady = true, onPick }) {
   const questions = rotaSelected && (dataReady || pending) && content ? content.questions : GENERAL_QUESTIONS;
   return (
-    <div className="rota-assistant-suggestions" role="group" aria-label={questions === GENERAL_QUESTIONS ? 'Genel sohbet örnekleri' : 'Örnek sorular'}>
+    <div className="rota-assistant-suggestions" data-tour="bilgin.oneri" role="group" aria-label={questions === GENERAL_QUESTIONS ? 'Genel sohbet örnekleri' : 'Örnek sorular'}>
       {questions.map(([icon, text]) => {
         const Glyph = Icons[icon];
         return (

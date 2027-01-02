@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { PopoversSuspended } from '../hooks/useModalFocusTrap.js';
 import { Icons } from './icons';
 import { appZoom } from '../lib/zoom';
+import { overlayViewport } from './overlayMeasurement.js';
 import { computePopoverPlacement } from './searchableSelectPlacement.js';
 
 function normalized(value) {
@@ -90,7 +91,7 @@ export function SearchableSelect({
         left: rect.left / scale,
         width: rect.width / scale
       },
-      { width: window.innerWidth / scale, height: window.innerHeight / scale }
+      overlayViewport(scale)
     );
     setPlacement((previous) => previous && Object.keys(next).every((key) => previous[key] === next[key]) ? previous : next);
   }, [triggerRef]);

@@ -23,6 +23,8 @@ registerHooks({
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
+    // Parçayla gelen biçim dosyası tarayıcı işidir; burada boş modüldür.
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
     if (!url.endsWith('.jsx')) return nextLoad(url, context);
     const filename = fileURLToPath(url);
     const source = transformSync(readFileSync(filename, 'utf8'), {

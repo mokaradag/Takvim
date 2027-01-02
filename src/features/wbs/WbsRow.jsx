@@ -97,21 +97,21 @@ export const WbsRow = memo(function WbsRow({ row, position, domId, columns, figu
   const { node } = row;
   const className = ['wbs-row', row.depth < 2 && !row.leaf && 'is-top', active && 'is-active', dragged && 'is-dragged', drop && `is-drop-${drop.position}`, drop && !drop.ok && 'is-blocked'].filter(Boolean).join(' ');
   return (
-    <div role="row" id={domId} className={className} data-row={row.id} draggable={grabbed || undefined} aria-rowindex={position} aria-level={row.depth + 1} aria-expanded={row.leaf ? undefined : row.open} aria-selected={active}>
+    <div role="row" id={domId} className={className} data-tour="yapi.satir" data-tour-key={row.leaf ? undefined : 'dal'} data-row={row.id} draggable={grabbed || undefined} aria-rowindex={position} aria-level={row.depth + 1} aria-expanded={row.leaf ? undefined : row.open} aria-selected={active}>
       <div role="gridcell" className="wbs-name" style={{ '--depth': row.depth }}>
         {movable && <span className="wbs-grip" data-grip title="Sürükleyerek taşıyın" aria-hidden="true"><Icons.Grip size={13} /></span>}
         {row.leaf
           ? <span className="plan-fold" />
-          : <button type="button" tabIndex={-1} className="plan-fold" data-fold={row.id} aria-label={`${node.name} dalını ${row.open ? 'kapat' : 'aç'}`}><Icons.ChevronDown size={14} aria-hidden="true" /></button>}
-        <span className="plan-code">{node.code}</span>
+          : <button type="button" tabIndex={-1} className="plan-fold" data-tour="yapi.katla" data-fold={row.id} aria-label={`${node.name} dalını ${row.open ? 'kapat' : 'aç'}`}><Icons.ChevronDown size={14} aria-hidden="true" /></button>}
+        <span className="plan-code" data-tour="yapi.kod">{node.code}</span>
         {naming
           ? <WbsNameInput label="Düğüm adı" {...naming} />
           : <Tooltip asChild delay={420} disabled={Boolean(drop || dragged)} title={node.name} content={<NodeTip node={node} figures={figures} path={path} />}><span className="wbs-title">{node.name}</span></Tooltip>}
         {drop && <span className="wbs-drop-note">{drop.ok ? DROP_NOTE[drop.position] : drop.message}</span>}
       </div>
-      {columns.map(({ key, room }) => <div key={key} role="gridcell" className={`wbs-cell is-${key} room-${room}${key === 'late' && figures.late ? ' is-late' : ''}`}>{cell(key, figures, span, today)}</div>)}
+      {columns.map(({ key, room }) => <div key={key} role="gridcell" data-tour="yapi.deger" data-tour-key={key} className={`wbs-cell is-${key} room-${room}${key === 'late' && figures.late ? ' is-late' : ''}`}>{cell(key, figures, span, today)}</div>)}
       <div role="gridcell" className="wbs-cell is-more">
-        {menu && <button type="button" tabIndex={-1} className="plan-more" data-menu aria-label={`${node.name} eylemleri`} aria-haspopup="menu"><Icons.More size={16} aria-hidden="true" /></button>}
+        {menu && <button type="button" tabIndex={-1} className="plan-more" data-tour="yapi.islem" data-menu aria-label={`${node.name} eylemleri`} aria-haspopup="menu"><Icons.More size={16} aria-hidden="true" /></button>}
       </div>
     </div>
   );

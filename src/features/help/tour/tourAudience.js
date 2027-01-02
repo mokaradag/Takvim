@@ -1,8 +1,9 @@
 import { managementLevel } from '../../../domain/organization/managementLevel.js';
+import { sameActualId } from '../../../domain/identity/actualId.js';
 
 /**
- * Turun kime gösterileceği. Bu yalnızca öğrenme içeriğinin listesidir:
- * sayfaya ve veriye erişimi kabuk ve sunucu denetler, tur hiçbir yetki vermez.
+ * Öğrenme içeriğinin kitleleri. Yalnızca hangi turların öne çıkacağını ve bir adımın kime yazıldığını seçer:
+ * sayfaya ve veriye erişimi kabuk ile sunucu denetler, tur hiçbir yetki vermez.
  */
 export const AUDIENCES = Object.freeze([
   Object.freeze({ id: 'member', label: 'Çalışan' }),
@@ -14,23 +15,15 @@ export const AUDIENCES = Object.freeze([
   Object.freeze({ id: 'projectLead', label: 'Proje Sorumlusu' })
 ]);
 
-const same = (a, b) => a != null && b != null && String(a) === String(b);
-
-/** Kullanıcının düzeyi ile varsa proje sorumluluğu. Sorumluluğun kaynağı projenin `leadId` alanıdır. */
-export function learnerOf({ currentUser, managementLevels, projects = [] }) {
-  return {
-    level: managementLevel({ currentUser, managementLevels }),
-    projectLead: projects.some((project) => same(project.leadId, currentUser?.id))
-  };
+/**
+ * Kullanıcının kitleleri: düzeyi ve varsa proje sorumluluğu. Düzeyi uygulamanın tek kaynağı
+ * (`managementLevel`), sorumluluğu projenin `leadId` alanı belirler.
+ */
+export function audiencesOf({ currentUser, managementLevels, projects = [] }) {
+  const level = managementLevel({ currentUser, managementLevels });
+  const leads = currentUser?.id != null && projects.some(({ leadId }) => leadId != null && sameActualId(leadId, currentUser.id));
+  return leads ? [level, 'projectLead'] : [level];
 }
 
-/** Yöneticinin içerik önizlemesi: yalnızca listelenen turları değiştirir, oturumu değiştirmez. */
-export function previewLearner(audience) {
-  return audience === 'projectLead' ? { level: 'member', projectLead: true } : { level: audience, projectLead: false };
-}
-
-/** @param {{canOpen: (view: string) => boolean, features: Set<string>}} reach oturumun gerçekten açabildikleri */
-export function tourFits(tour, learner, { canOpen, features }) {
-  const invited = !tour.audience || tour.audience.includes(learner.level) || (learner.projectLead && tour.audience.includes('projectLead'));
-  return invited && tour.views.every(canOpen) && (tour.needs ?? []).every((need) => features.has(need));
-}
+/** Adım herkese açıktır ya da kitlelerden birine yazılmıştır. */
+export const stepFits = (step, audiences) => !step.for || step.for.some((id) => audiences.includes(id));

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
-import { measureNaturalRect } from './overlayMeasurement.js';
+import { measureNaturalRect, overlayViewport } from './overlayMeasurement.js';
 import { ColumnFilterHead } from './ColumnFilterHead.jsx';
 import { useColumnPlace } from './ColumnOrder.jsx';
 import { ColumnHeading, ariaSort, useColumnFilterState } from './ColumnHeading.jsx';
@@ -70,7 +70,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       setPos(clampOverlayToViewport(
         { left: rect.left / zoom, top: rect.top / zoom, bottom: rect.bottom / zoom, width: rect.width / zoom },
         { width: box ? box.width / zoom : 300, height: box ? box.height / zoom : 320 },
-        { width: window.innerWidth / zoom, height: window.innerHeight / zoom }
+        overlayViewport(zoom)
       ));
     };
     place();

@@ -143,7 +143,7 @@ export function ProjectCreateDialog({ open, people = [], onClose, onCreate, proj
               Kurumsal proje kodunu girebilir veya serbest çalışma için kod alanını boş bırakabilirsiniz. Kök iş dağılım ağacı düğümü otomatik oluşturulur.
             </div>}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} disabled={saving} aria-label="Pencereyi kapat">
+          <button type="button" className="icon-btn" data-tour="pencere.kapat" onClick={onClose} disabled={saving} aria-label="Pencereyi kapat">
             <Icons.Close size={14} />
           </button>
         </div>

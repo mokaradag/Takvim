@@ -19,10 +19,10 @@ function StageHead({ stage, items, todayKey, sort, onSort, compact }) {
   const late = countLate(items, todayKey);
   const sortLabel = stage.status === 'done' ? KANBAN_SORT_LABELS[sort].replace('Termin', 'Bitiş') : KANBAN_SORT_LABELS[sort];
   return (
-    <header className="kanban-col-head">
+    <header className="kanban-col-head" data-tour="kanban.baslik">
       <h3 id={`kanban-${stage.id}`} title={stage.help}><StageIcon stage={stage} /> {stage.title} <span className="count">{items.length}</span></h3>
       {late > 0 && <span className="kanban-late" title={`${late} geciken`}><Icons.Alert size={12} aria-hidden="true" />{late}<span className={compact ? 'sr-only' : undefined}> geciken</span></span>}
-      <button type="button" className="icon-btn kanban-sort-toggle" aria-label={sortLabel} title={sortLabel} onClick={() => onSort(stage.id)}>
+      <button type="button" className="icon-btn kanban-sort-toggle" data-tour="kanban.sirala" aria-label={sortLabel} title={sortLabel} onClick={() => onSort(stage.id)}>
         {sort === 'desc' ? <Icons.ArrowDown size={13} aria-hidden="true" /> : <Icons.ArrowUp size={13} aria-hidden="true" />}
       </button>
     </header>
@@ -46,7 +46,7 @@ export function KanbanColumns({ activeId, stages, groups, closed = [], sortState
     const sort = sortState[stage.id];
     const activeAt = items.findIndex((task) => String(task.id) === String(activeId));
     return (
-      <section key={stage.id} data-stage={stage.id} className={`kanban-col${dropState(drag, over, stage.id)}`} aria-labelledby={`kanban-${stage.id}`}>
+      <section key={stage.id} data-tour="kanban.sutun" data-tour-key={stage.id} data-stage={stage.id} className={`kanban-col${dropState(drag, over, stage.id)}`} aria-labelledby={`kanban-${stage.id}`}>
         <StageHead stage={stage} items={items} todayKey={todayKey} sort={sort} onSort={onSort} compact={compact} />
         <ul className="kanban-list">
           <GrowingList items={items} step={30}>{(task, index, drawn) => renderCard(task, index === (activeAt < drawn.length ? Math.max(0, activeAt) : 0), stage)}</GrowingList>

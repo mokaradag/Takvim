@@ -282,7 +282,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   return (
     <div className="plan-page kanban-page">
       <div className="plan-toolbar">
-        <label className="topbar-search">
+        <label className="topbar-search" data-tour="kanban.ara">
           <Icons.Search size={14} aria-hidden="true" />
           <input aria-label="Kanban görevlerinde ara" placeholder="Görev, proje veya sorumlu ara" value={search} onChange={(event) => setSearch(event.target.value)} />
           {search && <button type="button" className="icon-btn" aria-label="Aramayı temizle" onClick={() => setSearch('')}><Icons.Close size={12} /></button>}
@@ -311,15 +311,15 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
           </span>
         )}
         <span className="plan-toolbar-gap" />
-        <span className="kanban-look">
+        <span className="kanban-look" data-tour="kanban.duzen">
           <PlanViewSwitch views={KANBAN_VIEWS} view={view} onViewChange={onViewChange} label="Kanban düzeni" />
-          {flowing && <button type="button" className="icon-btn" aria-label="Görünüm" title="Kulvar, iş sınırı ve sütunlar" aria-haspopup="dialog" aria-expanded={Boolean(flowMenu)} onClick={(event) => setFlowMenu(event.currentTarget)}><Icons.Sliders size={16} className="tone-blue" aria-hidden="true" /></button>}
+          {flowing && <button type="button" className="icon-btn" data-tour="kanban.akis" aria-label="Görünüm" title="Kulvar, iş sınırı ve sütunlar" aria-haspopup="dialog" aria-expanded={Boolean(flowMenu)} onClick={(event) => setFlowMenu(event.currentTarget)}><Icons.Sliders size={16} className="tone-blue" aria-hidden="true" /></button>}
         </span>
       </div>
       <ActionNotice notice={moves.notice} onDismiss={moves.dismiss} />
       <span className="sr-only" role="status">{moves.said}</span>
       <div className={flowing ? 'plan-sheet' : 'kanban-frame'}>
-        <div ref={boardRef} className={`kanban is-${view}${lanes ? ' has-lanes' : ''}`} style={{ '--kanban-grid': grid, '--kanban-narrow': narrow }} {...boardEvents}>
+        <div ref={boardRef} data-tour="kanban.pano" className={`kanban is-${view}${lanes ? ' has-lanes' : ''}`} style={{ '--kanban-grid': grid, '--kanban-narrow': narrow }} {...boardEvents}>
           {lanes
             ? <KanbanLanes key={lane} scrollRef={boardRef} {...board} emptyText={emptyText} lanes={lanes} stageOf={stageOf} limit={flow.limit} activeOf={(id) => active.get(id) || 0} />
             : <KanbanColumns {...board} emptyText={emptyText} />}

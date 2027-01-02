@@ -78,6 +78,7 @@ export function SidebarUserPanel({
       <div className="sidebar-user-row">
         <button
           type="button"
+          data-tour="kenar.hesap"
           className={`user-chip${pages.some((page) => page.id === activePage) ? ' is-current' : ''}`}
           aria-label={`${name} ${department}, hesap menüsü`}
           aria-describedby={refreshedAt ? timeId : undefined}

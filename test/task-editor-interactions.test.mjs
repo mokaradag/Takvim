@@ -72,7 +72,7 @@ test('bağımlılık seçenekleri aynı adlı görevleri WBS ve tarihle ayırır
     picker = input(relations.output, (node) => node.props?.placeholder === '+ Öncül görev seçin...');
 
     globalThis.window = { innerWidth: 1280, innerHeight: 900, addEventListener() {}, removeEventListener() {} };
-    globalThis.document = { body: { nodeType: 1, style: {} }, addEventListener() {}, removeEventListener() {} };
+    globalThis.document = { body: { nodeType: 1, style: { getPropertyValue: () => '' } }, addEventListener() {}, removeEventListener() {} };
     select = mountComponent(SearchableSelect, picker.props);
     const trigger = input(select.output, (node) => node.props?.['aria-haspopup'] === 'listbox');
     trigger.ref.current = { getBoundingClientRect: () => ({ top: 100, bottom: 134, left: 600, width: 420 }), focus() {} };

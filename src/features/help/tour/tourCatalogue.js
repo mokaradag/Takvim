@@ -1,25 +1,25 @@
 import { DECISION_VIEW, EXECUTIVE_REPORT_VIEW } from '../../../components/shell/navigation.js';
 
 /**
- * Rehberli turların listesi. Adımlar burada değildir; her tur açılınca kendi dosyasından gelir.
+ * Rehberli turların listesi. Adımlar burada değildir; her tur açılınca kendi dosyasından gelir (bkz. tourSteps.js).
  *
- * `views` turun geçtiği sayfalardır: biri bile açılamıyorsa tur listelenmez. `needs`, sayfadan ayrı bir
- * özelliği belirtir. İçerik değişince `version` artırılır; turu bitirmiş kişi "yenilendi" işaretini görür.
+ * `views` turun geçtiği sayfalardır: oturum birini bile açamıyorsa tur başlatılmaz. `topics`, turla aynı işi anlatan
+ * yazılardır (bkz. guideTopics.js). Adımlar değişince `version` artırılır; turu bitirmiş kişi "Yenilendi" işaretini görür.
  */
-const tour = (id, kind, title, summary, minutes, views, chapters, extra) => Object.freeze({ id, kind, title, summary, minutes, views, chapters, version: 1, ...extra });
+const tour = (id, kind, title, summary, minutes, views, chapters, topics = views, version = 1) => Object.freeze({ id, kind, title, summary, minutes, views, chapters, topics, version });
 
 export const TOURS = Object.freeze([
-  tour('tanisma', 'baslangic', 'Rota’yla tanışma', 'Rota neye yarar, hangi sayfa ne işe yarar, yardım nerede durur?', 1, ['ozet'], ['Genel bakış']),
+  tour('tanisma', 'baslangic', 'Rota’yla tanışma', 'Rota neye yarar, hangi sayfa ne işe yarar, yardım nerede durur?', 1, ['ozet'], ['Genel bakış'], ['baslangic']),
 
-  tour('gorev-acma', 'akis', 'Görev oluşturma', 'Yeni görev penceresini alan alan tanıyın; kısaltmalarla hızlı yazın.', 2, ['veri'], ['Pencere', 'Plan ayrıntısı']),
-  tour('gorev-yurutme', 'akis', 'Görevi yürütme ve bitirme', 'Başlatın, ilerlemeyi yazın, tamamlayın; gerekirse yeni termin isteyin.', 2, ['veri'], ['Görev penceresi', 'Termin isteği']),
-  tour('atama', 'akis', 'İş atama ve uyum', 'Doğru kişiyi bulun, atama sonrası bildirimleri ve talepleri izleyin.', 2, ['kisi', 'talepler'], ['Kişi seçme', 'Talepler']),
-  tour('proje-plani', 'akis', 'Bir projeyi planlama', 'Projeyi açın, iş paketlerini kurun, tarihleri Gantt’ta yerleştirin.', 3, ['wbs', 'yapi', 'gantt'], ['Proje', 'Yapı', 'Gantt']),
-  tour('baglar', 'akis', 'Bağlantılar ve kritik yol', 'Bir iş kayınca neyin kaydığını ve hangi işin projeyi geciktirdiğini okuyun.', 2, ['gantt'], ['Bağlantı', 'Kritik yol']),
-  tour('is-yuku', 'akis', 'Kendi iş yükünüzü izleme', 'Bu haftayı ve yaklaşan yoğunluğu önceden görün.', 1, ['ozet', 'takvim'], ['Bu hafta', 'Gelecek haftalar']),
+  tour('gorev-acma', 'akis', 'Görev oluşturma', 'Yeni görev penceresini alan alan tanıyın; kısaltmalarla hızlı yazın.', 2, ['veri'], ['Pencere', 'Plan ayrıntısı'], ['gorev']),
+  tour('gorev-yurutme', 'akis', 'Görevi yürütme ve bitirme', 'Başlatın, ilerlemeyi yazın, tamamlayın; gerekirse yeni termin isteyin.', 2, ['veri'], ['Görev penceresi', 'Termin isteği'], ['guncelleme', 'tarih']),
+  tour('atama', 'akis', 'İş atama ve uyum', 'Doğru kişiyi bulun, atama sonrası bildirimleri ve talepleri izleyin.', 2, ['kisi', 'talepler'], ['Kişi seçme', 'Talepler'], ['talepler']),
+  tour('proje-plani', 'akis', 'Bir projeyi planlama', 'Projeyi açın, iş paketlerini kurun, tarihleri Gantt’ta yerleştirin.', 3, ['wbs', 'yapi', 'gantt'], ['Proje', 'Yapı', 'Gantt'], ['wbs', 'yapi']),
+  tour('baglar', 'akis', 'Bağlantılar ve kritik yol', 'Bir iş uzayınca hangi işlerin etkilendiğini, hangisinin projeyi geciktirdiğini okuyun.', 2, ['gantt'], ['Bağlantı', 'Kritik yol']),
+  tour('is-yuku', 'akis', 'Kendi iş yükünüzü izleme', 'Bu haftayı ve yaklaşan yoğunluğu önceden görün.', 1, ['ozet', 'takvim'], ['Bu hafta', 'Gelecek haftalar'], ['ozet', 'takvim']),
   tour('ekip-dengesi', 'akis', 'Ekip yükünü dengeleme', 'Kimin yükünün arttığını görün, işi kaydırmadan önce sonucu deneyin.', 2, ['kisi', DECISION_VIEW], ['Yük haritası', 'Öngörü']),
-  tour('bilgin-soru', 'akis', 'Bilgin’e iyi soru sorma', 'Soruyu netleştirin, yanıtın kaynağını açın ve denetleyin.', 2, ['bilgin'], ['Soru', 'Yanıt']),
-  tour('sesle-yazma', 'akis', 'Konuşarak yazma', 'Konuşun, metni düzeltin, hazır olunca siz gönderin.', 1, ['bilgin'], ['Sesle yazma'], { needs: ['speech'] }),
+  tour('bilgin-soru', 'akis', 'Bilgin’e iyi soru sorma', 'Soruyu netleştirin, yanıtın kaynağını açın ve denetleyin.', 2, ['bilgin'], ['Soru', 'Yanıt'], ['bilgin', 'kaynaklar']),
+  tour('sesle-yazma', 'akis', 'Konuşarak yazma', 'Konuşun, metni düzeltin, hazır olunca siz gönderin.', 1, ['bilgin'], ['Sesle yazma']),
   tour('gorunum', 'akis', 'Rota’yı kendinize göre kurma', 'Tema, yazı boyutu, sayfa düzeni ve açılış sayfası.', 1, ['ayarlar'], ['Görünüm', 'Düzen']),
 
   tour('ozet', 'sayfa', 'Ana sayfa', 'Kapsamı seçin, sayıların arkasındaki işleri açın, bileşenleri düzenleyin.', 2, ['ozet'], ['Kapsam', 'Sayılar', 'Bileşenler']),
@@ -39,7 +39,15 @@ export const TOURS = Object.freeze([
   tour('ayarlar', 'sayfa', 'Ayarlar', 'Görünüm, düzen, başlangıç ve görev tercihleri nerede durur?', 1, ['ayarlar'], ['Bölümler'])
 ]);
 
-/** Düzeye göre önerilen sıra. Öneridir: listede olmayan tur da açılabiliyorsa bütün turlar arasında durur. */
+export const findTour = (id) => TOURS.find((item) => item.id === id) ?? null;
+
+/** Sayfanın kendi turları; ilki sayfanın bütününü, ötekiler bir bölümünü anlatır. */
+export const pageTours = (view) => TOURS.filter(({ kind, views }) => kind === 'sayfa' && views[0] === view);
+
+/** Turun bütün sayfalarını bu oturum açabiliyor mu? Yalnız listeyi belirler, erişim vermez. */
+export const tourOpens = (item, canOpen) => item.views.every(canOpen);
+
+/** Kitleye göre önerilen sıra. Öneridir: listede olmayan tur da bütün turlar arasında durur. */
 export const JOURNEYS = Object.freeze({
   member: ['tanisma', 'gorev-acma', 'liste', 'gorev-yurutme', 'is-yuku', 'bilgin-soru', 'gorunum'],
   lead: ['tanisma', 'ozet', 'liste', 'atama', 'ekip', 'ekip-dengesi', 'talepler', 'bilgin-soru'],
@@ -48,3 +56,8 @@ export const JOURNEYS = Object.freeze({
   sector: ['tanisma', 'ozet', 'yonetici-raporu', 'raporlar', 'karar', 'bilgin-soru'],
   projectLead: ['projeler', 'proje-plani', 'gantt', 'baglar', 'yapi']
 });
+
+/** Önerilen turlar: düzeyin sırası, ardından varsa proje sorumluluğununki; ortak tur bir kez. */
+export function journeyOf(audiences) {
+  return [...new Set(audiences.flatMap((id) => JOURNEYS[id] ?? []))].map(findTour);
+}

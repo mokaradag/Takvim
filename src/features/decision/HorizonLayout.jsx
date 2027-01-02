@@ -31,8 +31,8 @@ function LaneMenu({ lanes, chosen, offered, onChange }) {
   useDismissableMenu(ref, trigger);
   return (
     <details className="lane-menu" ref={ref}>
-      <summary ref={trigger} className="btn ghost sm"><Icons.Layers size={13} aria-hidden="true" />Katmanlar</summary>
-      <div role="group" aria-label="Çizimin katmanları">
+      <summary ref={trigger} data-tour="karar.katman" className="btn ghost sm"><Icons.Layers size={13} aria-hidden="true" />Katmanlar</summary>
+      <div data-tour="karar.katmanlar" role="group" aria-label="Çizimin katmanları">
         {LANES.filter(([id]) => offered.includes(id)).map(([id, label]) => (
           <label key={id}>
             <input type="checkbox" checked={lanes.includes(id)} disabled={id === 'open'} onChange={() => onChange((lanes.includes(id) ? lanes.filter((item) => item !== id) : [...lanes, id]).join(','))} />{label}
@@ -207,20 +207,20 @@ export function HorizonLayout({ scope, data, area, areas, onArea, arrival, catal
     <div className={`course-page is-${area}`}>
       <StickyTop>
         {scope}
-        <header className="course-head">
+        <header className="course-head" data-tour="karar.baslik">
           <h2>{answer}</h2>
-          {areas.length > 1 && <Segmented label="Görünüm" value={area} onChange={onArea} options={AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => [id, label, Icons[MODE_ICONS[id]]])} />}
+          {areas.length > 1 && <Segmented label="Görünüm" mark="karar.alan" value={area} onChange={onArea} options={AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => [id, label, Icons[MODE_ICONS[id]]])} />}
         </header>
       </StickyTop>
       <DecisionHost data={data}>
         {details.length > 0 && (
-          <div className="course-answers">
+          <div className="course-answers" data-tour="karar.yanitlar">
             {details.map(([icon, text]) => { const Icon = Icons[icon]; return <p key={icon}><Icon size={15} aria-hidden="true" />{text}</p>; })}
           </div>
         )}
         {(recorded || area === 'balance') && (
           <div className={`course-main${side ? ' has-side' : ''}`}>
-            <div className="course-surface">
+            <div className="course-surface" data-tour="karar.cizim">
               {area === 'balance' ? <BalancePart balance={data.balance}><BalanceCanvas proposed={proposed} /></BalancePart> : <FlowCanvas mode={area} lanes={drawn} onPast={setPast} />}
               <footer>
                 <Legend items={area === 'balance' && !solved ? [] : legendOf(area, drawn, data, past)} />

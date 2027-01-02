@@ -89,6 +89,7 @@ export function TaskWindow({
       {!docked && <div className="drawer-backdrop" onClick={onDismiss} />}
       <div
         ref={windowRef}
+        data-tour="gorev"
         className={`task-window is-${layout}`}
         role={docked ? 'region' : 'dialog'}
         aria-modal={docked ? undefined : 'true'}

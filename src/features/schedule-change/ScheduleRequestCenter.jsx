@@ -132,6 +132,7 @@ export function ScheduleRequestCenter({ onNavigate, onDetailChange, hidden = fal
         <button
           ref={toggleRef}
           className="icon-btn schedule-request-toggle"
+          data-tour="ust.bildirim"
           type="button"
           aria-label={`${unreadCount} okunmamış bildirim, ${pendingCount} kararınızı bekleyen kayıt`}
           aria-expanded={requestCenterOpen}

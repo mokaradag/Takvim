@@ -89,6 +89,7 @@ function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, i
         ref={triggerRef}
         type="button"
         className="rota-composer-options"
+        data-tour="bilgin.secenek"
         data-consent={consent || undefined}
         aria-haspopup="menu"
         aria-expanded={Boolean(anchor)}
@@ -310,7 +311,7 @@ export function AssistantComposer({
         submit();
       }}
     >
-      <div ref={boxRef} className={`rota-assistant-composer-box${disabled ? ' is-disabled' : ''}`} onPointerDown={focusFromBox}>
+      <div ref={boxRef} data-tour="bilgin.yazma" className={`rota-assistant-composer-box${disabled ? ' is-disabled' : ''}`} onPointerDown={focusFromBox}>
         <label className="sr-only" htmlFor={inputId}>Bilgin’e iletiniz</label>
         <textarea
           key={draftKey}
@@ -361,7 +362,7 @@ export function AssistantComposer({
                 <span className="sr-only">Durdur</span>
               </button>
             ) : (
-              <button type="submit" className="rota-assistant-send" disabled={!canSubmit} aria-label="Gönder" title="Gönder (Enter)">
+              <button type="submit" className="rota-assistant-send" data-tour="bilgin.gonder" disabled={!canSubmit} aria-label="Gönder" title="Gönder (Enter)">
                 <Icons.ArrowUp size={17} aria-hidden="true" />
               </button>
             )}

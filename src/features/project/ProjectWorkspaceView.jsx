@@ -81,7 +81,7 @@ function Projects({ tree, listView, onListViewChange, onNavigate }) {
           onOpen={selectWorkspace}
           onOpenNode={openNode}
           action={(
-            <button type="button" className="btn primary" onClick={() => setCreating(true)} disabled={!canCreateProjects} title={canCreateProjects ? 'Kurumsal listede olmayan bir proje tanımlayın' : 'Bu oturumda proje oluşturma yetkiniz bulunmuyor.'}>
+            <button type="button" className="btn primary" data-tour="proje.yeni" onClick={() => setCreating(true)} disabled={!canCreateProjects} title={canCreateProjects ? 'Kurumsal listede olmayan bir proje tanımlayın' : 'Bu oturumda proje oluşturma yetkiniz bulunmuyor.'}>
               <Icons.Plus size={14} aria-hidden="true" /> Yeni proje
             </button>
           )}

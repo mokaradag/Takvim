@@ -66,12 +66,14 @@ export function ReportsView({ activityView, layout = '', onLayoutChange, widgetS
     <div className="reports-module" data-report-tab={tab}>
       <StickyTop>
         <div className="report-bar">
-          <div className="request-tabs" role="tablist" aria-label="Rapor türü" ref={tabsRef}>
+          <div className="request-tabs" data-tour="rapor.sekmeler" role="tablist" aria-label="Rapor türü" ref={tabsRef}>
             {REPORT_TABS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 role="tab"
+                data-tour="rapor.sekme"
+                data-tour-key={item.id}
                 id={`report-tab-${item.id}`}
                 aria-controls={`report-panel-${item.id}`}
                 aria-selected={tab === item.id}
@@ -126,7 +128,7 @@ function ReportHead({ page, onPageChange }) {
   const unplanned = tasks.filter((task) => !task.plannedFinish).length;
   return (
     <>
-      <div>
+      <div data-tour="rapor.baslik">
         <h2>{reportHeadline(tasks, today, scope, historyMissing)}</h2>
         <p>
           {tasks.length} görev, {projects} proje
@@ -143,13 +145,15 @@ function ReportHead({ page, onPageChange }) {
           {unplanned > 0 && ` · ${unplanned} görevin planlanan bitişi yok, özet ve plan eğrisi karşılaştırmasına girmedi`}
         </p>
       </div>
-      <div className="seg" role="group" aria-label="Rapor sayfası">
+      <div className="seg" data-tour="rapor.sayfa" role="group" aria-label="Rapor sayfası">
         {REPORT_PAGES.map((item) => {
           const Icon = Icons[item.icon];
           return (
             <button
               key={item.id}
               type="button"
+              data-tour="secenek"
+              data-tour-key={item.id}
               className={page === item.id ? 'active' : ''}
               aria-pressed={page === item.id}
               onClick={() => onPageChange(item.id)}

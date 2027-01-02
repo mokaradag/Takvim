@@ -19,7 +19,7 @@ function InboxRow({ row, current, onOpen, moment = row.createdAt, time = request
   const sent = dateTime(row.createdAt);
   return (
     <li>
-      <button type="button" className="request-row" data-unread={row.unread || undefined} aria-current={current || undefined} onClick={(event) => onOpen(row, event.currentTarget)}>
+      <button type="button" data-tour="talep.satir" className="request-row" data-unread={row.unread || undefined} aria-current={current || undefined} onClick={(event) => onOpen(row, event.currentTarget)}>
         {row.own && Mark ? <span className="request-mark" aria-hidden="true"><Mark size={16} /></span> : <Avatar name={row.actorName || 'Bilinmeyen'} employeeNo={row.actorSicil} lookupPerson={false} size="md" />}
         <span>
           <b>{row.own ? row.taskTitle : row.actorName || '—'}</b>
@@ -125,7 +125,7 @@ const CELLS = {
   status: ({ row, open, decide, busy }) => (
     <td>
       {row.quick.length > 0 && !open ? (
-        <span className="request-quick">
+        <span className="request-quick" data-tour="talep.karar">
           {row.quick.map((option) => (
             <button key={option.decision} type="button" className={`btn sm${option.primary ? ' primary' : ''}`} disabled={busy}
               aria-label={`${option.label}: ${row.taskTitle}`} onClick={() => decide(row, option)}>{option.label}</button>

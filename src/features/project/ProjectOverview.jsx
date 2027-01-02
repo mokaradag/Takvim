@@ -61,7 +61,7 @@ export function ProjectOverview({ active = true, row: current, onOpenNode }) {
 
   return (
     <div className="project-overview" ref={(element) => { root.current = element?.closest('.project-panel, .project-focus > section') || null; }}>
-      <dl>
+      <dl data-tour="proje.sayilar">
         <Count label="Açık" title="Açık görevler" items={open} find={pick(isOpen)} />
         <Count label="Geciken" title="Geciken görevler" items={row.lateTasks} find={pick((task, model) => getStatus(task, model.today).id === 'overdue')} late />
         {row.critical == null
@@ -75,7 +75,7 @@ export function ProjectOverview({ active = true, row: current, onOpenNode }) {
       </dl>
       {row.partial && <p className="project-note"><Icons.Lock size={13} aria-hidden="true" /> Bu projede yalnızca size açık görevler sayılır.</p>}
       <div className="project-columns">
-        <section aria-labelledby="project-branches">
+        <section data-tour="proje.dallar" aria-labelledby="project-branches">
           <h3 id="project-branches"><Icons.Hierarchy size={15} className="tone-violet" aria-hidden="true" /> Ana dallar</h3>
           {branches.length ? (
             <ul className="project-branches">
@@ -94,7 +94,7 @@ export function ProjectOverview({ active = true, row: current, onOpenNode }) {
             </ul>
           ) : <p className="project-empty">Bu projede iş dağılım ağacı yok.</p>}
         </section>
-        <section aria-labelledby="project-upcoming">
+        <section data-tour="proje.yaklasan" aria-labelledby="project-upcoming">
           <h3 id="project-upcoming"><Icons.Target size={15} className="tone-teal" aria-hidden="true" /> Yaklaşan teslimler</h3>
           {upcoming.length ? (
             <ul className="project-upcoming">

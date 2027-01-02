@@ -31,7 +31,7 @@ export function CalendarDayPopover({ day, title, note, spans, view, todayKey, an
   };
   return (
     <AnchoredPopover key={day} anchor={anchor} label={`${title} işleri`} className="cal-day-pop" onClose={onClose}>
-      <header><b>{title}</b><span>{spans.length} iş{note && ` · ${note}`}</span><button ref={closeButton} type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={15} aria-hidden="true" /></button></header>
+      <header><b>{title}</b><span>{spans.length} iş{note && ` · ${note}`}</span><button ref={closeButton} type="button" className="icon-btn" data-tour="pencere.kapat" aria-label="Kapat" onClick={onClose}><Icons.Close size={15} aria-hidden="true" /></button></header>
       {error && <p className="cal-day-error" role="alert">{error}</p>}
       <ul ref={attachList}>
         <GrowingList rootRef={root} items={spans}>{({ task, start, finish }) => (

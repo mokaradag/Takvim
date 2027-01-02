@@ -12,7 +12,7 @@ import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
-import { anchorVisible, measureNaturalRect } from './overlayMeasurement.js';
+import { anchorVisible, measureNaturalRect, overlayViewport } from './overlayMeasurement.js';
 import { OPTION_SEARCH_THRESHOLD, matchesOptionQuery } from './columnFilterSearch.js';
 
 export { OPTION_SEARCH_THRESHOLD, matchesOptionQuery };
@@ -358,7 +358,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
       setPos(clampOverlayToViewport(
         { left: r.left / Z, top: r.top / Z, bottom: r.bottom / Z, width: r.width / Z },
         { width: box ? box.width / Z : 300, height: box ? box.height / Z : 320 },
-        { width: window.innerWidth / Z, height: window.innerHeight / Z }
+        overlayViewport(Z)
       ));
     };
     place();

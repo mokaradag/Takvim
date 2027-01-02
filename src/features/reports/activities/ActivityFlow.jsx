@@ -10,7 +10,7 @@ export function ActivityFlow({ items, todayKey, onOpenHistory }) {
       <h3 id={`activity-day-${day.key}`}>{day.title}</h3>
       <ol>
         {day.items.map((item) => (
-          <li key={item.id} className="activity-row">
+          <li key={item.id} className="activity-row" data-tour="hareket.satir">
             <time dateTime={item.occurredAt}>{activityTime(item.occurredAt)}</time>
             <Avatar name={item.actorName} employeeNo={item.actorId} />
             <div>

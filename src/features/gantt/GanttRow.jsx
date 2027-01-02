@@ -93,8 +93,8 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
   return (
     <>
       {baseline && <i className="gantt-baseline" style={{ left: baseline.x, width: baseline.w }} />}
-      {due != null && <i className={`gantt-due${late ? ' is-late' : ''}`} style={{ left: due }} />}
-      {tail && <i className="gantt-late" style={{ left: tail.x, width: tail.w }} />}
+      {due != null && <i data-tour="gantt.termin" className={`gantt-due${late ? ' is-late' : ''}`} style={{ left: due }} />}
+      {tail && <i data-tour="gantt.gecikme" className="gantt-late" style={{ left: tail.x, width: tail.w }} />}
       {mark && !mark.hidden && (mark.point || mark.w > 0) && (
         <Tooltip
           asChild
@@ -105,6 +105,7 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
           content={<GanttTaskTip task={task} schedule={schedule} snapshot={snapshot} place={place} />}
         >
           <span
+            data-tour={critical ? 'gantt.cubuk gantt.kritik' : 'gantt.cubuk'}
             className={`${mark.point ? 'gantt-point' : 'gantt-bar'} is-${status}${critical ? ' is-critical' : ''}${editable ? ' is-editable' : ''}${draft ? ' is-origin' : ''}`}
             style={mark.point ? { left: mark.x } : { left: mark.x, width: Math.max(2, mark.w) }}
             data-grip={editable ? 'whole' : undefined}
@@ -148,7 +149,7 @@ function BranchMarks({ row, chart }) {
   return (
     <>
       <Tooltip asChild delay={260} title={row.branch.name} content={<GanttBranchTip summary={summary} />}>
-        <span className="plan-summary" style={{ left: x, width: w }}><i style={{ width: `${summary.fill ?? summary.progress ?? 0}%` }} /></span>
+        <span className="plan-summary" data-tour="gantt.ozet" style={{ left: x, width: w }}><i style={{ width: `${summary.fill ?? summary.progress ?? 0}%` }} /></span>
       </Tooltip>
       {!row.open && chart.layout.labels && <Label axis={chart.axis} from={x + w} back={x}>{summary.total} görev{progressText(summary)}</Label>}
     </>
@@ -169,6 +170,7 @@ export const GanttRow = memo(function GanttRow({ row, position, domId, chart, sc
       role="row"
       id={domId}
       className={className}
+      data-tour={task ? 'gantt.satir' : 'gantt.dal'}
       data-row={row.id}
       aria-rowindex={position}
       aria-level={row.depth + 1}
@@ -176,10 +178,10 @@ export const GanttRow = memo(function GanttRow({ row, position, domId, chart, sc
       aria-selected={task ? selected : undefined}
     >
       <div className="gantt-table" role="none" style={{ width: tableWidth, gridTemplateColumns: template }}>
-        <div role="gridcell" className="gantt-name" style={{ paddingLeft: row.depth * 14 + (task ? 6 : 0) }}>
+        <div role="gridcell" data-tour="gantt.ad" className="gantt-name" style={{ paddingLeft: row.depth * 14 + (task ? 6 : 0) }}>
           {branch && (row.leaf
             ? <span className="plan-fold" />
-            : <button type="button" tabIndex={-1} className="plan-fold" data-fold={row.id} aria-label={`${branch.name} dalını ${row.open ? 'kapat' : 'aç'}`}><Icons.ChevronDown size={14} aria-hidden="true" /></button>)}
+            : <button type="button" tabIndex={-1} className="plan-fold" data-tour="gantt.katla" data-fold={row.id} aria-label={`${branch.name} dalını ${row.open ? 'kapat' : 'aç'}`}><Icons.ChevronDown size={14} aria-hidden="true" /></button>)}
           {task && <StatusIcon id={status.id} size={14} />}
           {branch?.kind === 'person' && <Avatar name={branch.name} person={branch.assignee.person} lookupPerson={false} size="sm" />}
           {branch?.kind === 'project' && <i className="gantt-project" style={{ background: projectColorVar(branch.name) }} />}
@@ -192,7 +194,7 @@ export const GanttRow = memo(function GanttRow({ row, position, domId, chart, sc
           </div>
         ))}
         <div role="gridcell" className="gantt-row-menu">
-          {task && <button type="button" tabIndex={-1} className="plan-more" data-menu aria-label={`${task.task} eylemleri`} aria-haspopup="menu"><Icons.More size={16} aria-hidden="true" /></button>}
+          {task && <button type="button" tabIndex={-1} className="plan-more" data-tour="gantt.islem" data-menu aria-label={`${task.task} eylemleri`} aria-haspopup="menu"><Icons.More size={16} aria-hidden="true" /></button>}
         </div>
       </div>
       <div

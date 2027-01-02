@@ -54,7 +54,7 @@ import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
 import { StudioDownload } from './StudioDownload.jsx';
-import StudioLazyPanel from '../../../reports/StudioLazyPanel.jsx';
+import LazyPanel from '../../../../components/LazyPanel.jsx';
 import { StudioLoading } from '../../../reports/StudioOpening.jsx';
 
 // ProseMirror düzenleyicisi yalnızca Düzenle aşamasına girildiğinde yüklenir (Raporlar ve diğer sayfalar etkilenmez).
@@ -2167,7 +2167,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
           onResume={(event) => goTo('duzenle', event?.currentTarget)} />
           : <StudioGenerating generation={generation} onCancel={cancelGeneration} layout={progressLayout} />}
       </StudioDraft>}
-      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !verifyingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
+      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !verifyingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><LazyPanel className="studio-panel" errorClassName="row studio-loading" load={loadStudioWorkspace}
         fallback={<StudioLoading inline label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', arriving: arrivedDraft === draft.kimlik, workshop, outlineOverlay, panelDrawer: room.includes('panel-cekmece'), draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
@@ -2212,7 +2212,7 @@ export function Banner({ tone = 'bilgi', title, children, action = null, onClose
 
 function StudioState({ icon, title, text, onRetry }) {
   const Icon = Icons[icon] ?? Icons.Info;
-  return <section className="ers-root ers-empty-state">
+  return <section className="ers-root ers-empty-state" data-tour="sayfa.kapali">
     <div className="ers-empty-card">
       <span className="ers-empty-icon" aria-hidden="true"><Icon size={22} /></span>
       <h2>{title}</h2>

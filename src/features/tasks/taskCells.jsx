@@ -16,7 +16,7 @@ function TitleCell({ task, showProject, onOpen }) {
       <div className="row" style={{ gap: 6 }}>
         {task.milestone && <Icons.Diamond size={10} style={{ color: projectColorVar(task.proje) }} />}
         {/* Başlık odaklanabilir bir düğmedir: görev, satıra tıklamadan klavyeyle de açılır. */}
-        <button type="button" data-tour="satir.ad" className="tasks-open" onClick={(event) => { event.stopPropagation(); onOpen(task); }}>{task.task}</button>
+        <button type="button" data-tour="satir.ad" data-tour-open="" className="tasks-open" onClick={(event) => { event.stopPropagation(); onOpen(task); }}>{task.task}</button>
         {/* Seri şablonu kuralı taşır; yinelemeler şablona bağlıdır. */}
         {task.recurrence && (
           <span className="recurrence-badge" title={describeRecurrenceRule(task.recurrence)}>

@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
-const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
+const { default: LazyPanel } = await import('../src/components/LazyPanel.jsx');
 const { default: StudioWorkspace } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
 const { ProjectTable } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
 const { RICH_TEXT_SCHEMA, richTextNarrativeKey, richTextSectionKey } = await import('../src/domain/ai/report/reportRichText.js');
@@ -38,7 +38,7 @@ test('Stüdyo parçası yüklenemezse çevre gezinme çalışır ve yeniden dene
     const [label, setLabel] = React.useState('Performans');
     return React.createElement(React.Fragment, null,
       React.createElement('button', { onClick: () => setLabel('Görev Hareketleri') }, label),
-      React.createElement(StudioLazyPanel, { load, fallback, errorTitle: 'Stüdyo yüklenemedi' })
+      React.createElement(LazyPanel, { load, fallback, errorTitle: 'Stüdyo yüklenemedi' })
     );
   }
   // React geliştirme paketi, sınırda yakalanan beklenen yükleme hatasını da kaydeder.

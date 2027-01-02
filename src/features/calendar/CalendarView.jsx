@@ -90,7 +90,7 @@ export function CalendarView({ suspended = false, t = {}, setTweak, monthRef }) 
   return (
     <div className="plan-page calendar-view">
       <div className="plan-toolbar calendar-toolbar">
-        <div className="calendar-navigation">
+        <div className="calendar-navigation" data-tour="takvim.gezin">
           <button type="button" className="icon-btn" onClick={() => go(-1)} aria-label="Önceki ay" title="Önceki ay (←)"><Icons.ChevronLeft size={16} /></button>
           <button type="button" className="icon-btn" onClick={() => go(1)} aria-label="Sonraki ay" title="Sonraki ay (→)"><Icons.ChevronRight size={16} /></button>
           <select className="cal-mp-select" value={month.getMonth()} onChange={(event) => setMonth(new Date(month.getFullYear(), Number(event.target.value), 1))} aria-label="Ay">
@@ -99,7 +99,7 @@ export function CalendarView({ suspended = false, t = {}, setTweak, monthRef }) 
           <select className="cal-mp-select" value={month.getFullYear()} onChange={(event) => setMonth(new Date(Number(event.target.value), month.getMonth(), 1))} aria-label="Yıl">
             {yearOptions(today.getFullYear(), month.getFullYear()).map((year) => <option key={year} value={year}>{year}</option>)}
           </select>
-          <button ref={jumpAnchorRef} type="button" className="btn sm" onClick={() => setJumpOpen((open) => !open)} aria-haspopup="dialog" aria-expanded={jumpOpen}>
+          <button ref={jumpAnchorRef} type="button" data-tour="takvim.git" className="btn sm" onClick={() => setJumpOpen((open) => !open)} aria-haspopup="dialog" aria-expanded={jumpOpen}>
             <Icons.Calendar size={14} className="tone-blue" aria-hidden="true" /> Tarihe git
           </button>
           <button ref={jumpNextRef} type="button" className="btn sm" onClick={() => setMonth(monthOf(today))}>Bugün</button>
@@ -115,7 +115,7 @@ export function CalendarView({ suspended = false, t = {}, setTweak, monthRef }) 
         {undated > 0 && <span className="calendar-undated">{undated} görevin {UNDATED[view]} yok</span>}
         <span className="plan-toolbar-gap" />
         <PlanViewSwitch views={CALENDAR_VIEWS} view={view} onViewChange={(value) => setTweak?.('calendarView', value)} label="Takvim düzeni" />
-        <button type="button" className="icon-btn" aria-pressed={large} aria-label="Büyük gün kutuları" title="Büyük gün kutuları" onClick={() => setTweak?.('calLarge', !large)}>{large ? <Icons.Minimize size={15} className="tone-blue" /> : <Icons.Maximize size={15} className="tone-blue" />}</button>
+        <button type="button" className="icon-btn" data-tour="takvim.buyut" aria-pressed={large} aria-label="Büyük gün kutuları" title="Büyük gün kutuları" onClick={() => setTweak?.('calLarge', !large)}>{large ? <Icons.Minimize size={15} className="tone-blue" /> : <Icons.Maximize size={15} className="tone-blue" />}</button>
         <InfoButton title="Takvim">
           <p><strong>Termin</strong> ve <strong>Renkli</strong> görevi hedef bitiş gününde gösterir; hedef bitişi yoksa planlanan bitiş kullanılır. <strong>Plan</strong>, işi planlanan başlangıcından bitişine kadar uzatır.</p>
           <p>Güne basınca o günün bütün işleri açılır. Sol ve sağ oklar ayı, yukarı ve aşağı oklar işi değiştirir.</p>

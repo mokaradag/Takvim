@@ -17,6 +17,7 @@ import {
 } from './datePickerCalendar.js';
 import { Icons } from './icons';
 import { FOCUSABLE_SELECTOR, PopoversSuspended } from '../hooks/useModalFocusTrap.js';
+import { overlayViewport } from './overlayMeasurement.js';
 import { computePopoverPlacement } from './searchableSelectPlacement.js';
 
 /**
@@ -115,7 +116,7 @@ export function DateInput({
         left: rect.left / scale,
         width: rect.width / scale
       },
-      { width: window.innerWidth / scale, height: window.innerHeight / scale }
+      overlayViewport(scale)
     ));
   }, []);
 

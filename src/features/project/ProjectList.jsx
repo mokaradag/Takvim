@@ -42,7 +42,7 @@ function ProjectName({ row, showCode = true, onOpen }) {
   const { project } = row;
   return (
     <Tooltip asChild delay={420} title={project.name} content={<ProjectTip row={row} />}>
-      <button type="button" className="project-name" onClick={() => onOpen(project.id)}>
+      <button type="button" data-tour="proje.ad" data-tour-open="kenar.portfoy" className="project-name" onClick={() => onOpen(project.id)}>
         <ProjectColor project={project} />
         {showCode && project.code && <span className="plan-code">{project.code}</span>}
         <b>{project.name}</b>
@@ -100,11 +100,11 @@ function ProjectTable({ view, table, columns: definitions, rows, span, today, em
             </tr>
           )}
           {group.rows.map((row) => (
-            <tr key={row.project.id} className="project-row" onClick={openFromRow(onOpen, row.project.id)}>
+            <tr key={row.project.id} data-tour="proje.satir" className="project-row" onClick={openFromRow(onOpen, row.project.id)}>
               {columns.map(({ key, align }) => {
                 if (key === 'name') return <th key={key} scope="row"><ProjectName row={row} showCode={grouped} onOpen={onOpen} /></th>;
                 if (strip && key === 'finish') return <td key={key} className="project-span"><span className="sr-only">{dateRange(row.start, row.finish)}</span><div>{lines}{span && <PlanSpan span={span} figures={row} today={today} />}</div></td>;
-                return <td key={key} data-align={align} className={`is-${key}`}>{CELLS[key] ? CELLS[key](row) : row[key]}</td>;
+                return <td key={key} data-tour="proje.deger" data-tour-key={key} data-align={align} className={`is-${key}`}>{CELLS[key] ? CELLS[key](row) : row[key]}</td>;
               })}
             </tr>
           ))}
@@ -135,7 +135,7 @@ function ProjectPicks({ rows, activeId, emptyText, onSelect, onOpen, onOpenNode 
         <section aria-label={active.project.name}>
           <header>
             <h2><span className="plan-code">{active.project.code}</span> {active.project.name}</h2>
-            <button type="button" className="btn primary" onClick={() => onOpen(active.project.id)}><Icons.ArrowRight size={14} aria-hidden="true" /> Projeyi aç</button>
+            <button type="button" data-tour="proje.ad" data-tour-open="kenar.portfoy" className="btn primary" onClick={() => onOpen(active.project.id)}><Icons.ArrowRight size={14} aria-hidden="true" /> Projeyi aç</button>
           </header>
           <ProjectOverview key={active.project.id} row={active} onOpenNode={(nodeId) => onOpenNode(active.project.id, nodeId)} />
         </section>
@@ -193,13 +193,13 @@ export function ProjectList({ rows, todayKey, view: preference, onViewChange, on
   return (
     <div className="plan-page">
       <div className="plan-toolbar">
-        <label className="topbar-search">
+        <label className="topbar-search" data-tour="proje.ara">
           <Icons.Search size={14} aria-hidden="true" />
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Proje, kod veya sorumlu" aria-label="Proje ara" />
           {search && <button type="button" className="icon-btn" aria-label="Aramayı temizle" onClick={() => setSearch('')}><Icons.Close size={11} /></button>}
         </label>
-        <div className="project-type-select"><SearchableSelect value={type} options={typeOptions} onChange={setTypeCode} ariaLabel="Proje türü" searchPlaceholder="Tür ara" compact /></div>
-        {archivedCount > 0 && <button type="button" className="quick-filter" aria-pressed={archived} title="Tamamlanan ve kapatılan projeler" onClick={() => setArchived((value) => !value)}><Icons.Check size={13} className="tone-teal" aria-hidden="true" /> Tamamlananlar <span className="tabular">{archivedCount}</span></button>}
+        <div className="project-type-select" data-tour="proje.tur"><SearchableSelect value={type} options={typeOptions} onChange={setTypeCode} ariaLabel="Proje türü" searchPlaceholder="Tür ara" compact /></div>
+        {archivedCount > 0 && <button type="button" className="quick-filter" data-tour="proje.biten" aria-pressed={archived} title="Tamamlanan ve kapatılan projeler" onClick={() => setArchived((value) => !value)}><Icons.Check size={13} className="tone-teal" aria-hidden="true" /> Tamamlananlar <span className="tabular">{archivedCount}</span></button>}
         <span className="plan-toolbar-gap" />
         <PlanViewSwitch view={view} onViewChange={onViewChange} label="Projeler düzeni" />
         {action}
@@ -207,8 +207,8 @@ export function ProjectList({ rows, todayKey, view: preference, onViewChange, on
       <div className="plan-sheet project-sheet">
         {view === 'odak'
           ? <ProjectPicks rows={shown} activeId={activeId} emptyText={emptyText} onSelect={setActiveId} onOpen={onOpen} onOpenNode={onOpenNode} />
-          : <div className="project-scroll" tabIndex={-1}><ProjectTable view={view} table={table} columns={columns} rows={shown} span={span} today={today} emptyText={emptyText} onOpen={onOpen} /></div>}
-        <footer className="plan-footline">
+          : <div className="project-scroll" data-tour="proje.liste" tabIndex={-1}><ProjectTable view={view} table={table} columns={columns} rows={shown} span={span} today={today} emptyText={emptyText} onOpen={onOpen} /></div>}
+        <footer className="plan-footline" data-tour="proje.toplam">
           <span><b>{table.rows.length}</b> proje</span>
           <span><b>{sum('open')}</b> açık görev</span>
           <span className={sum('late') ? 'is-late' : undefined}><b>{sum('late')}</b> geciken</span>

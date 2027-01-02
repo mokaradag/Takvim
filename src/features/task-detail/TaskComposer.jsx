@@ -194,7 +194,7 @@ export function TaskComposer({
 
   const fields = {
     project: (
-      <ComposerField label="Proje">
+      <ComposerField mark="gorev.proje" label="Proje">
         <SearchableSelect
           value={task.projectId || ''}
           options={projectOptions}
@@ -209,14 +209,14 @@ export function TaskComposer({
     ),
     due: (
       <>
-        <ComposerField label="Termin">
+        <ComposerField mark="gorev.termin" label="Termin">
           <DateInput key={dateRevision}
             value={task.targetFinish || ''}
             onChange={(value) => save({ targetFinish: value || null })}
             ariaLabel="Termin"
             allowEmpty={!selfOnly}
           />
-          <div className="composer-due" role="group" aria-label="Termin kısayolları">
+          <div className="composer-due" data-tour="gorev.terminkisa" role="group" aria-label="Termin kısayolları">
             {dueShortcuts(todayKey).map((shortcut) => (
               <button
                 key={shortcut.label}
@@ -234,7 +234,7 @@ export function TaskComposer({
       </>
     ),
     people: (
-      <ComposerField label="Sorumlular">
+      <ComposerField mark="gorev.kisi" label="Sorumlular">
         <div ref={peopleSectionRef} style={{ display: 'contents' }}>
           <ComposerPeople
             assignees={selectedAssignees}
@@ -264,7 +264,7 @@ export function TaskComposer({
       </ComposerField>
     ),
     priority: (
-      <ComposerField label="Öncelik">
+      <ComposerField mark="gorev.oncelik" label="Öncelik">
         <div className="seg" role="group" aria-label="Görev önceliği">
           {Object.values(PRIORITIES).map((option) => (
             <button
@@ -280,9 +280,9 @@ export function TaskComposer({
         </div>
       </ComposerField>
     ),
-    status: <ComposerField label="Durum"><StatusControl task={task} onChange={save} /></ComposerField>,
+    status: <ComposerField mark="gorev.durum" label="Durum"><StatusControl task={task} onChange={save} /></ComposerField>,
     tag: (
-      <ComposerField label="Etiket">
+      <ComposerField mark="gorev.etiket" label="Etiket">
         <TaskTagSelect value={task.keyword} project={selectedProject} tags={projectTags} onChange={(keyword) => save({ keyword })} />
       </ComposerField>
     ),
@@ -297,7 +297,7 @@ export function TaskComposer({
       />
     ),
     milestone: canManageStructure && (
-      <ComposerField label="Kilometre taşı">
+      <ComposerField mark="gorev.tas" label="Kilometre taşı">
         <Switch label="Kilometre taşı" checked={isMilestone(task)} onChange={(next) => save(milestoneTogglePatch(task, next))} />
         <span className="composer-aside">Sıfır süreli dönüm noktası, tek gün.</span>
       </ComposerField>
@@ -326,19 +326,19 @@ export function TaskComposer({
       <div className="composer-backdrop" onClick={() => {
         if (!isSaving && !wbsAction && !changed() && !hasUncommittedDate() && dateValid()) onClose();
       }} />
-      <section ref={dialogRef} className="task-composer" role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={wbsAction ? '' : undefined}>
+      <section ref={dialogRef} data-tour="gorev" className="task-composer" role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={wbsAction ? '' : undefined}>
         <header className="composer-head">
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
-          <div className="composer-view" ref={viewRef}>
+          <div className="composer-view" data-tour="gorev.gorunum" ref={viewRef}>
             {onDefaultPlanDetailsChange && planDetailsOpen !== defaultPlanDetailsOpen && (
               <button type="button" className="btn ghost sm" disabled={isSaving} title="Yeni görevler hep bu görünümle açılsın" onClick={saveDefaultView}><Icons.Pin size={13} aria-hidden="true" /> Varsayılan yap</button>
             )}
             <span className="composer-view-saved" role="status">
               {defaultSaved && planDetailsOpen === defaultPlanDetailsOpen && <><Icons.Check size={13} aria-hidden="true" />Varsayılan görünüm</>}
             </span>
-            <Segmented label="Görev penceresi görünümü" options={TASK_FORM_VIEWS} value={planDetailsOpen} disabled={isSaving} onChange={changeView} />
+            <Segmented label="Görev penceresi görünümü" mark="gorev.bicim" options={TASK_FORM_VIEWS} value={planDetailsOpen} disabled={isSaving} onChange={changeView} />
           </div>
-          <button type="button" className="icon-btn" onClick={dismiss} disabled={isSaving} aria-label="Kapat"><Icons.Close size={16} /></button>
+          <button type="button" className="icon-btn" data-tour="pencere.kapat" onClick={dismiss} disabled={isSaving} aria-label="Kapat"><Icons.Close size={16} /></button>
         </header>
 
         <fieldset className="composer-form" disabled={isSaving}>
@@ -375,7 +375,7 @@ export function TaskComposer({
         <footer className="composer-foot">
           <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
           {planDetailsOpen && <TaskCreatorByline task={task} people={people} fallback={creator} />}
-          <div className="composer-actions">
+          <div className="composer-actions" data-tour="gorev.kaydet">
             <button type="button" className="btn" onClick={() => submit(onCreateNext)} disabled={isSaving}><Icons.ArrowRight size={14} aria-hidden="true" /> Oluştur ve yenisine geç</button>
             <button type="button" className="btn primary" onClick={() => submit(onSave)} disabled={isSaving} aria-busy={isSaving}>
               {isSaving ? <Spinner size={13} /> : <Icons.Plus size={14} />} {isSaving ? 'Kaydediliyor…' : 'Oluştur'}

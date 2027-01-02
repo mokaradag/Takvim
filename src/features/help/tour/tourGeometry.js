@@ -2,6 +2,8 @@
 const LABEL_HEIGHT = 28;
 const ROW = 36;
 const clash = 1e5;
+// Çizgi bundan uzayacaksa etiket, bölgenin içinde işaretin yanına konur.
+const INSIDE = 150;
 const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
 
 /**
@@ -26,11 +28,11 @@ export function markPoint(rect, x, y, region) {
 
 function candidates({ point: [x, y], width }, region, stage) {
   const list = [];
-  const add = (left, top, end) => {
+  const add = (left, top, end, extra = 0) => {
     if (left < stage.left || left + width > stage.right || top < stage.top || top + LABEL_HEIGHT > stage.bottom) return;
     const [dx, dy] = [Math.abs(end[0] - x), Math.abs(end[1] - y)];
     // Eğik çizgi, düz çizgiden pahalıdır.
-    list.push({ left, top, right: left + width, bottom: top + LABEL_HEIGHT, end, cost: Math.hypot(dx, dy) + Math.min(dx, dy) * 1.2 });
+    list.push({ left, top, right: left + width, bottom: top + LABEL_HEIGHT, end, cost: extra + Math.hypot(dx, dy) + Math.min(dx, dy) * 1.2 });
   };
   for (let row = 0; row < 4; row += 1) {
     for (const shift of [0, 16 - width / 2, width / 2 - 16, -40, 40, -84, 84]) {
@@ -44,6 +46,14 @@ function candidates({ point: [x, y], width }, region, stage) {
   for (const shift of [0, -ROW, ROW, -2 * ROW, 2 * ROW]) {
     add(region.right + 30, y + shift - LABEL_HEIGHT / 2, [region.right + 30, y + shift]);
     add(region.left - 30 - width, y + shift - LABEL_HEIGHT / 2, [region.left - 30, y + shift]);
+  }
+  // Yanda duran etiket, işaretin gösterdiği yazıyı örtebilir; altı ve üstü önce denenir.
+  for (const [left, top, end, extra] of [
+    [x - width / 2, y + 24, [x, y + 24], INSIDE], [x - width / 2, y - 24 - LABEL_HEIGHT, [x, y - 24], INSIDE],
+    [x - 24 - width, y - LABEL_HEIGHT / 2, [x - 24, y], INSIDE + 20], [x + 24, y - LABEL_HEIGHT / 2, [x + 24, y], INSIDE + 20]
+  ]) {
+    if (left < region.left || left + width > region.right) continue;
+    add(left, top, end, extra);
   }
   return list.sort((a, b) => a.cost - b.cost);
 }
@@ -69,23 +79,14 @@ function conflict(p, a, q, b) {
 }
 
 /**
- * Etiketleri aydınlık bölgenin çevresine yerleştirir. Etiketler birbirine,
- * çizgilere, bölgeye ve anlatım bandına binmez; çakışmadan sığmayan etiketin
- * yeri `null` döner ve adı anlatımda yazar.
+ * Etiketleri aydınlık bölgenin çevresine, çizgi çok uzayacaksa işaretin yanına
+ * yerleştirir. Etiketler birbirine, çizgilere ve anlatım bandına binmez; çakışmadan
+ * sığmayan etiketin yeri `null` döner ve adı anlatımda yazar.
  *
  * @param {{point: [number, number], width: number}[]} marks
  */
 export function placeLabels(region, marks, stage) {
   const choices = marks.map((mark) => candidates(mark, mark.box ?? region, stage).slice(0, 36));
-  // deneme (keşif): çok noktada açgözlü yerleşim
-  if (marks.length > 4) {
-    const picks = [];
-    marks.forEach((mark, index) => {
-      const near = ({ left, right, top, bottom }) => marks.some(({ point: [x, y] }, other) => other !== index && x > left - 14 && x < right + 14 && y > top - 12 && y < bottom + 12);
-      picks.push(choices[index].find((choice) => !near(choice) && picks.every((pick, i) => !pick || conflict(marks[i].point, pick, mark.point, choice) < clash / 2)) ?? null);
-    });
-    return picks;
-  }
   let best = { cost: Infinity, picks: marks.map(() => null) };
   const search = (index, picks, cost) => {
     if (cost >= best.cost) return;

@@ -14,7 +14,7 @@ const chosen = () => [...document.querySelectorAll('[role="group"]')].map((group
 
 test('Düzen bölümü onaylanan varsayılanları seçili gösterir', () => {
   const view = mountDom(LayoutSettings, { t: TWEAK_DEFAULTS, setTweak() {}, access: EXECUTIVE });
-  assert.deepEqual(chosen(), ['Tarayıcı tam ekranı', 'Levha', 'Ufuk', 'Konu listesi', 'Yan sayfa', 'Başlık satırında', 'Başlık ve menü', 'Çizelge', 'Pano', 'Termin', 'Çizelge', 'Yük haritası', 'Gelen kutusu', 'Akış', 'Belge', 'Yanda zaman çizgisi', 'Metin ve kanıt yan yana']);
+  assert.deepEqual(chosen(), ['Tarayıcı tam ekranı', 'Levha', 'Ufuk', 'Kendi sayfasında', 'Yan sayfa', 'Başlık satırında', 'Başlık ve menü', 'Çizelge', 'Pano', 'Termin', 'Çizelge', 'Yük haritası', 'Gelen kutusu', 'Akış', 'Belge', 'Yanda zaman çizgisi', 'Metin ve kanıt yan yana']);
   for (const group of document.querySelectorAll('[role="group"]')) {
     for (const attribute of ['aria-labelledby', 'aria-describedby']) {
       assert.ok(document.getElementById(group.getAttribute(attribute))?.textContent, attribute);
@@ -26,12 +26,12 @@ test('Düzen bölümü onaylanan varsayılanları seçili gösterir', () => {
 test('her seçim yalnızca kendi görünüm tercihini yazar', () => {
   const written = [];
   const view = mountDom(LayoutSettings, { t: TWEAK_DEFAULTS, setTweak: (...entry) => written.push(entry), access: EXECUTIVE });
-  for (const label of ['Odak görünümü', 'İkisi birlikte', 'Karo', 'Sayfa', 'Soru defteri', 'Pano', 'Soru listesi', 'Sayfanın yanında', 'Ortada pencere', 'Bölünmüş', 'Süzgeç satırında', 'Altta', 'Yalnız başlık', 'Yalnız menü', 'Cetvel', 'Odak', 'Kişi masası', 'Zengin tablo', 'Karar tablosu', 'Defter', 'Atölye', 'Üstte ince şerit', 'Sade kapak', 'Belge üzerinde', 'Tek bölüm']) click(button(label));
+  for (const label of ['Odak görünümü', 'İkisi birlikte', 'Karo', 'Sayfa', 'Soru defteri', 'Pano', 'Sayfanın yanında', 'Ortada pencere', 'Bölünmüş', 'Süzgeç satırında', 'Altta', 'Yalnız başlık', 'Yalnız menü', 'Cetvel', 'Odak', 'Kişi masası', 'Zengin tablo', 'Karar tablosu', 'Defter', 'Atölye', 'Üstte ince şerit', 'Sade kapak', 'Belge üzerinde', 'Tek bölüm']) click(button(label));
   assert.deepEqual(written, [
     ['fullscreenView', 'odak'], ['fullscreenView', 'ikisi'],
     ['widgetStyle', 'karo'], ['widgetStyle', 'sayfa'],
     ['decisionView', 'defter'], ['decisionView', 'pano'],
-    ['guideLayout', 'sorular'], ['guideLayout', 'yanda'],
+    ['guideLayout', 'yanda'],
     ['taskWindow', 'orta'], ['taskWindow', 'bolunmus'],
     ['bulkActions', 'suzgec'], ['bulkActions', 'alt'],
     ['columnOrdering', 'baslik'], ['columnOrdering', 'menu'],
@@ -53,8 +53,12 @@ test('tanınmayan saklı tercih varsayılan görünümle açılır', () => {
   const view = mountDom(LayoutSettings, {
     t: { ...TWEAK_DEFAULTS, fullscreenView: 'kiosk', widgetStyle: 'cam', guideLayout: 'kitap', taskWindow: null, bulkActions: 'ust', columnOrdering: true, planView: 'kapsamli', kanbanView: 'eski', calendarView: 'ay', projectView: 'temel', teamView: 3, requestsView: undefined, activityView: 'liste', decisionView: 'harita', studioView: 'rehber', studioProgress: 'halka', studioReview: false }, setTweak() {}, access: EXECUTIVE,
   });
-  assert.deepEqual(chosen(), ['Tarayıcı tam ekranı', 'Levha', 'Ufuk', 'Konu listesi', 'Yan sayfa', 'Başlık satırında', 'Başlık ve menü', 'Çizelge', 'Pano', 'Termin', 'Çizelge', 'Yük haritası', 'Gelen kutusu', 'Akış', 'Belge', 'Yanda zaman çizgisi', 'Metin ve kanıt yan yana']);
+  assert.deepEqual(chosen(), ['Tarayıcı tam ekranı', 'Levha', 'Ufuk', 'Kendi sayfasında', 'Yan sayfa', 'Başlık satırında', 'Başlık ve menü', 'Çizelge', 'Pano', 'Termin', 'Çizelge', 'Yük haritası', 'Gelen kutusu', 'Akış', 'Belge', 'Yanda zaman çizgisi', 'Metin ve kanıt yan yana']);
   view.unmount();
+  // Kaldırılan soru listesini seçmiş kişide de varsayılan görünür.
+  const eski = mountDom(LayoutSettings, { t: { ...TWEAK_DEFAULTS, guideLayout: 'sorular' }, setTweak() {}, access: EXECUTIVE });
+  assert.ok(chosen().includes('Kendi sayfasında'));
+  eski.unmount();
 });
 
 test('açamadığı sayfanın düzeni kullanıcıya sorulmaz', () => {

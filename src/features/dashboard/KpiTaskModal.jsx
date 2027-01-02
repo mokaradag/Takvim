@@ -204,20 +204,20 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
   return (
     <div className="schedule-modal-layer kpi-modal-layer" hidden={Boolean(selectedTask)}>
       <button type="button" className="schedule-modal-backdrop" aria-label="Görev listesini kapat" tabIndex={-1} onClick={onClose} />
-      <section onFocusCapture={(event) => { resumeFocusRef.current = event.target; }} ref={dialogRef} className="kpi-task-modal" role="dialog" aria-modal="true" aria-labelledby="kpi-task-title" tabIndex={-1}>
+      <section onFocusCapture={(event) => { resumeFocusRef.current = event.target; }} ref={dialogRef} data-tour="pencere" className="kpi-task-modal" role="dialog" aria-modal="true" aria-labelledby="kpi-task-title" tabIndex={-1}>
         <header className="kpi-task-head">
           <h2 id="kpi-task-title">{title}</h2>
           <p role="status">{narrowed ? `${tasks.length} görevin ${filtered.length} tanesi` : `${tasks.length} görev`}</p>
           {(narrowed || reordered) && <button type="button" className="btn ghost sm" onClick={clearFilters}><Icons.Close size={12} aria-hidden="true" /> Filtreleri Temizle</button>}
-          <label className="kpi-task-search">
+          <label className="kpi-task-search" data-tour="pencere.ara">
             <Icons.Search size={15} aria-hidden="true" />
             <input ref={searchRef} type="search" aria-label="Görev ara" value={filters.search} onChange={(event) => change('search', event.target.value)} placeholder="Görev, proje, sorumlu, etiket" />
           </label>
-          <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
+          <button type="button" className="icon-btn" data-tour="pencere.kapat" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
         <div className="kpi-task-body">
           <TaskBreakdown groups={groups} />
-          <div className="kpi-task-list">
+          <div className="kpi-task-list" data-tour="pencere.liste">
             <div className="kpi-organization-filters"><TaskOrganizationFilterControls organization={organization} /></div>
             {error && <p role="alert" className="schedule-modal-error">{error}</p>}
             <div className="detail-list-scroll">
