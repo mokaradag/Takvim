@@ -36,7 +36,7 @@ export function RequestFilters({ query, change, onClear, fields, placeholder, in
   return (
     <div className="request-controls">
       <div>
-        <label className="topbar-search">
+        <label className="topbar-search" data-tour="talep.ara">
           <Icons.Search size={14} aria-hidden="true" />
           <input type="search" aria-label="Taleplerde ara" value={query.search} placeholder={placeholder} onChange={(event) => change({ search: event.target.value })} />
         </label>
@@ -44,14 +44,14 @@ export function RequestFilters({ query, change, onClear, fields, placeholder, in
           <SearchableSelect key={field.key} compact ariaLabel={field.label} value={query[field.key]} options={field.options} onChange={(value) => change({ [field.key]: value })} />
         ))}
         {!inHeadings && (
-          <button type="button" className={`btn${active ? ' is-active' : ''}`} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+          <button type="button" data-tour="talep.suzgec" className={`btn${active ? ' is-active' : ''}`} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
             <Icons.Filter size={13} aria-hidden="true" />Süzgeçler{active > 0 && <b>{active}</b>}
           </button>
         )}
         {(active > 0 || query.search) && <button type="button" className="btn ghost" onClick={onClear}>Temizle</button>}
       </div>
       {!inHeadings && (
-        <div id={panelId} className="request-fields" hidden={!open}>
+        <div id={panelId} data-tour="talep.alanlar" className="request-fields" hidden={!open}>
           {fields.map((field) => <FilterField key={field.key} field={field} query={query} change={change} />)}
         </div>
       )}

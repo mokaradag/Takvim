@@ -230,6 +230,7 @@ Türkçe ASCII düzenini, teknik tanımlayıcılar özgün yazımını korur.
 | Bilgin yönetim analizi yol haritası (Aşama F–K) | [Yol Haritası](docs/BILGIN-YONETIM-ANALIZI-YOL-HARITASI.md) · [Kabul Matrisi](docs/BILGIN-ANALIZ-KABUL-MATRISI.md) |
 | Bilgin yönetici raporları ve Stüdyo (Aşama 4I) | [Mimari](docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) · [Yol Haritası](docs/BILGIN-4I-UYGULAMA-YOL-HARITASI.md) |
 | Arayüz davranışları | [Arayüz Davranışları](docs/ARAYUZ-DAVRANISLARI.md) · [Biçimlendirme Mimarisi](docs/ARAYUZ-BICIMLENDIRME-MIMARISI.md) |
+| Rehberli tur ekleme ve değiştirme | [Rehberli Turlar](docs/REHBERLI-TURLAR.md) |
 | Arayüz dönüşümü, karar kapıları ve aşamalar | [Birleşik Deneyim Yol Haritası](docs/BIRLESIK-DENEYIM-YOL-HARITASI.md) |
 | SSO ve oturum açılışı | [Keycloak SSO](docs/KEYCLOAK-SSO.md) · [Otomatik Oturum Önyüklemesi](docs/OTOMATIK-KURUMSAL-OTURUM-ONYUKLEMESI.md) |
 | Ters vekil ve üretim yolu | [NGINX Dağıtımı](docs/NGINX-ROTA-ON-EKI.md) |

@@ -96,3 +96,17 @@ test('yazı tipi ölçeği sürüklerken sayfayı değiştirmez, seçim bitince 
     assert.deepEqual([slider.value, slider.closest('label').textContent], ['1', '%100']);
   } finally { view.unmount(); }
 });
+
+test('varsayılanlara dönmek bütün tercihleri geri alır, öğrenme kaydına dokunmaz', (t) => {
+  const written = [];
+  const view = mountDom(SettingsView, { t: { ...TWEAK_DEFAULTS, theme: 'dark', guideLayout: 'yanda', tourProgress: '7~liste.1.t' }, setTweak: (...entry) => written.push(entry) }, { actions: { flushPendingChanges() {} } });
+  t.after(() => view.unmount());
+  const ask = globalThis.confirm;
+  t.after(() => { globalThis.confirm = ask; });
+  globalThis.confirm = () => false;
+  click(button('Varsayılanlara dön'));
+  assert.deepEqual(written, [], 'Vazgeçen kişinin hiçbir tercihi değişmez.');
+  globalThis.confirm = () => true;
+  click(button('Varsayılanlara dön'));
+  assert.deepEqual(written, [[{ ...TWEAK_DEFAULTS, tourProgress: '7~liste.1.t' }]]);
+});

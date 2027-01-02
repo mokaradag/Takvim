@@ -15,6 +15,7 @@ export function PersonDetailDialog({ onClose, ...summary }) {
         ref={dialogRef}
         tabIndex={-1}
         className="person-dialog"
+        data-tour="ekip.ozet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="person-dialog-title"

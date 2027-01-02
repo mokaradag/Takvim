@@ -18,13 +18,13 @@ export function composerPlanFields({
   return {
     dates: <DatesSection {...shared} projects={projects} calendars={calendars} calendar={calendar} warnings={warnings} />,
     wbs: (
-      <ComposerField label="İş paketi">
+      <ComposerField mark="gorev.paket" label="İş paketi">
         <WbsSelect task={task} buttonRef={wbsButtonRef} wbsOptions={wbsOptions} canChooseWbs={canChooseWbs} onChange={onChange} />
         {wbsAtRoot && <p className="composer-note">Görevin ait olduğu iş paketini seçin; seçilmezse kök düzeyde açılır.</p>}
       </ComposerField>
     ),
     progress: !isMilestone(task) && (
-      <ComposerField label="İlerleme">
+      <ComposerField mark="gorev.ilerleme" label="İlerleme">
         <ProgressInput task={task} onChange={onChange} />
       </ComposerField>
     ),

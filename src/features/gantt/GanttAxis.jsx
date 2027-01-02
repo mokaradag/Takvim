@@ -81,7 +81,7 @@ export const GanttAxisGrid = memo(function GanttAxisGrid({ axis, range, todayInd
   return (
     <>
       {marks}
-      {todayIndex >= 0 && todayIndex < days.length && <i className="gantt-today" style={{ left: (todayIndex + 0.5) * zoom }} />}
+      {todayIndex >= 0 && todayIndex < days.length && <i className="gantt-today" data-tour="gantt.bugun" style={{ left: (todayIndex + 0.5) * zoom }} />}
     </>
   );
 });

@@ -21,10 +21,10 @@ import { ReportsView } from '../../features/reports/ReportsView';
 import { ExecutiveReportPage } from '../../features/reports/ExecutiveReportPage.jsx';
 import { DecisionView } from '../../features/decision/DecisionView.jsx';
 import { TeamView } from '../../features/team/TeamView';
-import { GuidePanel, HelpView } from '../../features/help/HelpView';
-import { PageHelp } from '../../features/help/GuideParts.jsx';
+import LazyPanel from '../LazyPanel.jsx';
+import { PageHelp } from '../../features/help/PageHelp.jsx';
+import { GUIDED_PAGES } from '../../features/help/guidePages.js';
 import { resolveGuideLayout } from '../../features/help/guideLayouts.js';
-import { guideTopics, topicOfView } from '../../features/help/guideTopics.js';
 import { SettingsView } from '../../features/settings/SettingsView';
 import { NewTaskButton } from '../../features/task-detail/NewTaskButton.jsx';
 import { TaskDetailOverlay } from '../../features/task-detail/TaskDetailOverlay';
@@ -83,8 +83,10 @@ import { ProjectExportMenu } from './ProjectExportMenu';
 import { ScreenExitButton } from './ScreenExitButton.jsx';
 import { SidebarUserPanel } from './SidebarUserPanel';
 import { readSidebarPreference, writeSidebarPreference } from './sidebarPreference.js';
+import { audiencesOf } from '../../features/help/tour/tourAudience.js';
 import { WelcomeFlow } from './WelcomeFlow';
-import { completeWelcome, readWelcomeState } from './welcomeState.js';
+import { welcomeAreas } from './welcomeAreas.js';
+import { completeWelcome, readWelcomeState, readWelcomeStep, saveWelcomeStep } from './welcomeState.js';
 import { useScreenView } from './useScreenView.js';
 import { DailyBrief } from '../../features/daily-brief/DailyBrief.jsx';
 import { markDailyBriefShown } from '../../features/daily-brief/dailyBrief.js';
@@ -110,6 +112,11 @@ const STUDIO_RUN = Object.freeze({
   ready: { label: 'Rapor taslağı hazır', className: 'is-ready', Icon: Icons.Check },
   failed: { label: 'Rapor oluşturulamadı', className: 'is-failed', Icon: Icons.Alert }
 });
+
+// Rehberin yazıları, çizimleri ve turları yalnızca açılınca iner.
+const loadLearningCenter = () => import('../../features/help/LearningCenter.jsx');
+const loadGuidePanel = () => import('../../features/help/GuidePanel.jsx');
+const loadGuidedTour = () => import('../../features/help/tour/GuidedTour.jsx');
 
 /* Düğmenin yeri paketi inerken de ayrılır; arama alanı sonradan daralmaz. */
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), {
@@ -142,7 +149,7 @@ export default function AppShell() {
     selectWorkspace
   } = workspace;
   const currentUser = useCurrentUser();
-  const { isExecutive, isSystemAdmin, session, workspaceRestored, selectedTask, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
+  const { isExecutive, isSystemAdmin, managementLevels, session, workspaceRestored, selectedTask, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
     actions: { flushPendingChanges } } = useAppState();
   const reminderMode = useDataModeTransition(flushPendingChanges);
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
@@ -165,9 +172,12 @@ export default function AppShell() {
   const [assistantLoaded, setAssistantLoaded] = useState(false);
   const openIntent = useRef(0);
   useLayoutEffect(() => () => { openIntent.current += 1; }, [assistantUser, signOutState.signingOut]);
+  // Açık rehberli tur: { id, from, audience, key } (bkz. features/help/tour/GuidedTour.jsx).
+  const [lesson, setLesson] = useState(null);
   const [assistantOwner, setAssistantOwner] = useState(assistantUser);
   if (assistantOwner !== assistantUser) {
     setAssistantOwner(assistantUser);
+    setLesson(null);
     setAssistantOpen(false);
     setAssistantRequest({ id: 0, draft: '' });
   }
@@ -292,16 +302,20 @@ export default function AppShell() {
     welcomeOpener.current = event?.currentTarget?.id;
     setWelcome({ open: true, returning: false });
   }, []);
-  useEffect(() => {
-    if (welcome.open || !welcomeOpener.current) return;
-    if (!selectedTask && !newTask.projectDialogOpen) {
-      const opener = document.getElementById(welcomeOpener.current);
-      const question = opener?.closest('details');
-      if (question) question.open = true;
-      opener?.focus();
-    }
+  /** Karşılamayı açan düğmeye döner. Rehber yeniden yüklenirken düğme henüz yoktur; rehber hazır olunca çağırır. */
+  const focusWelcomeOpener = useCallback(() => {
+    const opener = welcomeOpener.current && document.getElementById(welcomeOpener.current);
+    if (!opener) return;
+    const question = opener.closest('details');
+    if (question) question.open = true;
+    opener.focus();
     welcomeOpener.current = null;
-  }, [welcome.open, selectedTask, newTask.projectDialogOpen]);
+  }, []);
+  useEffect(() => {
+    if (welcome.open) return;
+    if (selectedTask || newTask.projectDialogOpen) welcomeOpener.current = null;
+    else focusWelcomeOpener();
+  }, [welcome.open, selectedTask, newTask.projectDialogOpen, focusWelcomeOpener]);
   // Hatırlatma bağlantısıyla gelen kişi doğrudan görevine gider; özet araya girmez.
   const { brief, close: closeBrief } = useDailyBrief({
     enabled: t.dailyBrief && !welcome.open && !reminderNavigation(window.location.search)
@@ -314,8 +328,8 @@ export default function AppShell() {
   const stageOpen = welcome.open || Boolean(brief);
   const arrival = useArrival(stageOpen, view);
   const screen = useScreenView({ preference: t.fullscreenView, openAtStart: t.fullscreenOnOpen, ready: !stageOpen && !signOutState.signingOut, headingRef: pageHeading });
-  // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin kendiliğinden açılmaz.
-  useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); } }, [stageOpen, signOutState.signingOut]);
+  // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin ve küçültülmüş tur kendiliğinden açılmaz.
+  useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); setLesson(null); } }, [stageOpen, signOutState.signingOut]);
 
   const openingReminder = useRef(false);
   useEffect(() => {
@@ -432,13 +446,15 @@ export default function AppShell() {
     }
   }, [stageOpen, studioOpen, studioRun]);
 
-  // Rehber: sayfanın yanında ya da kendi sayfasında açılır. Açılamayan sayfanın konusu gösterilmez.
+  // Rehber: yazı sayfanın yanında ya da kendi sayfasında açılır. Açılamayan sayfanın turu ve yazısı gösterilmez.
   const canGuide = useCallback((id) => (id === 'bilgin' ? assistantEnabled : canOpenView(id, access)), [assistantEnabled, access]);
-  const topics = useMemo(() => guideTopics(canGuide), [canGuide]);
+  const learner = useMemo(() => ({ currentUser, managementLevels, projects }), [currentUser, managementLevels, projects]);
+  // Rehberde seçili tur ya da yazı; `revision` başka bir yerden istendiğini belirtir.
   const [guideTarget, setGuideTarget] = useState(null);
   const [guidePanel, setGuidePanel] = useState(null);
   const guideLayout = resolveGuideLayout(t.guideLayout);
-  const pageTopic = topicOfView(assistantPage ? 'bilgin' : view);
+  const guidedPage = assistantPage ? 'bilgin' : view;
+  const helpButton = useRef(null);
   const bodyRef = useRef(null);
   const [guideFits, setGuideFits] = useState(false);
   useLayoutEffect(() => {
@@ -465,29 +481,44 @@ export default function AppShell() {
       return;
     }
     if (guidePanel && guidePanel.view !== view) {
-      setGuidePanel({ view, topic: pageTopic?.id, part: null, requested: false });
+      setGuidePanel({ view, topic: null, part: null, requested: false });
       return;
     }
     if (guidePanel && view !== 'yardim' && (!dockable || !guideFits) && !stageOpen && !taskDocked && !assistantOpen) {
-      setGuideTarget(guidePanel.view === view ? guidePanel : { topic: pageTopic?.id, part: null });
+      setGuideTarget({ topic: guidePanel.view === view && guidePanel.topic ? guidePanel.topic : view, part: guidePanel.view === view ? guidePanel.part : null });
       setGuidePanel(null);
       navigate('yardim');
       keepFocus();
     }
-  }, [guideLayout, guidePanel, selectedTask, view, pageTopic?.id, dockable, guideFits, stageOpen, taskDocked, assistantOpen, navigate, keepFocus]);
-  const openGuide = (topic = null, part = null) => {
-    if (!besidePage) {
-      setGuideTarget(previous => topic ? { topic, part, revision: (previous?.revision ?? 0) + 1 } : null);
-      navigate('yardim');
-      keepFocus();
-      return;
-    }
-    setAssistantOpen(false);
-    setGuidePanel(previous => ({ view, topic: topic ?? pageTopic?.id, part, revision: (previous?.revision ?? 0) + 1 }));
+  }, [guideLayout, guidePanel, selectedTask, view, dockable, guideFits, stageOpen, taskDocked, assistantOpen, navigate, keepFocus]);
+  const openLearningCenter = (target = null) => {
+    setGuideTarget((previous) => (target ? { ...target, revision: (previous?.revision ?? 0) + 1 } : null));
+    navigate('yardim');
+    keepFocus();
   };
-  const openPage = (next) => (next === 'yardim' ? openGuide() : navigate(next));
-  const guideShown = guidePanel && besidePage && !assistantOpen
-    ? topics.find(({ id }) => id === (guidePanel.view === view ? guidePanel.topic : pageTopic?.id)) ?? topics[0] : null;
+  const openTopic = (topic) => {
+    if (!besidePage) { openLearningCenter({ topic }); return; }
+    setAssistantOpen(false);
+    setGuidePanel((previous) => ({ view, topic, part: null, revision: (previous?.revision ?? 0) + 1 }));
+  };
+  const openPage = (next) => (next === 'yardim' ? openLearningCenter() : navigate(next));
+  const guideShown = guidePanel && besidePage && !assistantOpen;
+
+  const startTour = useCallback((next) => {
+    setGuidePanel(null);
+    setLesson((previous) => ({ ...next, key: (previous?.key ?? 0) + 1 }));
+  }, []);
+  // Bilgin'in paketi inmeden istenirse, hazır olunca açılır.
+  const [assistantAwaited, setAssistantAwaited] = useState(false);
+  useEffect(() => {
+    if (!assistantAwaited || !assistantLoaded) return;
+    setAssistantAwaited(false);
+    if (lesson) openAssistant();
+  }, [assistantAwaited, assistantLoaded, lesson, openAssistant]);
+  const visitForTour = useCallback((next) => {
+    if (next === 'bilgin') setAssistantAwaited(true);
+    else navigate(next);
+  }, [navigate]);
   const guideActions = {
     can: ({ view: page, action }) => (page ? canOpenView(page, access) : action === 'welcome' || newTask.available),
     go: ({ view: page, action }, event) => {
@@ -567,7 +598,19 @@ export default function AppShell() {
         />
       );
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} onBalance={(organization) => navigate(DECISION_VIEW, { question: 'balance', focus: 'team', organization })} />;
-      case 'yardim': return <HelpView topics={topics} layout={guideLayout === 'sorular' ? 'sorular' : 'konular'} target={guideTarget} onTarget={setGuideTarget} actions={guideActions} />;
+      case 'yardim': return (
+        <LazyPanel
+          load={loadLearningCenter}
+          className="learning-host"
+          errorClassName="row studio-loading"
+          errorTitle="Kullanım Rehberi yüklenemedi"
+          fallback={<p className="sr-only" role="status">Kullanım Rehberi yükleniyor…</p>}
+          panelProps={{
+            canOpen: canGuide, canPreview: isSystemAdmin, learner, progress: t.tourProgress, target: guideTarget,
+            onTarget: setGuideTarget, onTour: startTour, actions: guideActions, onReady: focusWelcomeOpener
+          }}
+        />
+      );
       case 'ayarlar': return (
         <SettingsView
           initialSection={welcomeOpener.current === 'ayar-karsilama' ? 'baslangic' : undefined}
@@ -620,6 +663,10 @@ export default function AppShell() {
         currentUser={currentUser}
         demoData={session?.dataMode === 'demo'}
         returning={welcome.returning}
+        areas={welcomeAreas(audiencesOf(learner), canGuide)}
+        startStep={readWelcomeStep()}
+        onStep={saveWelcomeStep}
+        onTour={() => { welcomeOpener.current = null; closeWelcome(); startTour({ id: 'tanisma' }); }}
         onClose={closeWelcome}
         newTask={newTask}
       />
@@ -700,7 +747,7 @@ export default function AppShell() {
         {/* Dar ekranda kurum logosu üst çubuktan açılan gezinme menüsüne taşınır. */}
         {logoInSidebar && <CompanyLogo className="sidebar-company-logo" {...companyLogo} />}
         <PopoversSuspended.Provider value={Boolean(stage || screen.focused || cmdOpen || (narrowSidebar && assistantPage))}>
-          <div className="sidebar-workspace-context col">
+          <div className="sidebar-workspace-context col" data-tour="kenar.calisma">
             <SearchableSelect
               value={selectedProjectId || ''}
               options={workspaceProjectOptions}
@@ -717,7 +764,7 @@ export default function AppShell() {
             />
             {/* Proje çalışma alanından portföye tek tıkla dönüş. */}
             {workspaceMode === 'project' && (
-              <button type="button" className="btn ghost sm workspace-back-btn" onClick={() => selectWorkspace(null)}>
+              <button type="button" data-tour="kenar.portfoy" className="btn ghost sm workspace-back-btn" onClick={() => selectWorkspace(null)}>
                 <Icons.ArrowLeft size={12} /> Portföye dön
               </button>
             )}
@@ -728,7 +775,7 @@ export default function AppShell() {
         </PopoversSuspended.Provider>
         {/* Arama yerel ve anlıktır; Bilgin'e soru sormak ayrı düğmedir. */}
         <div className="sidebar-ask">
-          <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" title="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) openCommands(); }}>
+          <button type="button" className="cmd-trigger" data-tour="kenar.ara" aria-label="Ara veya komut çalıştır (Ctrl K)" title="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) openCommands(); }}>
             <Icons.Search size={14} />
             <span className="cmd-trigger-label">{assistantEnabled ? 'Ara' : 'Ara veya komut çalıştır'}</span>
             <span className="kbd" aria-hidden="true">Ctrl K</span>
@@ -759,7 +806,7 @@ export default function AppShell() {
           </PopoversSuspended.Provider>
         </div>
 
-        <nav className="nav" aria-label="Ana gezinme">
+        <nav className="nav" data-tour="kenar.sayfalar" aria-label="Ana gezinme">
           {navGroups.map((group) => (
             <div className="nav-group" role="group" aria-label={group.label} key={group.id}>
               {!group.labelHidden && <div className="sidebar-section-title" aria-hidden="true">{group.label}</div>}
@@ -773,6 +820,8 @@ export default function AppShell() {
                   <button
                     key={item.id}
                     type="button"
+                    data-tour="kenar.sayfa"
+                    data-tour-key={item.id}
                     aria-label={item.label}
                     aria-describedby={run ? 'nav-studio-run' : countId}
                     aria-current={active ? 'page' : undefined}
@@ -823,10 +872,7 @@ export default function AppShell() {
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           {screen.focused && <AppLogo size={20} />}
           <div className="topbar-copy">
-            <div className="topbar-title">
-              <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
-              {pageTopic && canGuide(pageTopic.view) && <PopoversSuspended.Provider value={cmdOpen}><PageHelp key={pageTopic.id} topic={pageTopic} onOpen={openGuide} /></PopoversSuspended.Provider>}
-            </div>
+            <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
             {projectContextVisible ? (
               <div className="topbar-line">
                 <div key={`${view}:${selectedProject.id}`}>
@@ -843,6 +889,12 @@ export default function AppShell() {
           {screen.active && <ScreenExitButton label={screen.focused ? 'Görünümden çık' : undefined} onExit={screen.exit} />}
           <div className="topbar-actions" hidden={screen.focused}>
             <NewTaskButton newTask={newTask} />
+            {GUIDED_PAGES.has(guidedPage) && (
+              <PopoversSuspended.Provider value={cmdOpen}>
+                <PageHelp key={guidedPage} buttonRef={helpButton} view={guidedPage} canOpen={canGuide} userId={currentUser?.id} progress={t.tourProgress}
+                  onTour={startTour} onTopic={openTopic} onAll={() => openLearningCenter()} />
+              </PopoversSuspended.Provider>
+            )}
             <ScheduleRequestCenter hidden={screen.focused} onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             {!globalPage && (
               <ProjectExportMenu
@@ -906,15 +958,19 @@ export default function AppShell() {
             )}
             <div className="assistant-host" ref={setAssistantHost} />
             {!stage && guideShown && (
-              <GuidePanel key={view + ':' + guideShown.id + ':' + guidePanel.revision}
-                topics={topics}
-                topic={guideShown}
-                part={guidePanel.view === view ? guidePanel.part : null}
-                requested={guidePanel.view === view && guidePanel.requested !== false}
-                actions={guideActions}
-                onTarget={({ topic, part }) => setGuidePanel(previous => ({ view, topic, part, revision: (previous?.revision ?? 0) + 1 }))}
-                onAll={() => { setGuidePanel(null); setGuideTarget({ topic: guideShown.id, part: guidePanel.view === view ? guidePanel.part : null }); navigate('yardim'); keepFocus(); }}
-                onClose={() => { setGuidePanel(null); requestAnimationFrame(() => pageHeading.current?.focus({ preventScroll: true })); }}
+              <LazyPanel
+                key={`${view}:${guidePanel.topic}:${guidePanel.revision}`}
+                load={loadGuidePanel}
+                className="guide-panel-host"
+                errorClassName="card"
+                errorTitle="Rehber yüklenemedi"
+                panelProps={{
+                  view, topicId: guidePanel.view === view ? guidePanel.topic : null, part: guidePanel.view === view ? guidePanel.part : null,
+                  requested: guidePanel.view === view && guidePanel.requested !== false, canOpen: canGuide, actions: guideActions,
+                  onTarget: ({ topic, part }) => setGuidePanel((previous) => ({ view, topic, part, revision: (previous?.revision ?? 0) + 1 })),
+                  onAll: (target) => { setGuidePanel(null); openLearningCenter(target); },
+                  onClose: () => { setGuidePanel(null); requestAnimationFrame(() => pageHeading.current?.focus({ preventScroll: true })); }
+                }}
               />
             )}
             {!stage && (
@@ -932,6 +988,23 @@ export default function AppShell() {
           </div>
       </div>
 
+      {!stage && lesson && (
+        <LazyPanel
+          key={`tur:${lesson.key}`}
+          className="tour-host"
+          load={loadGuidedTour}
+          errorClassName="card page-help-error"
+          errorTitle="Tur yüklenemedi"
+          panelProps={{
+            lesson, learner, progress: t.tourProgress, canOpen: canGuide, navigate: visitForTour, returnFocusRef: helpButton,
+            view: guidedPage, assistantOpen,
+            onProgress: (value) => setTweak('tourProgress', value),
+            onLesson: startTour,
+            onAll: () => { setLesson(null); openLearningCenter({ tour: lesson.id }); },
+            onClose: () => setLesson(null)
+          }}
+        />
+      )}
       {!stage && newTask.projectDialog}
       {!stage && cmdOpen && (
         <CommandPalette

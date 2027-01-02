@@ -389,7 +389,7 @@ test('Ayarlar ve Karşılama aynı tercihi yazar; seçim yapmayan kullanıcıda 
   let previews = 0;
   let finished = 0;
   const welcome = mountDom(WelcomeFlow, {
-    t: TWEAK_DEFAULTS, setTweak, currentUser: people[0], onClose() { finished += 1; },
+    t: TWEAK_DEFAULTS, setTweak, currentUser: people[0], areas: [], onClose() { finished += 1; },
     newTask: { available: true, preview() { previews += 1; }, open: async () => { finished += 1; return { ok: true }; } }
   }, { tasks: [], projects: [], people, currentUser: people[0], assignmentScopeSicils: [], actions: {} });
   t.after(() => welcome.unmount());

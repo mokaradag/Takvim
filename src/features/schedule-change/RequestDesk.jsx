@@ -251,7 +251,7 @@ export function RequestDesk({
       </div>
       {/* Yazmaya başlanan karar, listeye yeni kayıt düşse de ekranda kalır. */}
       {inline && (
-        <section className="request-pane" aria-label="Seçili talep" onFocusCapture={() => { if (!selected && shown) pin(shown); }}>
+        <section className="request-pane" data-tour="talep.ayrinti" aria-label="Seçili talep" onFocusCapture={() => { if (!selected && shown) pin(shown); }}>
           {detail || <p className="empty">Seçili talep yok.</p>}
         </section>
       )}

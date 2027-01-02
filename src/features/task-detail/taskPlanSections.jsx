@@ -73,6 +73,7 @@ export function DatesSection({ task, savedTask = null, projects, calendars, cale
 
   return (
     <Section
+      mark="gorev.tarihler"
       title="Tarihler"
       note={<>
         {milestone ? 'Kilometre taşı' : `Planlanan süre ${duration ?? '—'} çalışma günü`}
@@ -176,11 +177,11 @@ export function ProgressInput({ task, savedTask = null, onChange }) {
 export function WorkSection({ task, savedTask, wbsOptions, canChooseWbs, wbsButtonRef, onChange }) {
   return (
     <div className="task-section task-pair">
-      <Field label="İş paketi (WBS)">
+      <Field mark="gorev.paket" label="İş paketi (WBS)">
         <WbsSelect task={task} wbsOptions={wbsOptions} canChooseWbs={canChooseWbs} buttonRef={wbsButtonRef} onChange={onChange} />
       </Field>
       {!isMilestone(task) && (
-        <Field label="İlerleme">
+        <Field mark="gorev.ilerleme" label="İlerleme">
           <ProgressInput task={task} savedTask={savedTask} onChange={onChange} />
         </Field>
       )}
@@ -199,6 +200,7 @@ export function RecurrenceSection({ staged = false, task, tasks, calendar, isSav
   );
   return (
     <Section
+      mark="gorev.tekrar"
       title="Tekrar"
       info={
         <InfoButton title="Tekrarlayan görev" icon={<Icons.Clock size={12} />}>
@@ -231,6 +233,7 @@ export function RecurrenceSection({ staged = false, task, tasks, calendar, isSav
 export function RelationsSection({ task, tasks, wbs, onChange, onUpdateRelatedTask, onOpenTask = null }) {
   return (
     <Section
+      mark="gorev.iliskiler"
       title="İlişkiler"
       info={
         <InfoButton title="Görev ilişkileri" icon={<Icons.Link size={12} />}>

@@ -407,7 +407,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   return (
     <section className="plan-page wbs-page" data-layout={layout.id} style={{ '--wbs-row': `${layout.row}px` }}>
       <div className="plan-toolbar" role="group" aria-label="Yapı araçları">
-        <label className="topbar-search">
+        <label className="topbar-search" data-tour="yapi.ara">
           <Icons.Search size={14} aria-hidden="true" />
           <input type="search" value={search} onChange={(event) => changeSearch(event.target.value)} placeholder="Düğüm adı veya kodu ara" aria-label="Düğüm adı veya kodu ara" />
         </label>
@@ -422,23 +422,23 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
             ? 'Kurumsal ağaç CN43N kaynağından eşitlenir ve buradan değiştirilemez. Görevler yine düğümler arasında taşınabilir.'
             : 'Ağacı düzenlemek için bu projede yazma yetkisi gerekir.'}
           >
-            <span className="wbs-source">{corporate ? <Icons.Database size={15} className="tone-violet" aria-hidden="true" /> : <Icons.Lock size={15} className="tone-amber" aria-hidden="true" />} {corporate ? 'CN43N kaynağından' : 'Salt okunur'}</span>
+            <span className="wbs-source" data-tour="yapi.kaynak">{corporate ? <Icons.Database size={15} className="tone-violet" aria-hidden="true" /> : <Icons.Lock size={15} className="tone-amber" aria-hidden="true" />} {corporate ? 'CN43N kaynağından' : 'Salt okunur'}</span>
           </Tooltip>
         )}
         <span className="plan-toolbar-gap" />
         {notes.length > 0 && (
-          <button type="button" className="btn ghost sm" aria-haspopup="dialog" aria-expanded={Boolean(notesAnchor)} onClick={(event) => setNotesAnchor(notesAnchor ? null : event.currentTarget)}>
+          <button type="button" className="btn ghost sm" data-tour="yapi.notlar" aria-haspopup="dialog" aria-expanded={Boolean(notesAnchor)} onClick={(event) => setNotesAnchor(notesAnchor ? null : event.currentTarget)}>
             <Icons.Alert size={15} className="tone-amber" aria-hidden="true" /> {notes.length} not
           </button>
         )}
         <PlanViewSwitch view={layout.id} onViewChange={onViewChange} label="Yapı düzeni" />
         {!found && rows.length > 0 && <PlanStepper name="Açık düzey" value={level ? `Düzey ${level}` : 'Özel'} less={less} more={more} lessLabel="Bir düzey kapat" moreLabel="Bir düzey aç" onChange={showDepth} />}
-        {editable && ordered.length > 0 && <button type="button" className="btn sm" disabled={writes.busy} onClick={() => startAdd(active || tree[0])}><Icons.Plus size={15} className="tone-teal" aria-hidden="true" /> Düğüm ekle</button>}
+        {editable && ordered.length > 0 && <button type="button" className="btn sm" data-tour="yapi.ekle" disabled={writes.busy} onClick={() => startAdd(active || tree[0])}><Icons.Plus size={15} className="tone-teal" aria-hidden="true" /> Düğüm ekle</button>}
       </div>
 
       <div className="plan-sheet wbs-sheet">
         <div className="wbs-stage">
-          <div className="wbs-scroll" ref={scrollRef} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu} {...drag.handlers}>
+          <div className="wbs-scroll" data-tour="yapi.agac" ref={scrollRef} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu} {...drag.handlers}>
             <div
               ref={treeRef}
               role="treegrid"
@@ -452,7 +452,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
               <div className="wbs-row wbs-head" role="row" aria-rowindex={1}>
                 <div role="columnheader" className="wbs-name">
                   {!found && rows.some((row) => !row.leaf) && (
-                    <button type="button" className={`plan-fold${allClosed ? ' is-closed' : ''}`} aria-label={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} title={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} onClick={() => showDepth(allClosed ? Infinity : 1)}>
+                    <button type="button" data-tour="yapi.hepsi" className={`plan-fold${allClosed ? ' is-closed' : ''}`} aria-label={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} title={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} onClick={() => showDepth(allClosed ? Infinity : 1)}>
                       <Icons.ChevronDown size={14} aria-hidden="true" />
                     </button>
                   )}
@@ -500,7 +500,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
           <ActionNotice notice={writes.notice} onDismiss={writes.dismiss} />
         </div>
         {loose.length > 0 && (
-          <footer className="plan-footline">
+          <footer className="plan-footline" data-tour="yapi.bagsiz">
             <span><b>{loose.length}</b> görev bir düğüme bağlı değil</span>
             {writable && ordered.length > 0 && <button type="button" className="btn sm" onClick={(event) => beginEdit({ kind: 'tasks', node: null, anchor: event.currentTarget })}><Icons.Hierarchy size={14} className="tone-amber" aria-hidden="true" /> Düğüme taşı</button>}
           </footer>

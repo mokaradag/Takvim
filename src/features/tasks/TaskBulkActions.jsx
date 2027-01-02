@@ -68,14 +68,15 @@ function SelectedTaskActions({ selectedTasks, placement, actualDataMode, clear, 
     };
   }, [placement]);
   return (
-    <div ref={barRef} className="tasks-bulk-bar" data-placement={placement} role="region" aria-label="Seçili görev işlemleri">
-      <button type="button" className="icon-btn" aria-label="Seçimi temizle" title="Seçimi temizle" onClick={clear}><Icons.Close size={15} aria-hidden="true" /></button>
+    <div ref={barRef} data-tour="toplu" className="tasks-bulk-bar" data-placement={placement} role="region" aria-label="Seçili görev işlemleri">
+      <button type="button" className="icon-btn" data-tour="toplu.temizle" aria-label="Seçimi temizle" title="Seçimi temizle" onClick={clear}><Icons.Close size={15} aria-hidden="true" /></button>
       <span className="tasks-bulk-count tabular" role="status">{selectedTasks.length} görev seçildi</span>
       {actualDataMode && <BulkReminderAction tasks={selectedTasks} />}
       {actualDataMode && <OutlookBulkAction tasks={selectedTasks} onCompleted={clearIfUnchanged} />}
       <button
         type="button"
         className="btn ghost sm task-delete-action"
+        data-tour="toplu.sil"
         disabled={Boolean(blocked)}
         aria-describedby={blocked ? reasonId : undefined}
         title={blocked || 'Seçili görevleri sil'}

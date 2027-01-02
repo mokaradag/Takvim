@@ -11,7 +11,7 @@ export const loadLevel = (count) => Math.min(5, count);
 export function PersonButton({ row, note, open, onOpen }) {
   const { person } = row;
   return (
-    <button type="button" className="table-name team-person-button" aria-expanded={open} onClick={(event) => onOpen(person.id, event.currentTarget)}>
+    <button type="button" className="table-name team-person-button" data-tour="ekip.kisi" aria-expanded={open} onClick={(event) => onOpen(person.id, event.currentTarget)}>
       <Avatar name={person.name} person={person} size="md" />
       <span><b>{person.name}</b><small>{note}</small></span>
     </button>
@@ -37,7 +37,7 @@ export function LoadCell({ row, week, share = null }) {
   if (!items.length) return <td className="team-load"><span className="team-load-empty"><span className="sr-only">0</span></span></td>;
   const clash = load.clashes.map(({ date, items }) => `${fmtAxisDate(date)} günü ${items.length} teslim birden var.`).join(' ');
   return (
-    <td className="team-load" data-load={loadLevel(load.peak)}>
+    <td className="team-load" data-tour="ekip.hucre" data-load={loadLevel(load.peak)}>
       <TaskMark
         title={`${row.person.name}, ${week.title}`}
         items={items}
@@ -71,7 +71,7 @@ export function LoadMap({ table, frame, limit, ownUnit, openId, onOpen }) {
   });
   return (
     <>
-      <table className="widget-table team-map">
+      <table className="widget-table team-map" data-tour="ekip.harita">
         <caption className="sr-only">Kişilerin önümüzdeki sekiz haftadaki yükü</caption>
         <thead><tr>{['name', 'open', 'late', ...frame.weeks.map((week) => `week${week.index}`)].map(table.heading)}</tr></thead>
         {groups.map((group) => (
@@ -92,7 +92,7 @@ export function LoadMap({ table, frame, limit, ownUnit, openId, onOpen }) {
         ))}
         {!groups.length && <tbody><EmptyRow table={table} columns={3 + frame.weeks.length}>Eşleşen personel bulunamadı.</EmptyRow></tbody>}
       </table>
-      <div className="team-legend">
+      <div className="team-legend" data-tour="ekip.olcek">
         <span>Aynı gün taşınan en çok iş</span>
         <LoadScale />
         <span className="team-clash-key"><i aria-hidden="true" />Aynı güne birden çok teslim</span>

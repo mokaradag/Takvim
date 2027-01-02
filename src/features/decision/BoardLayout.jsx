@@ -25,10 +25,10 @@ export function BoardLayout({ scope, data, area, areas, onArea, ...board }) {
       <StickyTop>
         {scope}
         {areas.length > 1 && (
-          <div className="decision-tabs" role="group" aria-label="Karar Destek alanları">
+          <div className="decision-tabs" data-tour="karar.alanlar" role="group" aria-label="Karar Destek alanları">
             {AREAS.filter(([id]) => areas.includes(id)).map(([id, label]) => {
               const Icon = Icons[TAB_ICONS[id]];
-              return <button key={id} type="button" aria-pressed={area === id} onClick={() => onArea(id)}><Icon size={15} aria-hidden="true" />{label}</button>;
+              return <button key={id} type="button" data-tour="karar.alan" data-tour-key={id} data-tour-open="secenek" aria-pressed={area === id} onClick={() => onArea(id)}><Icon size={15} aria-hidden="true" />{label}</button>;
             })}
           </div>
         )}

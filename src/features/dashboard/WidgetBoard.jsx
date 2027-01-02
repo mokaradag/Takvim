@@ -43,6 +43,7 @@ function EditControls({ item, widget, position, count, onMove, onResize, onRemov
       <button
         type="button"
         className="widget-grip"
+        data-tour="duzenle.tut"
         aria-label={`${name}: ${count} bileşenin ${position + 1}. sırasında. Sürükleyin ya da ok tuşlarıyla taşıyın.`}
         onPointerDown={grip}
         onKeyDown={(event) => {
@@ -55,7 +56,7 @@ function EditControls({ item, widget, position, count, onMove, onResize, onRemov
         <Icons.Grip size={16} /><span>{name}</span>
       </button>
       {sizes.length > 1 && (
-        <span className="widget-sizes" role="group" aria-label={`${name} boyutu`}>
+        <span className="widget-sizes" data-tour="duzenle.boyut" role="group" aria-label={`${name} boyutu`}>
           {[...sizes].sort((left, right) => sizeOf(left).columns - sizeOf(right).columns || sizeOf(left).rows - sizeOf(right).rows).map((size) => (
             <button key={size} type="button" aria-pressed={item.size === size} aria-label={sizeLabel(size)} title={sizeLabel(size)} onClick={() => onResize(size)}>
               <i style={{ width: 5 + sizeOf(size).columns * 1.3, height: 3 + sizeOf(size).rows * 2 }} />
@@ -63,7 +64,7 @@ function EditControls({ item, widget, position, count, onMove, onResize, onRemov
           ))}
         </span>
       )}
-      <button type="button" className="widget-remove" aria-label={`${name}: kaldır`} title="Kaldır" onClick={onRemove}><Icons.Close size={14} /></button>
+      <button type="button" className="widget-remove" data-tour="duzenle.kaldir" aria-label={`${name}: kaldır`} title="Kaldır" onClick={onRemove}><Icons.Close size={14} /></button>
     </div>
   );
 }
@@ -99,9 +100,9 @@ function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleC
   const ready = catalog.matchReadyLayout(items, page);
   const used = new Set(items.map((item) => item.id));
   return (
-    <aside className="widget-catalog" aria-label="Sayfa düzeni">
+    <aside className="widget-catalog" data-tour="duzenle.katalog" aria-label="Sayfa düzeni">
       <header><strong>Sayfa düzeni</strong><button type="button" className="btn ghost sm" disabled={!onUndo} onClick={onUndo}><Icons.Undo size={13} aria-hidden="true" /> Geri al</button></header>
-      <div className="ready-layouts" role="group" aria-label="Hazır düzenler">
+      <div className="ready-layouts" data-tour="duzenle.hazir" role="group" aria-label="Hazır düzenler">
         {READY_LAYOUTS.map((layout) => {
           const layoutItems = catalog.readyLayout(page, layout.id);
           return (
@@ -121,7 +122,7 @@ function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleC
           );
         })}
       </div>
-      <div className="widget-catalog-style">
+      <div className="widget-catalog-style" data-tour="duzenle.bicim">
         <span id="widget-style-label">Biçim</span>
         <Segmented labelledBy="widget-style-label" options={STYLE_OPTIONS} value={widgetStyle} onChange={onWidgetStyleChange} />
       </div>
@@ -129,7 +130,7 @@ function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleC
         const GroupIcon = Icons[group.icon];
         const widgets = catalog.widgets.filter((item) => item.group === group.id && catalog.available(item, page));
         return widgets.length > 0 && (
-          <fieldset key={group.id}>
+          <fieldset key={group.id} data-tour="duzenle.bilesenler">
             <legend><GroupIcon size={14} aria-hidden="true" />{group.label}</legend>
             {widgets.map((item) => (
               <button key={item.id} type="button" aria-pressed={used.has(item.id)} onClick={() => (used.has(item.id) ? onChange(removeWidget(items, item.id)) : onAdd(item.id))}>

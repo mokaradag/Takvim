@@ -23,7 +23,7 @@ export function ColumnHeading({ label, title, sort, firstSort = 'asc', onSort, f
   return (
     <span className="col-th">
       {onSort ? (
-        <button type="button" className={`col-th-btn${sort ? ' is-sorted' : ''}`} title={title} aria-keyshortcuts={shortcuts} onClick={() => onSort(sort ? (sort === 'asc' ? 'desc' : 'asc') : firstSort)}>
+        <button type="button" data-tour="sutun.sirala" className={`col-th-btn${sort ? ' is-sorted' : ''}`} title={title} aria-keyshortcuts={shortcuts} onClick={() => onSort(sort ? (sort === 'asc' ? 'desc' : 'asc') : firstSort)}>
           <span>{label}</span>
           {sort === 'asc' && <Icons.ChevronUp size={12} aria-hidden="true" />}
           {sort === 'desc' && <Icons.ChevronDown size={12} aria-hidden="true" />}
@@ -33,6 +33,7 @@ export function ColumnHeading({ label, title, sort, firstSort = 'asc', onSort, f
         <button
           type="button"
           ref={anchorRef}
+          data-tour="sutun.suz"
           className={`col-th-filter${filtered ? ' has-filter' : ''}`}
           aria-haspopup="dialog"
           aria-keyshortcuts={onSort ? undefined : shortcuts}

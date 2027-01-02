@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
-import { measureNaturalRect } from './overlayMeasurement.js';
+import { measureNaturalRect, overlayViewport } from './overlayMeasurement.js';
 import { ColumnFilterHead } from './ColumnFilterHead.jsx';
 import { useColumnPlace } from './ColumnOrder.jsx';
 import { ColumnHeading, ariaSort, useColumnFilterState } from './ColumnHeading.jsx';
@@ -20,7 +20,7 @@ export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSo
   const { shortcuts } = useColumnPlace(columnId);
 
   return (
-    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-column={columnId} data-align={align} aria-sort={ariaSort(sortKey)}>
+    <th data-tour="sutun" className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-column={columnId} data-align={align} aria-sort={ariaSort(sortKey)}>
       <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} shortcuts={shortcuts} />
       {mounted && (
         <DateColumnFilter
@@ -70,7 +70,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       setPos(clampOverlayToViewport(
         { left: rect.left / zoom, top: rect.top / zoom, bottom: rect.bottom / zoom, width: rect.width / zoom },
         { width: box ? box.width / zoom : 300, height: box ? box.height / zoom : 320 },
-        { width: window.innerWidth / zoom, height: window.innerHeight / zoom }
+        overlayViewport(zoom)
       ));
     };
     place();
@@ -131,6 +131,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
     <div
       ref={ref}
       hidden={!anchor}
+      data-tour="suzgec"
       className={anchor ? 'col-filter-pop date-column-filter-pop' : undefined}
       data-modal-owner={anchor?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
       // `?? undefined`: sıfır GEÇERLİ bir sınırdır, "sınır yok" demek değildir.
@@ -145,7 +146,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       <ColumnFilterHead label={label} type="date" sort={sort} columnId={columnId} onSort={onSort && ((dir) => { onSort(dir); closeAndRestoreFocus(); })} />
       <div className="col-filter-body">
         <div className="col" style={{ gap: 8, minWidth: 280 }}>
-          <div className="date-filter-mode">
+          <div className="date-filter-mode" data-tour="suzgec.tarih">
             <button className={mode === 'preset' ? 'active' : ''} onClick={() => setMode('preset')}>Hızlı</button>
             <button className={mode === 'before' ? 'active' : ''} onClick={() => setMode('before')}>Önce</button>
             <button className={mode === 'after' ? 'active' : ''} onClick={() => setMode('after')}>Sonra</button>
@@ -153,7 +154,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
           </div>
 
           {mode === 'preset' && (
-            <div className="date-filter-preset">
+            <div className="date-filter-preset" data-tour="suzgec.hazir">
               {DATE_FILTER_PRESETS.filter(([key]) => !presets || presets.includes(key)).map(([key, text]) => (
                 <button key={key} className={preset === key ? 'active' : ''} onClick={() => setPreset(preset === key ? '' : key)}>{text}</button>
               ))}
@@ -193,7 +194,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       <div className="col-filter-foot">
         <button className="btn ghost sm" onClick={clear}><Icons.Close size={13} aria-hidden="true" /> Temizle</button>
         <div style={{ flex: 1 }} />
-        <button className="btn primary sm" onClick={apply}><Icons.Check size={13} aria-hidden="true" /> Uygula</button>
+        <button className="btn primary sm" data-tour="suzgec.uygula" onClick={apply}><Icons.Check size={13} aria-hidden="true" /> Uygula</button>
       </div>
     </div>,
     document.body

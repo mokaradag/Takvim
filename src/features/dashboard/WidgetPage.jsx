@@ -52,7 +52,7 @@ function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange,
   const header = (
     <header className="board-head">
       {head}
-      <button ref={editRef} type="button" className={`btn${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing((value) => !value)}>
+      <button ref={editRef} type="button" data-tour="duzenle" data-tour-open="" className={`btn${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing((value) => !value)}>
         {editing ? <Icons.Check size={14} /> : <Icons.Edit size={14} />}{editing ? 'Bitti' : 'Düzenle'}
       </button>
     </header>

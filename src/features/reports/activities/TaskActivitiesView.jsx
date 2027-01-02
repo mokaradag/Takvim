@@ -79,7 +79,7 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
 
   if (!actual) {
     return (
-      <div className="activity-demo">
+      <div className="activity-demo" data-tour="sayfa.kapali">
         <Icons.History size={22} aria-hidden="true" />
         <p>Görev hareketleri Gerçek Sistem verilerinden gösterilir.</p>
       </div>
@@ -128,7 +128,7 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
   ];
 
   const filters = (
-    <div className="activity-filters">
+    <div className="activity-filters" data-tour="hareket.suzgec">
       <FilterSelect label="Dönem" icon={Icons.Calendar} value={query.period} onChange={changePeriod}>
         {PERIODS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </FilterSelect>
@@ -145,7 +145,7 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
         <option value="visible">Görünür görevler</option>
         <option value="mine">Benim hareketlerim</option>
       </FilterSelect>
-      <label className="activity-select activity-search">
+      <label className="activity-select activity-search" data-tour="hareket.ara">
         <Icons.Search size={14} aria-hidden="true" />
         <input
           type="search"
@@ -181,14 +181,14 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
             <Icons.Close size={12} aria-hidden="true" /> Filtreleri Temizle
           </button>
         )}
-        <div className="seg" role="group" aria-label="Hareket türü">
+        <div className="seg" data-tour="hareket.tur" role="group" aria-label="Hareket türü">
           {KINDS.map(({ value, label, Icon }) => (
             <button key={value} type="button" className={query.kind === value ? 'active' : ''} aria-pressed={query.kind === value} onClick={() => change('kind', value)}>
               <Icon size={13} aria-hidden="true" />{label}
             </button>
           ))}
         </div>
-        <button type="button" className="btn ghost sm" onClick={refresh} disabled={loading}><Icons.Refresh size={13} aria-hidden="true" /> Yenile</button>
+        <button type="button" className="btn ghost sm" data-tour="hareket.yenile" onClick={refresh} disabled={loading}><Icons.Refresh size={13} aria-hidden="true" /> Yenile</button>
       </div>
       {textTooLong && <p role="alert">Görev süzgeci en fazla {TASK_TEXT_LIMIT} karakter olabilir.</p>}
       {(error || openError) && <p className="schedule-modal-error" role="alert">{error || openError}</p>}

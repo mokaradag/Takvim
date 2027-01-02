@@ -21,7 +21,7 @@ function CardDate({ task, todayKey, compact }) {
   const days = diffDays(task.targetFinish, todayKey);
   const late = days < 0;
   return (
-    <span className={`k-date${late ? ' late' : ''}`} title={`Termin ${fmt(task.targetFinish, 'dd MMM yyyy')}${late ? `, ${-days} gün geçti` : ''}`}>
+    <span data-tour="kart.termin" className={`k-date${late ? ' late' : ''}`} title={`Termin ${fmt(task.targetFinish, 'dd MMM yyyy')}${late ? `, ${-days} gün geçti` : ''}`}>
       {late ? <Icons.Alert size={12} aria-hidden="true" /> : <Icons.Clock size={12} aria-hidden="true" />} {late ? `${-days} gün${compact ? '' : ' geçti'}` : days === 0 ? 'Bugün' : days <= 7 ? `${days} gün` : fmt(task.targetFinish)}
     </span>
   );
@@ -53,7 +53,7 @@ export const KanbanCard = memo(function KanbanCard({ task, color, look, schedule
   const age = flow && running ? ageText(task, todayKey) : null;
   const ranked = ['critical', 'high'].includes(resolvePriority(task.priority).id);
   return (
-    <li className="k-item">
+    <li className="k-item" data-tour="kart">
       <Tooltip asChild delay={420} title={task.task} content={<GanttTaskTip todayKey={todayKey} task={task} schedule={schedule} place={[task.proje, task.keyword].filter(Boolean).join(' · ')} />}>
         <div
           className={`k-card is-${look}${dragging ? ' dragging' : ''}${flash ? ' flash' : ''}`}
@@ -74,7 +74,7 @@ export const KanbanCard = memo(function KanbanCard({ task, color, look, schedule
           {blockers?.length === 0 && <div className="k-wait">Başlama koşulu doğrulanamadı</div>}
           {blockers?.length > 0 && <div className="k-wait"><Icons.Link size={12} className="tone-amber" aria-hidden="true" /><span title={blockers.map((item) => item.task).join(', ')}>{blockers[0].task}</span>{blockers.length > 1 && <small>+{blockers.length - 1}</small>}</div>}
           {laneId && task.assigneeCount > people.length && <div className="k-wait">Sorumlu bilgisinin bir bölümü görünmüyor</div>}
-          <div className="k-bottom">
+          <div className="k-bottom" data-tour="kart.alt">
             <div className="k-facts">
               {look !== 'renkli' && open && (flow || ranked) && <Priority task={task} />}
               <CardDate task={task} todayKey={todayKey} compact={flow} />
@@ -84,7 +84,7 @@ export const KanbanCard = memo(function KanbanCard({ task, color, look, schedule
           </div>
         </div>
       </Tooltip>
-      <button type="button" className="icon-btn k-menu" data-menu tabIndex={-1} aria-label={`${task.task}: işlemler`} aria-haspopup="menu"><Icons.More size={14} aria-hidden="true" /></button>
+      <button type="button" className="icon-btn k-menu" data-tour="kart.islem" data-menu tabIndex={-1} aria-label={`${task.task}: işlemler`} aria-haspopup="menu"><Icons.More size={14} aria-hidden="true" /></button>
     </li>
   );
 });

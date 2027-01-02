@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { DateInput } from '../../components/DateInput';
 import { isOwnedDatePickerEvent } from '../../components/datePickerOwnership.js';
 import { Icons } from '../../components/icons';
-import { anchorVisible, measureNaturalRect } from '../../components/overlayMeasurement.js';
+import { anchorVisible, measureNaturalRect, overlayViewport } from '../../components/overlayMeasurement.js';
 import { clampOverlayToViewport } from '../../components/overlayPlacement.js';
 import { FOCUSABLE_SELECTOR, modalTrapDepth } from '../../hooks/useModalFocusTrap.js';
 import { appZoom } from '../../lib/zoom';
@@ -36,7 +36,7 @@ export function DateJumpPopover({ anchor, nextRef, calendarScrollRef, onClose, o
       const next = clampOverlayToViewport(
         { left: anchorBox.left / scale, top: anchorBox.top / scale, bottom: anchorBox.bottom / scale, width: anchorBox.width / scale },
         { width: box.width / scale, height: box.height / scale },
-        { width: window.innerWidth / scale, height: window.innerHeight / scale }
+        overlayViewport(scale)
       );
       setPos((current) => current?.left === next.left && current?.top === next.top
         && current?.maxHeight === next.maxHeight ? current : next);
@@ -105,11 +105,12 @@ export function DateJumpPopover({ anchor, nextRef, calendarScrollRef, onClose, o
     hedef?.focus({ preventScroll: true });
     if (geri && document.activeElement !== anchor) nextRef.current?.focus({ preventScroll: true });
   };
-  // Odak başka bir yolla (fare, ekran okuyucu) panelden ayrılırsa panel açık kalmaz.
+  // Odak başka bir yolla (fare, ekran okuyucu) panelden ayrılırsa panel açık kalmaz. Rehberli tur ise
+  // odağı kendi bandında tutarken paneli anlatır.
   const odakAyrildi = (event) => {
     const sonraki = event.relatedTarget;
     if (!(sonraki instanceof Node) || ref.current?.contains(sonraki) || anchor?.contains(sonraki)
-      || isOwnedDatePickerEvent(ref.current, sonraki)) return;
+      || isOwnedDatePickerEvent(ref.current, sonraki) || (sonraki instanceof Element && sonraki.closest('.tour'))) return;
     onClose();
   };
 
@@ -123,6 +124,7 @@ export function DateJumpPopover({ anchor, nextRef, calendarScrollRef, onClose, o
   return createPortal(
     <div
       ref={ref}
+      data-tour="acilan"
       role="dialog"
       aria-label="Bir tarihe atla"
       className="col-filter-pop calendar-jump-popover"

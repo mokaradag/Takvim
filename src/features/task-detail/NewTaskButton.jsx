@@ -24,6 +24,8 @@ export function NewTaskButton({ newTask, labelled = false }) {
       <button
         type="button"
         className={labelled ? 'btn' : 'icon-btn'}
+        data-tour="gorev.yeni"
+        data-tour-open=""
         onClick={() => (available ? open() : setShowReason(true))}
         onFocus={() => setShowReason(!available)}
         onBlur={() => { setShowReason(false); setFailure(''); }}

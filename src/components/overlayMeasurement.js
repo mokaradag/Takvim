@@ -1,3 +1,14 @@
+import { appZoom } from '../lib/zoom.js';
+
+/**
+ * Açılan yüzeyin sığacağı alan, yazı ölçeğinden arındırılmış. Rehberli tur sürerken
+ * anlatım bandı alt kenarı kaplar; panel onun arkasına açılmaz.
+ */
+export function overlayViewport(zoom = appZoom()) {
+  const band = parseFloat(document.body.style.getPropertyValue('--tour-band')) || 0;
+  return { width: window.innerWidth / zoom, height: window.innerHeight / zoom - band };
+}
+
 /**
  * Üst katman ölçümü.
  *

@@ -81,7 +81,6 @@ const PREVIEWS = {
   ekranOdak: [['none', 1, 1, 70, 8], ['line', 5, 4, 14, 2], ['mark', 5, 13, 3, 3], ['line', 11, 13.5, 14, 2], ['sheet', 55, 12, 13, 5], ['rule', 0, 19, 72, 1], ...tableRows(24, 3)],
   ekranIkisi: [['mark', 5, 4, 3, 3], ['line', 11, 4.5, 14, 2], ['sheet', 55, 3, 13, 5], ['rule', 0, 11, 72, 1], ...tableRows(17, 4)],
   rehberKonular: [['sheet', 4, 4, 17, 5], ...rows(5, 14, 13, 4, 7), ['soft', 4, 19, 17, 5], ['rule', 25, 0, 1, 46], ['mark', 31, 6, 18, 4], ...rows(31, 15, 34, 2, 6), ['line', 31, 29, 13, 3], ...rows(31, 36, 34, 1)],
-  rehberSorular: [['mark', 13, 4, 24, 4], ['sheet', 13, 12, 46, 7], ...[0, 1, 2].flatMap((row) => [['line', 13, 25 + row * 7, 30 - row * 4, 2], ['mark', 57, 25 + row * 7, 2, 2], ['rule', 13, 29 + row * 7, 46, 1]])],
   rehberYanda: [...rows(5, 8, 32, 5), ['sheet', 43, 0, 29, 46], ['mark', 47, 6, 14, 4], ...rows(47, 15, 20, 4, 6)],
   baslikta: [['mark', 5, 7, 4, 4], ['soft', 12, 5, 55, 8], ['line', 15, 8, 16, 2], ['mark', 50, 8, 13, 2], ...tableRows(17, 4)],
   suzgecte: [['soft', 5, 3, 62, 8], ['line', 8, 6, 16, 2], ['mark', 50, 6, 13, 2], ['line', 5, 16, 62, 2], ...tableRows(21, 3)],
@@ -161,10 +160,10 @@ const CHOICES = [
     icon: Icons.Help,
     tone: 'teal',
     title: 'Kullanım Rehberi',
-    desc: 'Sayfanın yanında, açık olan sayfanın konusunu gösterir. Dar ekranda rehber her zaman kendi sayfasında açılır.',
+    desc: 'Sayfa yazısının açıldığı yer; turlar ikisinde de aynıdır. Dar ekranda yazı her zaman rehberde açılır.',
     options: GUIDE_LAYOUTS,
     current: resolveGuideLayout,
-    preview: { konular: 'rehberKonular', sorular: 'rehberSorular', yanda: 'rehberYanda' },
+    preview: { konular: 'rehberKonular', yanda: 'rehberYanda' },
   },
   {
     key: 'taskWindow',
@@ -346,6 +345,8 @@ export function ChoiceRows({ choices, t, setTweak }) {
       titleId={`layout-${key}`}
       desc={desc}
       descId={`layout-${key}-desc`}
+      data-tour="ayar.satir"
+      data-tour-key={key}
       role="group"
       aria-labelledby={`layout-${key}`}
       aria-describedby={`layout-${key}-desc`}

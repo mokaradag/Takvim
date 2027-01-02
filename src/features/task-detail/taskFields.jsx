@@ -5,9 +5,9 @@ import { SwitchTrack } from '../../components/Switch.jsx';
 import { fmt } from '../../scheduling/dates';
 
 /** Görev penceresinin ana sütunundaki bölüm. */
-export function Section({ title, note, info, children }) {
+export function Section({ mark, title, note, info, children }) {
   return (
-    <section className="task-section">
+    <section data-tour={mark} className="task-section">
       <header className="task-section-head">
         <h3>{title}</h3>
         {info}
@@ -19,9 +19,9 @@ export function Section({ title, note, info, children }) {
 }
 
 /** Özellik sütunundaki tek alan: adı ve denetimi. */
-export function Field({ label, children }) {
+export function Field({ mark, label, children }) {
   return (
-    <div className="task-field">
+    <div data-tour={mark} className="task-field">
       <span className="task-field-label">{label}</span>
       {children}
     </div>
@@ -29,9 +29,9 @@ export function Field({ label, children }) {
 }
 
 /** Yeni görev penceresinin alanı: etiket solda, denetim sağda. */
-export function ComposerField({ label, children }) {
+export function ComposerField({ mark, label, children }) {
   return (
-    <div className="composer-field">
+    <div data-tour={mark} className="composer-field">
       <span className="composer-label">{label}</span>
       <div className="composer-control">{children}</div>
     </div>
@@ -44,7 +44,7 @@ export function ComposerField({ label, children }) {
  */
 export function PlanDetailsToggle({ open, controls, summary, onToggle }) {
   return (
-    <button type="button" className={`plan-details-toggle${open ? ' is-open' : ''}`} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+    <button type="button" data-tour="gorev.plan" className={`plan-details-toggle${open ? ' is-open' : ''}`} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
       <Icons.ChevronRight size={14} aria-hidden="true" />
       <span className="plan-details-title">Plan ayrıntıları</span>
       {!open && <span className="plan-details-summary">{summary}</span>}

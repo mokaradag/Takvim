@@ -135,6 +135,7 @@ export function RotaAssistantLauncher({ assistant }) {
       <button
         ref={launcherRef}
         type="button"
+        data-tour="bilgin.ac"
         className={`assistant-launcher rota-assistant-launcher${open ? ' is-open' : ''}${ready ? ' is-ready' : ''}`}
         aria-expanded={open}
         aria-controls={open ? ROTA_ASSISTANT_PANEL_ID : undefined}
@@ -599,7 +600,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   let body;
   let reading = false;
   if (!actual) {
-    body = <div className="rota-assistant-scroll"><Notice notice={DEMO_NOTICE} onAction={runAction} /></div>;
+    body = <div className="rota-assistant-scroll" data-tour="sayfa.kapali"><Notice notice={DEMO_NOTICE} onAction={runAction} /></div>;
   } else if (!drafting && (state.status === 'idle' || state.status === 'loading')) {
     body = <p className="rota-assistant-state"><Spinner size={14} /> Bilgin hazırlanıyor…</p>;
   } else if (state.status === 'error') {
@@ -670,8 +671,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     >
       {historyPlace && <div className="rota-assistant-side" aria-hidden="true" />}
       {historyColumn && (
-        <aside className="rota-assistant-side" aria-label="Geçmiş konuşmalar">
-          <button type="button" className="rota-assistant-new" onClick={() => runAction('new-conversation')}>
+        <aside className="rota-assistant-side" data-tour="bilgin.gecmis" aria-label="Geçmiş konuşmalar">
+          <button type="button" className="rota-assistant-new" data-tour="bilgin.yeni" onClick={() => runAction('new-conversation')}>
             <Icons.MessagePlus size={16} aria-hidden="true" /> Yeni konuşma
           </button>
           {history(openConversation)}
@@ -698,6 +699,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
                 ref={pickerRef}
                 type="button"
                 className="rota-assistant-title"
+                data-tour="bilgin.konusmalar"
                 aria-haspopup="dialog"
                 aria-expanded={Boolean(picker)}
                 title={active.id ? `${title} · Geçmiş konuşmalar` : 'Geçmiş konuşmalar'}
@@ -722,6 +724,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
               <button
                 type="button"
                 className="icon-btn"
+                data-tour="bilgin.yer"
                 aria-label={page ? 'Yanda tut' : 'Tam sayfada aç'}
                 title={page ? 'Yanda tut' : 'Tam sayfada aç'}
                 onClick={() => onPageChange?.(!page)}

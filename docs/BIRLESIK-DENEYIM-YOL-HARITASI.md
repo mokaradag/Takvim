@@ -6,8 +6,8 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 0–7 `main` dalında. Aşama 8 (Bilgin'de sesle yazma) doğrulandı, ürün sahibinin incelemesinde; denenemeyenler
-Aşama 8 bölümünün sonundadır.
+**Güncel durum:** Aşama 0–7 `main` dalında. Aşama 8 (Bilgin'de sesle yazma) ve onun üstüne kurulan Aşama 9 (rehberli öğrenme) doğrulandı,
+ürün sahibinin incelemesinde; denenemeyenler ilgili bölümlerin sonundadır.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -482,7 +482,7 @@ nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlıl
 | Rapor hazırlanırken | Yanda zaman çizgisi | Üstte ince şerit, sade kapak | DOĞRULANDI |
 | Bölüm onayı | Metin ve kanıt yan yana | Belge üzerinde, tek bölüm | DOĞRULANDI |
 | Tam ekran | Tarayıcı tam ekranı | Odak görünümü, ikisi birlikte; açılışta tam ekran | DOĞRULANDI |
-| Kullanım Rehberi | Konu listesi | Soru listesi, sayfanın yanında | DOĞRULANDI |
+| Kullanım Rehberi | Konu listesi | Sayfanın yanında; soru listesi Aşama 9'da bu düzene katıldı | DOĞRULANDI |
 
 **Numaralı göndermeler.** “Tablo 2’de”, “Şekil 1 ve 3”, “Tablo 1, 2”, “1 ve 3 numaralı tablolar” ve “Tablo 1–3” açık göndermelerdir. Aralıkta kısa çizgi, Unicode kısa çizgi, bölünmez kısa çizgi ve en çizgisi kullanılabilir. Liste virgülünden sonra boşluk bırakın. Bitişik ondalık virgül, tarih ve açık sıra sayısı ekleri listeyi sürdürmez. Noktadan sonraki küçük harf sıra sayısını, büyük harf yeni cümleyi belirtir. Göreli konumlar ve serbest anlatımlı aralıklar son onaydan önce elle denetlenir.
 
@@ -565,7 +565,7 @@ nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlıl
 - Raporda işaretli bir ifadeyi koruma kararı bölüme değil sürüme bağlıdır: herhangi bir bölüm değişince o karar yeniden verilir.
 - "Tek cümleye indir" gibi uzunluk istekleri Rota verisi yanıtında uygulanmaz: planlayıcı sözleşmesinde uzunluk alanı yoktur.
 - KARAR BEKLİYOR: dışa aktarılan dosyalarda sütun sırası (bugün sabittir) ve Yeni proje penceresinde hazır gelen sorumlu (bugün dizindeki ilk kişi).
-- ERTELENDİ: ilk kullanım için canlandırmalı tur (ayrı çalışma).
+- İlk kullanım için canlandırmalı tur bu aşamada ertelenmişti; Aşama 9'da yapıldı.
 
 ### Aşama 7 — Karar Destek · DOĞRULANDI
 
@@ -679,6 +679,37 @@ CPU'da model süresi kayıt başına 7–14 saniye, 70 saniyelik kayıtta 44 san
 
 **Metinden konuşma (TTS) bu aşamada yoktur.** Hiçbir parçası yazılmadı; ayrı bir tasarım ve uygulama aşaması gerektirir.
 
+### Aşama 9 — Rehberli öğrenme · DOĞRULANDI
+
+Bilgin uygulamayı gerçek sayfalarda gösterir: 26 tur, üst çubukta yardım düğmesi, yeniden kurulan Kullanım Rehberi ve karşılamada tanışma
+turu. Davranış [Arayüz Davranışları · Kullanım Rehberi ve rehberli turlar](ARAYUZ-DAVRANISLARI.md#kullanım-rehberi-ve-rehberli-turlar), tur
+ekleme [Rehberli Turlar](REHBERLI-TURLAR.md) belgesindedir. Yeni uç, tablo, geçiş, bağımlılık, arka plan işi, dış hizmet, özellik bayrağı ya
+da model çağrısı yoktur. Öğretim düzenleri gösterilip seçildi; seçilmeyenler koda girmedi.
+
+| Konu | Uygulanan |
+| --- | --- |
+| Bilgin'in yeri | Sayfa kararır, tek bölge aydınlık kalır. Taşın yüzleri nokta olup yerleri adlandırır; anlatım altta, taşın yanındadır. Açılışta yedigen çizilir |
+| Etkileşim | Gerçek menüyü, süzgeci ve pencereyi Bilgin açar, kişi **Sonraki** ile ilerler. **Küçült ve dene** sayfayı kişiye bırakır, **Sürdür** aynı adıma döner |
+| Kullanım Rehberi | Dizin: önerilen rota, iş akışları ve sayfalar solda; turun adımları ve yazılar sağda |
+| Sayfa yardımı | Üst çubuktaki simge; turu, bölümleri, yazıyı ve bütün turları sunan küçük menü |
+| Küçük çizimler | Yalnız sayfada gösterilemeyeni anlatır (kritik yol, sürükleme, sesle yazma gibi), yazının yanında durur |
+
+- **İçerik:** tanışma, 10 iş akışı ve 15 sayfa turu; 188 adımın 63'ü gerçek bir menü ya da pencere açar. Çalışan, Takım Lideri, Müdür,
+  Direktör ve Sektör Başkanı için ayrı rota vardır; projede sorumlu olana Proje Sorumlusu turları eklenir.
+- **Yönetici sınırı:** yöneticiye özel tur ve Sistem Yönetimi turu yoktur. Sistem yöneticisi altı kitlenin sırasını ve adımlarını
+  önizler; kimliği, yetkisi ve sayfalardaki veriler değişmez, ilerleme yazılmaz.
+- **Dokunulmayanlar:** tur kaydeden, silen, gönderen, atayan ya da mikrofonu açan düğmeye basmaz, saklanan görünümü değiştirmez, talebi okunmuş
+  yapmaz. Turların listesi yetki değildir; erişimi yine sunucu belirler.
+- **İlerleme** tarayıcıdaki görünüm tercihlerinin içindedir (`tourProgress`), kişi ve tur sürümü başına tutulur.
+
+**Sınırlar ve bekleyenler:**
+
+- İlerleme başka tarayıcıya ya da cihaza taşınmaz. Tarayıcı verisi silinince turlar yeniden "izlenmedi" görünür.
+- Demo Kipi'nde Bilgin, sesle yazma, Görev Hareketleri ve Yönetici Raporu turları adım göstermez, nedenini yazar; bu yüzeyler Gerçek Sistem ister.
+  Karar Destek öngörüsü de **Yetersiz veri** dediği için ekip yükü turunun öngörü adımı bölümün sayfada olmadığını söyler.
+- Aydınlanan bölgenin boyu değişince sahne yeniden ölçülür. Üstüne sonradan satır eklenip yalnız yeri kayan bölge, adım değişince yerini bulur.
+- DENENMEDİ: kurum içi model, üretim ortamının Keycloak'u ve ekran okuyucuyla elle geçiş. Kitleler ve kapalı özellikler yapay oturumla denendi.
+
 ### Bileşen dili
 
 Ürün sahibi bugünkü kart, tablo ve grafikleri eskimiş buluyor (2026-12-22). Başlıkların sadeleşmesi yeterli sayılmaz:
@@ -715,7 +746,9 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Komut paleti | Arama, sonuç grupları, Bilgin'e sor | 5 | TAMAM |
 | Ayarlar | Altı bölüm, yapay zekâ erişimi | 2 | TAMAM |
 | Karar Destek | Üç düzen; Öngörü, Senaryolar, Dengeleme; kanıt listeleri, tablo görünümü, varsayım paneli, Ana sayfa bileşenleri | 7 | TAMAM |
-| Kullanım Rehberi | Yirmi üç konu, arama, üç düzen, sayfa başlığında amaç açıklaması | 6 | TAMAM |
+| Kullanım Rehberi | Yirmi üç konu, arama, iki düzen; önerilen rota, 26 tur ve yazıları tek listede, yöneticiye içerik önizlemesi | 6, 9 | TAMAM |
+| Yardım düğmesi | Üst çubukta; açtığı menüde sayfanın turu, bölümleri ve yazısı | 9 | TAMAM |
+| Rehberli tur | Açılış, adımlar, bölüm şeridi, küçülmüş hâl, bitiş; tanışma, 10 iş akışı ve 15 sayfa turu, küçük çizimler | 9 | TAMAM |
 | Sistem Yönetimi | Yedi sekme ve ayrıntı çekmecesi | 2 | TAMAM |
 
 ---
@@ -765,7 +798,7 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 9a | Bilgin çalışma alanı, soru, gezinme, bekleme | Üçer seçenek | Masa, zemin, şerit, iz | 6 | SEÇİLDİ: önerilenler; ötekiler tercihte |
 | 9b | Yeni görev, toplu işlem, sütun sırası | Üçer seçenek | — | 6 | SEÇİLDİ: geniş pencere (ters yüz), başlık satırı, başlık ve menü; ötekiler tercihte |
 | 9c | Rapor hazırlanışı ve bölüm onayı | Üçer seçenek | — | 6 | SEÇİLDİ: yanda zaman çizgisi, metin ve kanıt yan yana; ötekiler tercihte |
-| 9d | Tam ekran ve Rehber | Üçer seçenek | — | 6 | SEÇİLDİ: tarayıcı tam ekranı, konu listesi; ötekiler tercihte |
+| 9d | Tam ekran ve Rehber | Üçer seçenek | — | 6 | SEÇİLDİ: tarayıcı tam ekranı, konu listesi; ötekiler tercihte. Rehber'in düzeni Aşama 9'da yenilendi (13c) |
 | 9 | Ürün yönetimi yetenekleri | §9 | — | — | ERTELENDİ |
 | 10 | Yeni kalıcılık veya güvenlik sınırı | Yalnız istenirse | Gerekmiyor | — | Aşama 7'de gerekmedi |
 | 11a | Karar Destek düzeni | Ufuk · Soru defteri · Pano | Ufuk | 7 | SEÇİLDİ: Ufuk; ötekiler tercihte |
@@ -775,6 +808,11 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 12a | Sesle yazma penceresi | Ortada pencere · Yazma alanında · Sahne | — | 8 | SEÇİLDİ: Yazma alanında; ötekiler tercihte |
 | 12b | Sesin gösterimi | Konuşma izi · Dinleyen taş · Ses düzeyi | — | 8 | SEÇİLDİ: Konuşma izi; ötekiler tercihte |
 | 12c | Mikrofonun yeri | Gönderin yanında · Gönderin yerinde · Adıyla | — | 8 | SEÇİLDİ: Gönderin yanında; ötekiler tercihte |
+| 13a | Turda Bilgin'in yeri | Dört öneri | Kararan sayfa | 9 | SEÇİLDİ: kararan sayfa, tek aydınlık bölge, altta anlatım |
+| 13b | Tur etkileşimi | Üç öneri | Bilgin gösterir | 9 | SEÇİLDİ: Bilgin gösterir; **Küçült ve dene** ile denenir |
+| 13c | Yeni Kullanım Rehberi | Üç düzen | Dizin | 9 | SEÇİLDİ: Dizin |
+| 13d | Sayfa yardımının yeri | Üç öneri | Menü | 9 | SEÇİLDİ: üst çubukta simge ve küçük menü |
+| 13e | Anlatım çizimleri | Üç öneri | Yazının yanında | 9 | SEÇİLDİ: yazının yanında küçük çizim |
 
 **Seçimle birlikte geçerli olacak varsayılanlar** (itiraz edilirse değişir):
 
@@ -841,6 +879,10 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Rehber'in sekme şeridi, `.help-*` stilleri, Liste araç çubuğundaki bilgi düğmesi | Aranabilir konular ve sayfa başlığındaki açıklama | 6 | KALDIRILDI |
 | Yönetici Raporu'nun tek `otomatik` model seçeneği | Hızlı, Dengeli ve Güçlü | 7 | KALDIRILDI |
 | Karşılamanın kendi düzey hesabı (`assistantLevel`) | Karar Destek ile ortak `managementLevel` | 7 | BİRLEŞTİ |
+| Rehber'in "Soru listesi" düzeni (`guideLayout: sorular`) | Turları ve yazıları birlikte arayan dizin; kayıtlı tercih yazıyı kendi sayfasında açar | 9 | BİRLEŞTİ |
+| Sayfa başlığındaki bilgi düğmesi ve amaç kartı (`.page-help-card`) | Üst çubuktaki yardım düğmesi ve menüsü | 9 | KALDIRILDI |
+| `HelpView.jsx` ve ortak stillerdeki `.guide*` kuralları | `LearningCenter.jsx`, `GuideParts.jsx` ve ilk kullanımda yüklenen `learning-center.css` | 9 | KALDIRILDI |
+| Stüdyo'ya özel `StudioLazyPanel` | Rehber ve turla ortak `LazyPanel` | 9 | BİRLEŞTİ |
 
 ---
 

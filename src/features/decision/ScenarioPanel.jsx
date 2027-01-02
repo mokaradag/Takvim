@@ -77,8 +77,8 @@ export function ScenarioLevers({ scenarios, horizon, people }) {
   const { assumption } = current;
   const presets = presetsOf(scenarios);
   return (
-    <div className="levers">
-      <div className="levers-tabs" role="group" aria-label="Senaryolar">
+    <div className="levers" data-tour="karar.kollar">
+      <div className="levers-tabs" data-tour="karar.senaryolar" role="group" aria-label="Senaryolar">
         {results.map((result) => (
           <button key={result.index} type="button" className={result.index === selected ? 'is-active' : undefined} aria-pressed={result.index === selected} onClick={() => scenarios.select(result.index)}>{result.name}</button>
         ))}
@@ -90,7 +90,7 @@ export function ScenarioLevers({ scenarios, horizon, people }) {
       {assumption.burst > 0 && <Lever icon="Calendar" label="Ek işin haftası" value={Math.min(horizon, assumption.burstWeek)} min={1} max={horizon} text={`${assumption.burstWeek}. hafta`} onChange={(event) => change({ burstWeek: Number(event.target.value) })} />}
       <AwayPeople scenarios={scenarios} horizon={horizon} people={people} />
       {presets.length > 0 && (
-        <div className="levers-presets"><span>Geçmişten başlangıçlar</span>
+        <div className="levers-presets" data-tour="karar.hazir"><span>Geçmişten başlangıçlar</span>
           {presets.map(([name, patch]) => <button key={name} type="button" onClick={() => scenarios.start(patch)}>{name}</button>)}
         </div>
       )}

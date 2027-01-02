@@ -13,7 +13,7 @@ export const NAME_COLUMN = Object.freeze({ key: 'task', label: 'Görev', type: '
 function HeadCell({ column: { key, label, title, align }, direction, filtered, open, onSort, onOpenColumn, children }) {
   const { shortcuts } = useColumnPlace(key);
   return (
-    <div role="columnheader" data-column={key === NAME_COLUMN.key ? undefined : key} aria-sort={ariaSort(direction)} className={align === 'end' ? 'is-end' : undefined}>
+    <div role="columnheader" data-tour="sutun" data-column={key === NAME_COLUMN.key ? undefined : key} aria-sort={ariaSort(direction)} className={align === 'end' ? 'is-end' : undefined}>
       {children}
       <ColumnHeading
         label={label}
@@ -45,17 +45,17 @@ export const GanttHead = memo(function GanttHead({ chart, dayRange, todayIndex, 
     >{children}</HeadCell>
   );
   return (
-    <div className="gantt-row gantt-head" role="row" aria-rowindex={1}>
+    <div className="gantt-row gantt-head" data-tour="gantt.baslik" role="row" aria-rowindex={1}>
       <ColumnHeadRow as="div" order={order} visible={columns.map(({ key }) => key)} className="gantt-table" role="none" style={{ width: tableWidth, gridTemplateColumns: template }}>
         {heading(NAME_COLUMN, (
-          <button type="button" className={`plan-fold${allClosed ? ' is-closed' : ''}`} aria-label={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} title={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} onClick={onFoldAll}>
+          <button type="button" data-tour="gantt.hepsi" className={`plan-fold${allClosed ? ' is-closed' : ''}`} aria-label={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} title={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} onClick={onFoldAll}>
             <Icons.ChevronDown size={14} aria-hidden="true" />
           </button>
         ))}
         {columns.map((column) => heading(column))}
         <div role="columnheader"><span className="sr-only">Eylemler</span></div>
       </ColumnHeadRow>
-      <div className="gantt-time" role="columnheader" aria-label="Zaman çizelgesi" style={{ width: axis.width }}>
+      <div className="gantt-time" data-tour="gantt.eksen" role="columnheader" aria-label="Zaman çizelgesi" style={{ width: axis.width }}>
         <GanttAxisHead axis={axis} range={dayRange} todayIndex={todayIndex} />
         {span?.w > 0 && <i className="gantt-span" style={{ left: span.x, width: span.w }} />}
       </div>

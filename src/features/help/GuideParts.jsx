@@ -1,7 +1,6 @@
 'use client';
-import { useRef, useState } from 'react';
-import { AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { Icons } from '../../components/icons';
+import { GUIDE_GROUPS, searchGuide } from './guideTopics.js';
 
 /** **Kalın** ad ve `tuş` işaretlerini çizer; başka biçim yoktur, metin düz yazı olarak kalır. */
 export function GuideText({ children }) {
@@ -26,36 +25,45 @@ export function GuideSteps({ part, actions }) {
   );
 }
 
-export function GuideSearch({ value, onChange, large = false }) {
+/** Konunun klavye kısayolları ve notları. */
+export function GuideNotes({ topic }) {
   return (
-    <label className={`guide-search${large ? ' is-large' : ''}`}>
-      <Icons.Search size={large ? 16 : 14} aria-hidden="true" />
-      <input type="search" value={value} aria-label="Rehberde ara" placeholder={large ? 'Örneğin: termin değiştirme' : 'Rehberde ara'}
-        onChange={(event) => onChange(event.target.value)} />
+    <>
+      {topic.keys && <section><h3>Kısayollar</h3><dl>{topic.keys.map(([keys, text]) => (
+        <div key={text}><dt>{keys.map((name) => <kbd key={name}>{name}</kbd>)}</dt><dd>{text}</dd></div>
+      ))}</dl></section>}
+      {topic.notes && <section><h3>Bilmeniz iyi olur</h3><ul>{topic.notes.map((note) => <li key={note}><GuideText>{note}</GuideText></li>)}</ul></section>}
+    </>
+  );
+}
+
+export function GuideSearch({ value, onChange, placeholder = 'Rehberde ara' }) {
+  return (
+    <label className="guide-search">
+      <Icons.Search size={14} aria-hidden="true" />
+      <input type="search" value={value} aria-label="Rehberde ara" placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
     </label>
   );
 }
 
-export const GuideEmpty = ({ query }) => <p className="guide-empty" role="status">“{query.trim()}” için konu bulunamadı. Daha kısa bir sözcük deneyin.</p>;
+export const GuideEmpty = ({ query }) => <p className="guide-empty" role="status">“{query.trim()}” için bir şey bulunamadı. Daha kısa bir sözcük deneyin.</p>;
 
-/** Sayfa başlığının yanındaki açıklama: sayfa ne işe yarar, burada neler yapılır. */
-export function PageHelp({ topic, onOpen }) {
-  const button = useRef(null);
-  const [open, setOpen] = useState(false);
-  const show = (part) => { setOpen(false); onOpen(topic.id, part); };
-  const name = topic.page || topic.title;
-  return (
-    <>
-      <button ref={button} type="button" className="page-help" aria-label={`${name}: bu sayfa ne işe yarar?`} title="Bu sayfa ne işe yarar?"
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}><Icons.Info size={15} aria-hidden="true" /></button>
-      {open && (
-        <AnchoredPopover dismissOnSuspend anchor={button.current} label={name} className="page-help-card" onClose={() => setOpen(false)} restoreFocusRef={button}>
-          <h2>{name}</h2>
-          <p>{topic.intro}</p>
-          <ul>{topic.parts.map((part) => <li key={part.title}><button type="button" onClick={() => show(part)}>{part.title}</button></li>)}</ul>
-          <button type="button" className="btn sm" onClick={() => show(null)}><Icons.Help size={14} aria-hidden="true" /> Rehberde aç</button>
-        </AnchoredPopover>
-      )}
-    </>
-  );
+/** Aranabilir konu listesi. Aramada eşleşen bölümler konunun altında ayrıca seçilir. */
+export function GuideIndex({ topics, query, active, onPick }) {
+  const found = searchGuide(topics, query);
+  if (!found.length) return <GuideEmpty query={query} />;
+  return GUIDE_GROUPS.map((group) => {
+    const listed = found.filter(({ topic }) => topic.group === group.id);
+    return listed.length > 0 && (
+      <section key={group.id} aria-label={group.label}>
+        <h2>{group.label}</h2>
+        {listed.map(({ topic, parts }) => (
+          <div key={topic.id}>
+            <button type="button" aria-current={topic.id === active ? 'true' : undefined} onClick={() => onPick(topic, null)}>{topic.title}</button>
+            {query.trim() && parts.map((part) => <button type="button" className="is-part" key={part.title} onClick={() => onPick(topic, part)}>{part.title}</button>)}
+          </div>
+        ))}
+      </section>
+    );
+  });
 }

@@ -61,7 +61,7 @@ function CopyAnswerButton({ source, evidence = null, rotaData = false }) {
     if (ok) timerRef.current = setTimeout(() => setCopied(false), 2000);
   };
   return (
-    <button type="button" className="rota-assistant-foot-action" onClick={copy} aria-label={copied ? 'Yanıt kopyalandı' : 'Yanıtı kopyala'}>
+    <button type="button" className="rota-assistant-foot-action" data-tour="bilgin.kopyala" onClick={copy} aria-label={copied ? 'Yanıt kopyalandı' : 'Yanıtı kopyala'}>
       {copied ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Copy size={14} aria-hidden="true" />}
       <span className="is-optional">{copied ? 'Kopyalandı' : 'Kopyala'}</span>
     </button>
@@ -111,7 +111,7 @@ function AnswerLine({ answer, evidence, listId, listed, onList, trail }) {
     <>
       {basis && <span>{basis}</span>}
       {evidence.length > 0 && (
-        <button type="button" className="rota-assistant-foot-action" aria-expanded={listed} aria-controls={listed ? listId : undefined} onClick={onList}>
+        <button type="button" className="rota-assistant-foot-action" data-tour="bilgin.kaynak" aria-expanded={listed} aria-controls={listed ? listId : undefined} onClick={onList}>
           <Icons.Database size={14} aria-hidden="true" />{evidenceSummaryLabel(evidence)}
         </button>
       )}
@@ -144,7 +144,7 @@ function AnswerFoot({ answer, active, view, progress }) {
   return (
     <>
       {active && view === 'tas' && !written ? <div className="rota-assistant-filling"><FillingStone passed={progress?.steps?.length} /><div>{line}</div></div> : (
-        <div className="rota-assistant-foot">
+        <div className="rota-assistant-foot" data-tour="bilgin.kunye">
           <AssistantMark size={20} working={active} />
           {line || <AnswerLine answer={answer} evidence={evidence} listId={listId} listed={shown} onList={() => setListed((open) => !open)} trail={trail} />}
         </div>
@@ -264,7 +264,7 @@ export function AssistantTurn({ turn, asker = null, reducedMotion = false, progr
   const [prepared, setPrepared] = useState(active);
   if (active && !prepared) setPrepared(true);
   return (
-    <section className="rota-assistant-turn" data-turn={turn.key} ref={section}
+    <section className="rota-assistant-turn" data-tour="bilgin.yanit" data-turn={turn.key} ref={section}
       onFocusCapture={event => { noticeFocused.current = Boolean(event.target.closest('.rota-assistant-notice-actions')); }}
       onBlurCapture={event => { if (event.relatedTarget || (event.target.isConnected && !event.target.disabled)) noticeFocused.current = false; }}>
       <UserMessage content={user.content} contextTrimmed={turn.contextTrimmed} asker={asker} />

@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import { createPortal } from 'react-dom';
 import { appZoom } from '../lib/zoom.js';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
-import { measureNaturalRect } from './overlayMeasurement.js';
+import { measureNaturalRect, overlayViewport } from './overlayMeasurement.js';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { keyboardOwnedElsewhere, PopoversSuspended, useModalFocusTrap } from '../hooks/useModalFocusTrap.js';
 
@@ -47,7 +47,7 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
     setPlace(clampOverlayToViewport(
       { left: align === 'end' ? source.right / zoom - width : source.left / zoom, top: source.top / zoom, bottom: source.bottom / zoom, width: source.width / zoom },
       { width, height: box.height / zoom },
-      { width: window.innerWidth / zoom, height: window.innerHeight / zoom }
+      overlayViewport(zoom)
     ));
   }, [anchor, align, restoreFocusRef]);
 
@@ -90,6 +90,7 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
   return createPortal(
     <div
       ref={panelRef}
+      data-tour="acilan"
       hidden={suspended}
       className={`anchored-popover ${className}`}
       role={role}

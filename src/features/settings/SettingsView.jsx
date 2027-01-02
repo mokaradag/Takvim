@@ -70,12 +70,14 @@ function SectionTabs({ active, onSelect }) {
     listRef.current?.children[target]?.focus();
   };
   return (
-    <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation={horizontal ? 'horizontal' : 'vertical'} ref={listRef}>
+    <div className="settings-tabs" data-tour="ayar.bolumler" role="tablist" aria-label="Ayar bölümleri" aria-orientation={horizontal ? 'horizontal' : 'vertical'} ref={listRef}>
       {SECTIONS.map(([id, label, Icon]) => (
         <button
           key={id}
           type="button"
           role="tab"
+          data-tour="ayar.sekme"
+          data-tour-key={id}
           id={`ayar-sekme-${id}`}
           aria-controls={`ayar-${id}`}
           aria-selected={active === id}
@@ -96,7 +98,7 @@ function SectionTabs({ active, onSelect }) {
  */
 function Section({ id, active, children }) {
   return (
-    <div className="settings-section" role="tabpanel" id={`ayar-${id}`} aria-labelledby={`ayar-sekme-${id}`} hidden={active !== id}>
+    <div className="settings-section" role="tabpanel" data-tour="ayar.bolum" data-tour-key={id} id={`ayar-${id}`} aria-labelledby={`ayar-sekme-${id}`} hidden={active !== id}>
       {children}
     </div>
   );
@@ -140,7 +142,7 @@ function FontScaleRange({ value, onChange }) {
 function AssistantAnswerSettings({ value, onChange }) {
   const detail = normalizeAnswerDetail(value);
   return (
-    <SettingsRow icon={Icons.Message} tone="violet" title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
+    <SettingsRow icon={Icons.Message} tone="violet" title="Yanıt ayrıntısı" data-tour="ayar.satir" data-tour-key="yanit" desc={ANSWER_DETAIL_LABELS[detail].description}>
       <Segmented label="Yanıt ayrıntısı" value={detail} onChange={(v) => onChange(v)}
         options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label, ANSWER_ICONS[key]])} />
     </SettingsRow>
@@ -166,7 +168,8 @@ export function SettingsView({
 
   const resetDefaults = () => {
     if (!confirm('Tüm görünüm ve tercih ayarları varsayılan değerlerine döndürülsün mü?')) return;
-    setTweak({ ...TWEAK_DEFAULTS });
+    // Tur ilerlemesi bir tercih değildir; kişinin öğrenme kaydı yerinde kalır.
+    setTweak({ ...TWEAK_DEFAULTS, tourProgress: t.tourProgress });
     onDefaultTaskFinishOffsetChange?.(DEFAULT_TASK_FINISH_OFFSET);
   };
 
@@ -174,33 +177,33 @@ export function SettingsView({
     <div className="settings">
       <div className="settings-index">
         <SectionTabs active={section} onSelect={openSection} />
-        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" aria-label="Varsayılanlara dön" onClick={resetDefaults}><Icons.Undo size={13} aria-hidden="true" /> <span>Varsayılanlara dön</span></button>
+        <button className="btn ghost sm" type="button" data-tour="ayar.varsayilan" title="Tema, renk, yazı boyutu ve bütün tercihler" aria-label="Varsayılanlara dön" onClick={resetDefaults}><Icons.Undo size={13} aria-hidden="true" /> <span>Varsayılanlara dön</span></button>
       </div>
 
       <div className="settings-body" ref={bodyRef}>
         <Section id="gorunum" active={section}>
-          <SettingsRow icon={Icons.Sun} tone="amber" title="Tema">
+          <SettingsRow icon={Icons.Sun} tone="amber" title="Tema" data-tour="ayar.satir" data-tour-key="tema">
             <Segmented label="Tema" value={t.theme} onChange={(v) => setTweak('theme', v)}
               options={THEMES} />
           </SettingsRow>
           <SettingsRow icon={Icons.Palette} tone="violet" title="Vurgu rengi" titleId="ayar-vurgu">
             <AccentDots labelledBy="ayar-vurgu" accent={t.accent} theme={t.theme} onChange={(value) => setTweak('accent', value)} />
           </SettingsRow>
-          <SettingsRow icon={Icons.TextSize} tone="blue" title="Yazı tipi boyutu">
+          <SettingsRow icon={Icons.TextSize} tone="blue" title="Yazı tipi boyutu" data-tour="ayar.satir" data-tour-key="yazi">
             <div className="settings-scale">
               <Segmented label="Yazı tipi boyutu önayarları" options={FONT_SCALES} value={fontPreset}
                 onChange={(value) => setTweak('fontScale', value)} />
               <FontScaleRange value={fontScale} onChange={(value) => setTweak('fontScale', value)} />
             </div>
           </SettingsRow>
-          <SettingsRow icon={Icons.Menu} tone="teal" title="Yoğunluk" desc="Satır ve kart boşlukları.">
+          <SettingsRow icon={Icons.Menu} tone="teal" title="Yoğunluk" data-tour="ayar.satir" data-tour-key="yogunluk" desc="Satır ve kart boşlukları.">
             <Segmented label="Yoğunluk" value={t.density} onChange={(v) => setTweak('density', v)}
               options={DENSITIES} />
           </SettingsRow>
-          <SettingsRow icon={Icons.Contrast} tone="blue" title="Yüksek karşıtlık" desc="Sınırları ve ikincil metni belirginleştirir.">
+          <SettingsRow icon={Icons.Contrast} tone="blue" title="Yüksek karşıtlık" data-tour="ayar.satir" data-tour-key="karsitlik" desc="Sınırları ve ikincil metni belirginleştirir.">
             <Switch label="Yüksek karşıtlık" checked={!!t.highContrast} onChange={(v) => setTweak('highContrast', v)} />
           </SettingsRow>
-          <SettingsRow icon={Icons.Play} tone="teal" title="Animasyonlar" desc="İşletim sisteminizde hareketi azalt seçiliyse kapalı kalır.">
+          <SettingsRow icon={Icons.Play} tone="teal" title="Animasyonlar" data-tour="ayar.satir" data-tour-key="hareket" desc="İşletim sisteminizde hareketi azalt seçiliyse kapalı kalır.">
             <Switch label="Animasyonlar" checked={!!t.animations} onChange={(v) => setTweak('animations', v)} />
           </SettingsRow>
           <SettingsRow icon={Icons.Compass} tone="amber" title="Marka amblemi" desc="Üst ve kenar çubuğundaki yedigen çizgileri.">
@@ -213,7 +216,7 @@ export function SettingsView({
         </Section>
 
         <Section id="baslangic" active={section}>
-          <SettingsRow icon={Icons.Flag} tone="blue" title="Açılış sayfası">
+          <SettingsRow icon={Icons.Flag} tone="blue" title="Açılış sayfası" data-tour="ayar.satir" data-tour-key="acilis">
             <select className="set-select" aria-label="Açılış sayfası" value={initialLandingView(t, access)} onChange={(e) => setTweak('landingView', e.target.value)}>
               {landingOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
@@ -224,19 +227,19 @@ export function SettingsView({
               {HOME_FOCUSES.map((focus) => <option key={focus.id} value={focus.id}>{focus.label}</option>)}
             </select>
           </SettingsRow>
-          <SettingsRow icon={Icons.Sun} tone="amber" title="Günün özeti" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
+          <SettingsRow icon={Icons.Sun} tone="amber" title="Günün özeti" data-tour="ayar.satir" data-tour-key="ozet" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
           <SettingsRow icon={Icons.Maximize} tone="blue" title="Açılışta tam ekran" desc="Tarayıcınız izin veriyorsa hemen, vermiyorsa ilk tıklamanızda ya da tuşunuzda başlar.">
             <Switch label="Açılışta tam ekran" checked={!!t.fullscreenOnOpen} onChange={(value) => setTweak('fullscreenOnOpen', value)} />
           </SettingsRow>
-          <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
+          <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" data-tour="ayar.satir" data-tour-key="karsilama" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
             <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}><Icons.Play size={13} aria-hidden="true" /> Aç</button>
           </SettingsRow>
         </Section>
 
         <Section id="gorev" active={section}>
-          <SettingsRow icon={Icons.Clock} tone="blue" title="Varsayılan görev süresi" desc="Yeni görevin bitişi bugünden bu kadar takvim günü sonrası olur.">
+          <SettingsRow icon={Icons.Clock} tone="blue" title="Varsayılan görev süresi" data-tour="ayar.satir" data-tour-key="sure" desc="Yeni görevin bitişi bugünden bu kadar takvim günü sonrası olur.">
             <select className="set-select" aria-label="Varsayılan görev süresi" value={defaultTaskFinishOffset}
               onChange={(event) => onDefaultTaskFinishOffsetChange?.(Number(event.target.value))}>
               <option value={0}>0 gün — Aynı gün</option>
@@ -245,7 +248,7 @@ export function SettingsView({
               ))}
             </select>
           </SettingsRow>
-          <SettingsRow icon={Icons.Notes} tone="teal" title="Görev penceresi görünümü" titleId="ayar-gorev-gorunumu" descId="ayar-gorev-gorunumu-aciklama"
+          <SettingsRow icon={Icons.Notes} tone="teal" title="Görev penceresi görünümü" data-tour="ayar.satir" data-tour-key="pencere" titleId="ayar-gorev-gorunumu" descId="ayar-gorev-gorunumu-aciklama"
             role="group" aria-labelledby="ayar-gorev-gorunumu" aria-describedby="ayar-gorev-gorunumu-aciklama"
             desc="Ayrıntılı bütün alanları açar. Sade’de plan tek satırda özetlenir; alanlar silinmez, istediğinizde açılır.">
             <LayoutOptions className="is-pair" options={TASK_FORM_VIEWS.map(([id, label]) => ({ id, label }))} preview={{ false: 'sade', true: 'ayrintili' }}
@@ -269,7 +272,7 @@ export function SettingsView({
 
         <Section id="yapay-zeka" active={section}>
           {assistantEnabled && (
-            <SettingsRow icon={Icons.PanelRight} tone="blue" title="Bilgin’in açıldığı yer" desc="Bilgin’in içinden de değiştirilir. Dar ekranda her zaman tam sayfadır.">
+            <SettingsRow icon={Icons.PanelRight} tone="blue" title="Bilgin’in açıldığı yer" data-tour="ayar.satir" data-tour-key="yer" desc="Bilgin’in içinden de değiştirilir. Dar ekranda her zaman tam sayfadır.">
               <Segmented label="Bilgin’in açıldığı yer" value={resolveAssistantPlace(t.assistantPlace)} onChange={(v) => setTweak('assistantPlace', v)}
                 options={ASSISTANT_PLACES.map(({ id, label }) => [id, label, PLACE_ICONS[id]])} />
             </SettingsRow>

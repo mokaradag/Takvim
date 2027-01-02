@@ -54,7 +54,7 @@ export function TaskHistoryPanel({ task, region, anchor, todayKey, openError, on
         <button type="button" className="btn sm" data-autofocus onClick={openTaskFromHistory}>
           <Icons.Maximize size={13} aria-hidden="true" /> Görevi aç
         </button>
-        <button type="button" className="btn ghost icon sm" aria-label="Geçmişi kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
+        <button type="button" className="btn ghost icon sm" data-tour="pencere.kapat" aria-label="Geçmişi kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
       </header>
       {openError && <p className="activity-note is-error" role="alert">{openError}</p>}
       {timeline.steps.length > 0 && (

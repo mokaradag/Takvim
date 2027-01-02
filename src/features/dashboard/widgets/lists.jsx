@@ -39,7 +39,7 @@ export function NumberCards({ model }) {
             onViewAll={open}
             renderItem={(task) => <TaskLine key={task.id} task={task} />}
           >
-            <button type="button" className={`number-card is-${card.id}`} aria-haspopup="dialog">
+            <button type="button" data-tour="sayi" data-tour-key={card.id} className={`number-card is-${card.id}`} aria-haspopup="dialog">
               <span className="number-card-label"><Icon size={14} aria-hidden="true" />{card.label}</span>
               <b>{card.items.length}</b>
               <small>{card.note}</small>

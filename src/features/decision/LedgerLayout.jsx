@@ -57,7 +57,7 @@ function Stage({ id, onOpen, available, focused }) {
   const [next, label] = NEXT[id] ?? [];
   const [legend, onDrawn] = useDrawnLegend(view.legend, model);
   return (
-    <section className={`stage-question is-${id}`} aria-labelledby="karar-soru">
+    <section data-tour="karar.soru" className={`stage-question is-${id}`} aria-labelledby="karar-soru">
       <header>
         <div><h2 id="karar-soru" ref={heading} tabIndex={-1}>{view.question}</h2><p>{view.finding(model, home)}</p></div>
         {view.table && <button type="button" className="btn ghost sm" aria-pressed={table} onClick={() => setTable(!table)}>{table ? <Icons.Chart size={14} /> : <Icons.Table size={14} />}{table ? 'Grafik' : 'Tablo'}</button>}
@@ -90,7 +90,7 @@ export function LedgerLayout({ scope, data, question, onQuestion, catalog, layou
     <StickyTop>{scope}</StickyTop>
     <DecisionHost data={data}>
       <div className="ledger">
-        <nav className="ledger-list" aria-label="Sorular">
+        <nav className="ledger-list" data-tour="karar.sorular" aria-label="Sorular">
           {AREAS.map(([area, label]) => {
             const ids = shown.filter((id) => DECISION_VIEWS[id].area === area);
             return ids.length > 0 && (

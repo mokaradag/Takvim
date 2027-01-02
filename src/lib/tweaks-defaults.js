@@ -31,8 +31,10 @@ export const TWEAK_DEFAULTS = {
   // Tam ekran komutunun açtığı görünüm: tarayici | odak | ikisi (bkz. components/shell/screenView.js) ve açılışta denenmesi.
   fullscreenView: 'tarayici',
   fullscreenOnOpen: false,
-  // Kullanım Rehberi: konular | sorular | yanda (bkz. features/help/guideLayouts.js).
+  // Yazılı konunun yeri: konular (Kullanım Rehberi'nde) | yanda (bkz. features/help/guideLayouts.js).
   guideLayout: 'konular',
+  // Rehberli turlarda kalınan yer ve bitenler, kullanıcı başına (bkz. features/help/tour/tourProgress.js).
+  tourProgress: '',
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).
   taskWindow: 'yan',
   // Gantt ve Proje Yapısı: cizelge | cetvel | odak (bkz. features/gantt/planViews.js).

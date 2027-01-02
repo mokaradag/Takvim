@@ -1264,8 +1264,9 @@ export async function tabloVeRehberKarsitligi(page) {
   }
 
   await sayfayiAc(page, 'yardim', 'Kullanım Rehberi');
-  const secili = page.locator('.guide-topics [aria-current]');
-  await karsitligiDogrula(secili, 'Rehberde seçili konu okunabilmeli', 4.5, { kural: 'metin' });
+  const secili = page.locator('.learning-index [aria-current] > span').first();
+  await karsitligiDogrula(secili, 'Rehberde seçili tur okunabilmeli', 4.5, { kural: 'metin' });
+  // Rehberin kendisinde ikinci bir yardım düğmesi yoktur.
   await page.locator('.page-help').waitFor({ state: 'detached' });
 }
 

@@ -65,14 +65,14 @@ const Links = ({ links, view }) => {
   const height = Math.max(0, view.bottom - view.top);
   if (!drawn.length || !width || !height) return null;
   return (
-    <svg className="gantt-links" aria-hidden="true" width={width} height={height} viewBox={`${view.left} ${view.top} ${width} ${height}`} style={{ top: view.top, left: view.left }}>
+    <svg className="gantt-links" data-tour="gantt.baglar" aria-hidden="true" width={width} height={height} viewBox={`${view.left} ${view.top} ${width} ${height}`} style={{ top: view.top, left: view.left }}>
       {drawn.map((link) => {
         const className = link.selected ? 'is-selected' : link.critical ? 'is-critical' : undefined;
         const label = link.note && arrowLabel(link, view);
         return (
           <g key={link.id} className={className}>
             <path d={arrowPath(link, view)} />
-            <polygon points={arrowHead(link)} />
+            <polygon data-tour="gantt.ok" points={arrowHead(link)} />
             {label && <text x={label.x + 6} y={label.y - 5}>{link.note}</text>}
           </g>
         );
@@ -457,7 +457,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       />
       <div className="plan-sheet">
         <div className="gantt-stage">
-          <div className="gantt-scroll" ref={scrollRef} onPointerDownCapture={drag.onPointerDownCapture} onClickCapture={drag.onClickCapture} onClick={onClick} onContextMenu={onContextMenu}>
+          <div className="gantt-scroll" data-tour="gantt.cizelge" ref={scrollRef} onPointerDownCapture={drag.onPointerDownCapture} onClickCapture={drag.onClickCapture} onClick={onClick} onContextMenu={onContextMenu}>
             <div className="gantt-canvas" style={{ width: tableWidth + axis.width }}>
               {!phone && !compact && (
                 <GanttDivider

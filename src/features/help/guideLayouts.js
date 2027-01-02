@@ -1,7 +1,6 @@
-/** Kullanım Rehberi'nin yerleşimi. Konular üçünde de aynıdır. */
+/** Yazılı konunun açıldığı yer. Turlar her zaman kendi sayfalarında oynar. */
 export const GUIDE_LAYOUTS = Object.freeze([
-  { id: 'konular', label: 'Konu listesi' },
-  { id: 'sorular', label: 'Soru listesi' },
+  { id: 'konular', label: 'Kendi sayfasında' },
   { id: 'yanda', label: 'Sayfanın yanında' }
 ].map(Object.freeze));
 

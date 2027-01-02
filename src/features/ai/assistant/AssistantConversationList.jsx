@@ -218,7 +218,7 @@ export function AssistantConversationList({
   return (
     <>
       {filterable && (
-        <label className="rota-assistant-history-filter">
+        <label className="rota-assistant-history-filter" data-tour="bilgin.gecmisara">
           <Icons.Search size={15} aria-hidden="true" />
           <input type="search" value={query} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} placeholder="Başlıklarda ara" aria-label="Yüklenen konuşma başlıklarında ara" autoComplete="off" onChange={(event) => { setQuery(event.target.value); setConfirmingId(null); }} />
         </label>

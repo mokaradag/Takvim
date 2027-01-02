@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
-const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
+const { default: LazyPanel } = await import('../src/components/LazyPanel.jsx');
 const { default: StudioWorkspace } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
 const { ProjectTable } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
 const { RICH_TEXT_SCHEMA, richTextNarrativeKey, richTextSectionKey } = await import('../src/domain/ai/report/reportRichText.js');
@@ -38,7 +38,7 @@ test('Stüdyo parçası yüklenemezse çevre gezinme çalışır ve yeniden dene
     const [label, setLabel] = React.useState('Performans');
     return React.createElement(React.Fragment, null,
       React.createElement('button', { onClick: () => setLabel('Görev Hareketleri') }, label),
-      React.createElement(StudioLazyPanel, { load, fallback, errorTitle: 'Stüdyo yüklenemedi' })
+      React.createElement(LazyPanel, { load, fallback, errorTitle: 'Stüdyo yüklenemedi' })
     );
   }
   // React geliştirme paketi, sınırda yakalanan beklenen yükleme hatasını da kaydeder.
@@ -57,6 +57,30 @@ test('Stüdyo parçası yüklenemezse çevre gezinme çalışır ve yeniden dene
     assert.match(view.host.textContent, /Yönetici Raporu hazır/u);
     assert.equal(view.host.querySelector('[role="alert"]'), null);
     assert.ok(button('Görev Hareketleri', view.host));
+  } finally { view.unmount(); }
+});
+
+test('Bir kez inen parça yeniden açılınca yer tutucu göstermeden çizilir', async () => {
+  let attempts = 0;
+  const load = async () => { attempts += 1; return { default: ({ name }) => React.createElement('p', null, `${name} hazır`) }; };
+  const fallback = React.createElement('p', { role: 'status' }, 'Yükleniyor…');
+  function Fixture() {
+    const [open, setOpen] = React.useState(true);
+    return React.createElement(React.Fragment, null,
+      React.createElement('button', { onClick: () => setOpen(!open) }, 'Aç'),
+      open && React.createElement(LazyPanel, { load, fallback, errorTitle: 'Yüklenemedi', panelProps: { name: 'Rehber' } })
+    );
+  }
+  const view = mountDom(Fixture);
+  try {
+    assert.match(view.host.textContent, /Yükleniyor…/u);
+    await act(async () => {});
+    assert.match(view.host.textContent, /Rehber hazır/u);
+    click(button('Aç', view.host));
+    assert.doesNotMatch(view.host.textContent, /Rehber hazır/u);
+    click(button('Aç', view.host));
+    assert.match(view.host.textContent, /Rehber hazır/u);
+    assert.equal(attempts, 1);
   } finally { view.unmount(); }
 });
 

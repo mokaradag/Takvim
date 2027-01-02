@@ -99,7 +99,7 @@ export function PlanShift({ current, proposed }) {
 /** Mevcut ve önerilen tarihler. `renderProposed` verilirse önerilen sütunu düzenlenir. */
 export function DateComparison({ current, proposed, rows = SCHEDULE_DATE_ROWS, caption, renderProposed }) {
   return (
-    <table className={`schedule-compare${renderProposed ? ' is-editable' : ''}`}>
+    <table className={`schedule-compare${renderProposed ? ' is-editable' : ''}`} data-tour="talep.tarih">
       <caption className="sr-only">{caption}</caption>
       <thead>
         <tr>

@@ -1,8 +1,8 @@
 import { DECISION_VIEW, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation.js';
 
 /**
- * Kullanım Rehberi'nin tek içerik kaynağı. Konu listesi, soru listesi, sayfanın yanındaki panel ve sayfa
- * başlığındaki açıklama aynı konulardan çizilir.
+ * Kullanım Rehberi'ndeki yazıların tek içerik kaynağı; rehberin sayfası ve sayfanın yanındaki panel aynı
+ * konulardan çizilir. Turların adımları ayrıdır (bkz. tour/tourCatalogue.js).
  *
  * `view` konunun sayfasıdır; sayfası olmayan konuda bulunmaz. Metinde **kalın** düğme ve alan adını, `tuş` klavye
  * tuşunu gösterir.

@@ -7,19 +7,25 @@ import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { WelcomeFlow } = await import('../src/components/shell/WelcomeFlow.jsx');
+const { welcomeAreas } = await import('../src/components/shell/welcomeAreas.js');
+const { completeWelcome, readWelcomeState, readWelcomeStep, saveWelcomeStep, WELCOME_STORAGE_KEY } = await import('../src/components/shell/welcomeState.js');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const person = { id: '1', name: 'Ada Yılmaz' };
 const task = { id: 'g', task: 'Geciken iş', projectId: 'p1', proje: 'Proje', assigneeIds: ['1'], sorumlu: ['Ada Yılmaz'], status: 'todo', targetFinish: '2026-09-10' };
 
-function openFlow(t, { returning = false, demoData = false, tasks = [task], state = {}, available = true } = {}) {
+function openFlow(t, { returning = false, demoData = false, tasks = [task], state = {}, available = true, audiences = ['member'], startStep } = {}) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 16, 9) });
   const written = [];
   const opened = [];
+  const steps = [];
   let closed = 0;
+  let toured = 0;
   let tweaks = { ...TWEAK_DEFAULTS };
+  const onStep = (step) => steps.push(step);
   const props = () => ({
-    t: tweaks, currentUser: person, demoData, returning,
+    t: tweaks, currentUser: person, demoData, returning, startStep,
+    areas: welcomeAreas(audiences, () => true), onStep, onTour: () => { toured += 1; },
     setTweak: (name, value) => { written.push([name, value]); tweaks = { ...tweaks, [name]: value }; },
     onClose: () => { closed += 1; },
     newTask: { available, unavailableReason: 'Yazılabilir proje yok.', open: (input) => { opened.push(input); return { ok: true }; } }
@@ -29,7 +35,7 @@ function openFlow(t, { returning = false, demoData = false, tasks = [task], stat
   });
   t.after(() => view.unmount());
   return {
-    view, written, opened, closed: () => closed, refresh: () => view.render(props()),
+    view, written, opened, steps, closed: () => closed, toured: () => toured, refresh: () => view.render(props()),
     heading: () => view.host.querySelector('h1').textContent,
     drawn: () => view.host.querySelectorAll('.stage-heptagon .is-drawn').length
   };
@@ -69,7 +75,7 @@ test('kurum logosu her adımda sağ üsttedir; Atla ana düğmenin yanındadır'
     const head = flow.view.host.querySelector('.stage-head');
     // Üst satırda yalnızca marka ve logo vardır; hiçbir eylem logoyla aynı köşeyi paylaşmaz.
     assert.equal(head.lastElementChild.querySelector('img').alt, 'Kurum logosu');
-    assert.equal(head.querySelector('button'), null);
+    assert.equal(head.querySelectorAll('button').length, 0);
     assert.deepEqual([...flow.view.host.querySelectorAll('.stage-foot > button')].map((node) => node.textContent).slice(-2),
       [step < 3 ? 'Devam' : 'Başla', 'Atla']);
     if (step < 3) click(button('Devam'));
@@ -136,6 +142,60 @@ test('görev açamayan kişiye başlık alanı sunulmaz', (t) => {
   assert.equal(flow.heading(), 'Hazırsınız.');
   assert.equal(flow.view.host.querySelector('.stage-task'), null);
   assert.match(flow.view.host.textContent, /Yazılabilir proje yok\./);
+});
+
+test('ilk adım kişinin düzeyine göre üç sayfa gösterir; taşın çizimi ekran okuyucuya söylenmez', (t) => {
+  const sayfalar = (flow) => [...flow.view.host.querySelectorAll('.welcome-areas li strong')].map((ad) => ad.textContent);
+  const uye = openFlow(t);
+  assert.deepEqual(sayfalar(uye), ['Plan', 'Talepler', 'Projeler']);
+  for (const satir of uye.view.host.querySelectorAll('.welcome-areas li')) assert.ok(satir.querySelector('small').textContent);
+  uye.view.unmount();
+  t.mock.timers.reset();
+  const mudur = openFlow(t, { audiences: ['manager', 'projectLead'] });
+  assert.deepEqual(sayfalar(mudur), ['Ekip', 'Projeler', 'Raporlar']);
+});
+
+test('son adım isteğe bağlı tanışma turunu önerir; yazılmış başlık varken önermez', (t) => {
+  const flow = openFlow(t);
+  assert.doesNotMatch(flow.view.host.textContent, /Bilgin sizi gezdirsin/);
+  for (let step = 0; step < 3; step += 1) click(button('Devam'));
+  const oneri = () => flow.view.host.querySelector('.welcome-tour > button');
+  enter(flow.view.host.querySelector('.stage-task'), 'Raporu gönder');
+  assert.equal(oneri(), null);
+  enter(flow.view.host.querySelector('.stage-task'), '');
+  click(oneri());
+  assert.equal(flow.toured(), 1);
+  assert.deepEqual(flow.opened, []);
+});
+
+test('görev açamayan kişiye de tanışma turu önerilir', (t) => {
+  const flow = openFlow(t, { available: false, startStep: 3 });
+  click(flow.view.host.querySelector('.welcome-tour > button'));
+  assert.equal(flow.toured(), 1);
+});
+
+test('yarıda kalan karşılama kaldığı adımdan sürer; bitmiş karşılama baştan açılır', (t) => {
+  const flow = openFlow(t, { startStep: 2 });
+  assert.equal(flow.heading(), 'Görünümü seçin.');
+  click(button('Devam'));
+  assert.equal(flow.steps.at(-1), 3);
+
+  const kayit = new Map();
+  const depo = { getItem: (ad) => kayit.get(ad) ?? null, setItem: (ad, deger) => kayit.set(ad, deger), removeItem: (ad) => kayit.delete(ad) };
+  assert.equal(readWelcomeStep(depo), 0);
+  saveWelcomeStep(2, depo);
+  assert.equal(readWelcomeStep(depo), 2);
+  assert.deepEqual(readWelcomeState(depo), { open: true, returning: false });
+  completeWelcome(depo);
+  saveWelcomeStep(1, depo);
+  assert.equal(kayit.get(WELCOME_STORAGE_KEY), '1');
+  assert.equal(readWelcomeStep(depo), 0);
+  assert.equal(readWelcomeState(depo).open, false);
+  kayit.set(WELCOME_STORAGE_KEY, 'adim:99');
+  assert.equal(readWelcomeStep(depo), 0);
+  const kapali = { getItem() { throw new Error('kapalı'); }, setItem() { throw new Error('kapalı'); } };
+  assert.equal(readWelcomeStep(kapali), 0);
+  assert.doesNotThrow(() => saveWelcomeStep(1, kapali));
 });
 
 test('yedigenin yalnızca bir çeyreği görünür ve şekil hiç yer değiştirmez', () => {

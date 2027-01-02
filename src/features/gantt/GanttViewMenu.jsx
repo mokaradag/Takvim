@@ -80,7 +80,7 @@ export function GanttViewMenu({
   return (
     <AnchoredPopover anchor={anchor} align="end" label="Gantt görünümü" className="gantt-menu" onClose={onClose}>
       <h3>Gruplama</h3>
-      <div className="seg" role="group" aria-label="Gruplama">
+      <div className="seg" data-tour="gantt.gruplama" role="group" aria-label="Gruplama">
         {groupings.map(({ id, label, icon }) => <button key={id} type="button" className={grouping === id ? 'active' : ''} aria-pressed={grouping === id} onClick={() => onGrouping(id)}><OptionIcon name={icon} />{label}</button>)}
       </div>
       {levels > 1 && (
@@ -96,9 +96,9 @@ export function GanttViewMenu({
       )}
       <h3>Göster</h3>
       {LAYERS.map(([key, label, Icon, tone]) => (
-        <div key={key} className="gantt-menu-row"><Icon size={16} className={`tone-${tone}`} aria-hidden="true" /><span>{label}</span><Switch label={label} checked={show[key]} onChange={(value) => onShow(key, value)} /></div>
+        <div key={key} className="gantt-menu-row" data-tour="gantt.katman" data-tour-key={key}><Icon size={16} className={`tone-${tone}`} aria-hidden="true" /><span>{label}</span><Switch label={label} checked={show[key]} onChange={(value) => onShow(key, value)} /></div>
       ))}
-      <div className="gantt-menu-more">
+      <div className="gantt-menu-more" data-tour="gantt.ayrinti">
         {!compact && (
           <Disclosure {...disclosure('sutunlar')} icon={Icons.Columns} tone="violet" title="Sütunlar" note={columns.length ? `${columns.length} açık` : 'Yalnız görev adı'}>
             <div className="gantt-menu-columns">

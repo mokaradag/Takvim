@@ -193,7 +193,7 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
   };
   const panels = CONFIGURE_PANELS.map((item) => ({ ...item, ...badges[item.id], alert: alerts.has(item.id) }));
 
-  return <aside ref={panelRef} className="ers-side ers-configure"
+  return <aside ref={panelRef} data-tour="rapor.ayarlar" className="ers-side ers-configure"
     onFocusCapture={(event) => {
       lastFocus.current = event.target;
       const tab = event.target.closest('[data-config-tab]')?.dataset.configTab;
@@ -205,7 +205,7 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
         title={dirtyConfig ? 'Mevcut taslak önceki yapılandırmayla hazırlandı' : undefined}>
         <Icons.Edit size={14} aria-hidden="true" /> {dirtyConfig ? 'Mevcut taslağa dön' : 'Taslağa dön'}
       </button>}
-      <button ref={generateButton} type="button" className="btn primary" onClick={onGenerate} aria-describedby={problems.length > 0 ? `${id}-sorunlar` : undefined}
+      <button ref={generateButton} type="button" data-tour="rapor.olustur" className="btn primary" onClick={onGenerate} aria-describedby={problems.length > 0 ? `${id}-sorunlar` : undefined}
         disabled={busy || checkingDraft || !check.ok || !selectedModelAvailable || sourcesBlocked || staleIds.length > 0}>
         <Icons.Sparkles size={15} aria-hidden="true" /> {hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}
       </button>

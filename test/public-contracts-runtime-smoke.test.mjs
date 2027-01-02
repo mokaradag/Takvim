@@ -232,6 +232,7 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'taskWindow',
     'teamView',
     'theme',
+    'tourProgress',
     'widgetStyle'
   ]);
 });

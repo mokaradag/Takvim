@@ -38,7 +38,7 @@ export function ReadOnlyTaskDrawer({ task, calendar, onClose, layout = 'yan', se
           <span className="badge">Salt okunur</span>
           <span className="task-window-tools">
             <TaskStepper taskId={task.id} sequence={sequence} onStep={onStep} />
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="Kapat" title="Kapat (Esc)"><Icons.Close size={16} /></button>
+            <button type="button" className="icon-btn" data-tour="pencere.kapat" onClick={onClose} aria-label="Kapat" title="Kapat (Esc)"><Icons.Close size={16} /></button>
           </span>
         </div>
         <h2 className="task-window-title">{task.task}</h2>
@@ -55,7 +55,7 @@ export function ReadOnlyTaskDrawer({ task, calendar, onClose, layout = 'yan', se
               </dl>
             </Section>
           </div>
-          <aside className="task-window-side" aria-label="Görev özellikleri">
+          <aside className="task-window-side" data-tour="gorev.ozellikler" aria-label="Görev özellikleri">
             <Field label="Durum"><StatusPill task={task} /></Field>
             <Field label="Öncelik"><PriorityLabel value={task.priority} /></Field>
             <Field label="Sorumlular">

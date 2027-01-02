@@ -179,7 +179,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange, onBala
             {!showDirectory && view === 'harita' && <UnownedPool tasks={unowned} quickAssign={quickAssign} openTask={openTask} />}
           </div>
           {!showDirectory && panel && summary && (
-            <aside className="team-surface team-panel" aria-label="Kişi özeti">
+            <aside className="team-surface team-panel" data-tour="ekip.ozet" aria-label="Kişi özeti">
               <PersonSummary key={openRow.person.id} {...summary} wide={view === 'masa'} onClose={view === 'harita' ? closePerson : null} onOpenTask={openTask} />
             </aside>
           )}

@@ -32,7 +32,7 @@ const icerik = { kapsam: '.app', kayan: '.content' };
 export async function cozumlemeKarsitligi(page) {
   const { olc, bitir } = olcumDefteri(page);
   const sayfaSec = (ad) => page.getByRole('group', { name: 'Rapor sayfası' }).getByRole('button', { name: ad, exact: true }).click();
-  const duzenle = page.locator('.board-page .board-head').getByRole('button', { name: /^(?:Düzenle|Bitti)$/u });
+  const duzenle = page.locator('.board-head').getByRole('button', { name: /^(?:Düzenle|Bitti)$/u });
   for (const ad of ['Teslim', 'Risk', 'Projeler', 'Genel']) {
     await sayfaSec(ad);
     await olc(`Çözümleme ${ad}`, icerik);
