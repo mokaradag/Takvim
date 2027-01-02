@@ -9,7 +9,8 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import fsPromises, { mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -733,6 +734,40 @@ test('logo yükleyici: Windows yolunda sürücü ve paylaşım tamdır, o anki s
   const uygun = (yol) => logoModule.isReadableSvgPath(yol, path.win32);
   for (const yol of ['\\\\sunucu\\paylasim\\kurum.svg', '//sunucu/paylasim/kurum.SVG', 'C:\\logo\\kurum.svg']) assert.equal(uygun(yol), true, yol);
   for (const yol of ['\\kurum.svg', 'C:kurum.svg', 'kurum.svg', 'C:\\logo\\kurum.png', null]) assert.equal(uygun(yol), false, String(yol));
+});
+
+test('logo yükleyici: yanıt vermeyen paylaşım belgeyi bekletmez, öteki logoyu düşürmez ve askıdaki okumalar çoğalmaz', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bilgin-logo-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const yerel = path.join(dir, 'yerel.svg');
+  const askida = path.join(dir, 'askida.svg');
+  await writeFile(yerel, SYNTHETIC_SVG);
+  await writeFile(askida, SYNTHETIC_SVG);
+  const { open } = fsPromises;
+  const paylasim = Promise.withResolvers();
+  let askidakiOkuma = 0;
+  t.mock.method(fsPromises, 'open', async (dosya, ...kalan) => {
+    if (dosya === askida) { askidakiOkuma += 1; await paylasim.promise; }
+    return open(dosya, ...kalan);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const env = { MERGEN_ROTA_COMPANY_LOGO_PATH: yerel, [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: askida };
+  const istekler = [logoModule.loadReportLogoAssets(env), logoModule.loadReportLogoAssets(env)];
+  // Yerel logonun okuması aynı okumayı paylaşan bu çağrıyla biter; süre ondan sonra dolar.
+  await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: yerel });
+  t.mock.timers.tick(5_000);
+  for (const logolar of await Promise.all(istekler)) {
+    assert.deepEqual(logolar.durum, { koyuZemin: 'png_yedegi_yok', acikZemin: 'zaman_asimi' });
+    assert.deepEqual([logolar.koyuZemin.svg, logolar.acikZemin], [SYNTHETIC_SVG, null]);
+  }
+  assert.equal(askidakiOkuma, 1, 'ikinci indirme süren okumayı bekler');
+  // Paylaşım geri gelince logo yeniden okunur.
+  paylasim.resolve();
+  assert.equal((await logoModule.loadReportLogoAssets(env)).durum.acikZemin, 'png_yedegi_yok');
+  assert.equal((await logoModule.loadReportLogoAssets(env)).durum.acikZemin, 'png_yedegi_yok');
+  assert.equal(askidakiOkuma, 2);
 });
 
 test('logo: SVG kullanılamıyorsa kapakta yalnızca PNG yer alır', () => {

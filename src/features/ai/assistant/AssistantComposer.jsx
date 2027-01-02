@@ -200,7 +200,8 @@ export function AssistantComposer({
   const canSubmit = submissionEnabled && !blank && !overLimit;
   const counter = characterCountLabel(normalizedLength, maxChars);
 
-  // Her konuşmanın alanı ayrıdır (`key`): birinde silinen yazı, ötekinde geri al komutuyla belirmez.
+  // Her konuşmanın alanı ayrıdır (`key`): birinde silinen yazı, ötekinde geri al komutuyla belirmez. Geri alma geçmişi
+  // alanındır: konuşma değişince o da biter.
   // Yeniden açılan alan taslağıyla doğar ve tarayıcı imleci başa koyar; yazmak da konuşmak da taslağın sonundan sürer.
   useLayoutEffect(() => {
     const node = inputRef?.current;
@@ -259,7 +260,7 @@ export function AssistantComposer({
     const field = inputRef.current;
     field.focus();
     field.select();
-    // Yerel silme tarayıcının geri alma geçmişine yazılır: yanlışlıkla basan kullanıcı Ctrl+Z ile yazısını geri getirir.
+    // Yerel silme tarayıcının geri alma geçmişine yazılır: yanlışlıkla basan kullanıcı, konuşmadan ayrılmadan Ctrl+Z ile geri getirir.
     if (!document.execCommand?.('delete')) onChange('');
     setHint(null);
   };

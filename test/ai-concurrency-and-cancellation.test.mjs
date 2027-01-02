@@ -1115,6 +1115,22 @@ test('kişisel anahtarla yapılan başarılı çağrı, kurumsal anahtarın redd
   assert.equal(snapshot.provider.defaultKey.lastFailureCode, null);
 });
 
+test('boş yanıt veren hizmet kurumsal anahtarı kabul etmiştir: eski ret uyarısı kalkar, son çağrı yine başarısızdır', async (t) => {
+  const provider = createFakeAiProvider();
+  const { chat } = gatewayFor(t, { provider, credential: { source: 'default', apiKey: DEFAULT_KEY } });
+  for (const bosYanit of [
+    async () => assert.equal((await chat({ profile: 'report.writer' })).text, ''),
+    () => assert.rejects(chat({ requireText: true }), { code: 'AI_PROVIDER_RESPONSE_INVALID' })
+  ]) {
+    provider.enqueue({ type: 'status', status: 401 }, { type: 'empty' });
+    await assert.rejects(chat(), { code: 'AI_KEY_INVALID' });
+    assert.equal(aiTelemetrySnapshot().provider.defaultKey.lastFailureCode, 'AI_KEY_INVALID');
+    await bosYanit();
+    const { defaultKey, lastOutcome, lastFailureCode } = aiTelemetrySnapshot().provider;
+    assert.deepEqual([defaultKey.lastFailureCode, lastOutcome, lastFailureCode], [null, 'failure', 'AI_PROVIDER_RESPONSE_INVALID']);
+  }
+});
+
 function createAiGatewayForSource(provider, source) {
   const config = PERSONAL_CONFIG();
   const { gateway } = isolatedGateway({

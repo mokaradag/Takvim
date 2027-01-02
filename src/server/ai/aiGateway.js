@@ -397,8 +397,9 @@ export function createAiGateway({
    * Yineleme, ikinci deneme GERÇEKTEN başlarken kaydedilir.
    *
    * `failureCodeOf(result)`, sonucu anlamlı olsa da sağlayıcı açısından
-   * başarısız olan bir HTTP işlemini (ör. doğrulamada 401) bildirir: işlem
-   * ölçümü o kodla başarısız kaydedilir, sonuç yine çağırana döner.
+   * başarısız olan bir HTTP işlemini (ör. doğrulamada 401, boş yanıt) bildirir:
+   * işlem ölçümü o kodla başarısız kaydedilir, sonuç yine çağırana döner. Boş
+   * yanıt başarısızdır ama anahtar kabul edilmiştir: eski ret uyarısı kalkar.
    */
   async function callProvider({
     operation, deadline, invoke, source = null, context = null, healthFailure = () => null, failureCodeOf = () => null,
@@ -427,7 +428,7 @@ export function createAiGateway({
           operation,
           latencyMs: now() - startedAt,
           source,
-          ...(code ? { code, healthFailure: healthFailure({ code }) } : {})
+          ...(code ? { code, healthFailure: healthFailure({ code }), keyAccepted: code === AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID } : {})
         });
         return result;
       } catch (error) {
@@ -557,12 +558,12 @@ export function createAiGateway({
                 ...(safeFinishReason ? { finishReason: safeFinishReason } : {})
               }
             });
-            if (requireText) throw empty;
           }
           return completion;
         }
       });
       if (deadline.failure()) throw deadline.failure();
+      if (empty && requireText) throw empty;
       const durationMs = now() - startedAt;
       recordAiRequest({ ...context, durationMs, ...(empty && { code: empty.code, serviceFailure: isServiceFailure(empty), details: empty.details }) });
       return {
