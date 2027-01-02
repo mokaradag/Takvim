@@ -730,9 +730,9 @@ okur, düzeltir ve gönderir. Mikrofon yalnız model kaydında konuşmayı yazı
 | Hata | Ne olduğu ve ne yapılabileceği | **Yeniden dene**, geçici bir gönderim hatasında duran kaydı yeniden gönderir; kayıt alınamadıysa ya da konuşma duyulmadıysa mikrofonu yeniden açar. Yetki ya da boyut sınırı gibi kalıcı hatada düğme yoktur. **Kapat** taslağa döner |
 
 - Metin imlecin olduğu yere girer; yeniden açılan taslakta imleç sondadır. Kayıt sürerken taslak değiştiyse metin sona eklenir. Seçili metin dahil taslaktan hiçbir şey silinmez, gerekirse
-  araya boşluk konur. Vazgeçince ve hatada taslak olduğu gibi kalır. Tarayıcının **geri al** komutu eklenen metni geri almaz.
+  araya boşluk konur; imlecin önündeki yazıya bitişik virgül ya da nokta yeni metne de bitişik kalır. Vazgeçince ve hatada taslak olduğu gibi kalır. Tarayıcının **geri al** komutu eklenen metni geri almaz.
 - Sesle yazma açıkken alanda yazı varsa gönderin yanında bir silgi vardır: **Yazıyı temizle**. Yazma alanının tümünü boşaltır; elle
-  yazılan da gider.
+  yazılan da gider. Yanlışlıkla basan kullanıcı tarayıcının geri al komutuyla (Ctrl+Z) yazısını geri getirir.
 - Kayıt sırasında ses gelmiyorsa, kısıksa ya da çok yüksekse pencere bunu yazar: "Sesiniz duyulmuyor", "Sesiniz kısık geliyor".
   Hiç konuşulmadıysa 2,5 saniye, konuştuktan sonra 10 saniye sessizlikte uyarır; tıklama sesi konuşma sayılmaz.
 - Esc ve **Vazgeç** kaydı siler. Sayfadan ayrılmak, Bilgin'i kapatmak ve sekmeyi kapatmak mikrofonu hemen bırakır.

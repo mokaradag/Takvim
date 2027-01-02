@@ -265,12 +265,17 @@ test('eklenen metin ileti sınırını aşarsa hiçbir şey kırpılmaz ve sın�
   assert.ok(ipucu.classList.contains('is-warn'));
 });
 
-test('ekleme kuralı boşlukları yinelemez', () => {
+test('ekleme kuralı boşlukları yinelemez, sözcükleri ayırır ve bitişik işareti ayırmaz', () => {
   assert.deepEqual(insertTranscript('', 'metin'), { value: 'metin', caret: 5 });
   assert.deepEqual(insertTranscript('a ', 'b'), { value: 'a b', caret: 3 });
   assert.deepEqual(insertTranscript('satır\n', 'b'), { value: 'satır\nb', caret: 7 });
   assert.deepEqual(insertTranscript('ab', 'x', 1), { value: 'a x b', caret: 3 });
   assert.deepEqual(insertTranscript('a b', 'x', 1), { value: 'a x b', caret: 3 });
+  assert.deepEqual(insertTranscript('Toplantı, yarın', 'pazar', 8), { value: 'Toplantı pazar, yarın', caret: 14 }, 'bitişik virgül bitişik kalır');
+  for (const harf of 'ıİşğ7') assert.equal(insertTranscript(`a${harf}`, 'x', 1).value, `a x ${harf}`);
+  assert.deepEqual(insertTranscript('Geldi mi?', 'Ali', 8), { value: 'Geldi mi Ali?', caret: 12 });
+  assert.deepEqual(insertTranscript('Rapor (yeni)', 'bugün', 6), { value: 'Rapor bugün (yeni)', caret: 11 });
+  assert.deepEqual(insertTranscript('Rapor - yeni', 'bugün', 6), { value: 'Rapor bugün - yeni', caret: 11 });
 });
 
 /* ── Vazgeçme, hata ve yeniden deneme ────────────────────── */
@@ -481,15 +486,16 @@ test('yeniden deneme yalnızca sonucu değiştirebilecekse önerilir; neden ekra
     [{ code: 'UNAUTHORIZED', httpStatus: 401, message: 'Oturumunuz bulunamadı.' }, false, /Oturumunuz bulunamadı/],
     [{ code: 'UNAUTHORIZED', message: 'Oturum okunamadı.' }, false, /Oturum okunamadı/],
     [{ code: 'AI_CONFIGURATION_ERROR', httpStatus: 503, error: { details: { providerStatus: 413, retryable: false } } }, false, /kabul ettiği boyutu aşıyor/],
-    [{ code: 'AI_REQUEST_INVALID', httpStatus: 400, message: 'Kayıt sunucuya tam ulaşmadı.', error: { details: { reason: 'BODY_INTERRUPTED', retryable: true } } }, true, /tam ulaşmadı/],
+    [{ code: 'AI_REQUEST_INVALID', httpStatus: 408, message: 'Kayıt sunucuya tam ulaşmadı.', error: { details: { reason: 'BODY_INTERRUPTED', retryable: true } } }, true, /tam ulaşmadı/],
     [{ code: 'FORBIDDEN', httpStatus: 403, message: 'Erişim yok.' }, false, /Erişim yok/],
     [{ code: 'AI_TIMEOUT', httpStatus: 504, message: 'Kayıt sunucuya zamanında yüklenemedi.' }, true, /zamanında yüklenemedi/],
     [{ code: 'DATABASE_UNAVAILABLE', httpStatus: 503, message: 'Kaynak yanıt vermedi.' }, true, /Kaynak yanıt vermedi/],
     [{ code: 'REQUEST_FAILED', httpStatus: 502 }, true, /tamamlanamadı/],
     [{ code: 'AI_REQUEST_INVALID', httpStatus: 400, error: { details: { providerStatus: 413, retryable: false } } }, false, /kabul ettiği boyutu aşıyor/],
     [{ code: 'AI_REQUEST_INVALID', httpStatus: 400, error: { details: { reason: 'BODY_TOO_LARGE', retryable: false } } }, false, /kabul ettiği boyutu aşıyor/],
-    [{ code: 'REQUEST_TIMEOUT', httpStatus: 400 }, true, /süre sınırında/],
-    [{ code: 'NETWORK', httpStatus: 400 }, true, /ulaşılamadı/],
+    [{ code: 'REQUEST_TIMEOUT', httpStatus: 408 }, true, /süre sınırında/],
+    [{ code: 'NETWORK', httpStatus: 408 }, true, /ulaşılamadı/],
+    [{ code: 'REQUEST_TIMEOUT', httpStatus: 400 }, false, /süre sınırında/],
     [{ code: 'REQUEST_TIMEOUT', httpStatus: 403 }, false, /süre sınırında/],
     [{ code: 'REQUEST_TIMEOUT' }, true, /süre sınırında/]
   ]) {
@@ -816,6 +822,17 @@ test('tıklama sesi sessizlik uyarısını kapatmaz; konuşma ardından uzun ses
   assert.equal(gecir(600, 0.7), 'listening');
   assert.equal(gecir(5000, 0), 'paused');
   assert.equal(gecir(5200, 0), 'silent');
+});
+
+test('kesik kesik konuşma uyarıyı kapatır; seyrek tıklamalar ne uyarıyı kapatır ne de bekleme süresini uzatır', () => {
+  for (const [ses, ara, beklenen] of [[120, 140, 'listening'], [60, 300, 'silent']]) {
+    const signal = createSignal();
+    let an = 0;
+    const gecir = (ms, duzey) => { for (const son = an + ms; an < son; an += 20) advanceSignal(signal, duzey, an); };
+    gecir(2800, 0);
+    for (let tur = 0; tur < 8; tur += 1) { gecir(ses, 0.7); gecir(ara, 0); }
+    assert.equal(hearing(signal), beklenen, `${ses} ms ses, ${ara} ms ara`);
+  }
 });
 
 test('ölçülemeyen ses sessizlik sayılmaz', () => {

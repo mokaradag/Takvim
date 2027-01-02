@@ -255,9 +255,12 @@ export function AssistantComposer({
     setHint(INSERTED_HINT);
   };
   const clearDraft = () => {
-    onChange('');
+    const field = inputRef.current;
+    field.focus();
+    field.select();
+    // Yerel silme tarayıcının geri alma geçmişine yazılır: yanlışlıkla basan kullanıcı Ctrl+Z ile yazısını geri getirir.
+    if (!document.execCommand?.('delete')) onChange('');
     setHint(null);
-    inputRef.current.focus();
   };
   // Metin eklendiyse odak yazma alanına geçer; vazgeçilirse odak tuzağı mikrofona döner. Pencerenin kendi odak tuzağı
   // kalktıktan sonra çalışır; kullanıcının bu arada odakladığı ögeden ve üstte açılmış yüzeyden odak alınmaz.

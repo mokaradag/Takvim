@@ -26,13 +26,13 @@ export function levelOf(samples) {
 }
 
 export function createSignal() {
-  return { level: 0, trace: 0, elapsed: 0, history: [], quietMs: 0, voicedMs: 0, speechMs: 0, strength: 0 };
+  return { level: 0, trace: 0, elapsed: 0, history: [], quietMs: 0, voicedMs: 0, spoken: false, speechMs: 0, strength: 0 };
 }
 
 /**
  * Yeni ölçümü sinyale işler: yükselişi hızlı, düşüşü yavaş izler. `null` ölçüm yok demektir; iz düz kalır ama sessizlik
  * sayılmaz. Sessizlik de yalnızca ölçülen süredir: sekme arkadayken geçen zaman ona eklenmez. Sessizliği konuşma bitirir,
- * tek bir tıklama bitirmez: `voicedMs` seste artar, sessizlikte aynı hızla geri iner.
+ * tıklamalar bitirmez: `voicedMs` seste artar, sessizlikte yarı hızla iner. Böylece kesik konuşma birikir, seyrek tıklama birikmez.
  */
 export function advanceSignal(signal, measured, elapsed) {
   const raw = measured ?? 0;
@@ -47,20 +47,22 @@ export function advanceSignal(signal, measured, elapsed) {
   signal.elapsed = elapsed;
   if (raw > SPEECH_LEVEL) {
     signal.voicedMs = Math.min(MIN_SPEECH_MS, signal.voicedMs + step);
-    if (signal.voicedMs >= MIN_SPEECH_MS) signal.quietMs = 0;
+    if (signal.voicedMs >= MIN_SPEECH_MS) {
+      signal.spoken = true;
+      signal.quietMs = 0;
+    }
     // Başta gerçek ortalama, sonra son konuşmanın ağırlıklı ortalaması; ekranın yenileme hızına bağlı değildir.
     signal.speechMs += step;
     signal.strength += (raw - signal.strength) * Math.min(1, Math.max(step / STRENGTH_MS, step / (signal.speechMs || 1)));
   } else if (measured !== null) {
     signal.quietMs += step;
-    signal.voicedMs = Math.max(0, signal.voicedMs - step);
+    signal.voicedMs = Math.max(0, signal.voicedMs - step / 2);
   }
 }
 
 /** Kullanıcıya yazılan durum: konuşma duyuluyor mu, ses düzeyi yeterli mi? */
 export function hearing(signal) {
-  const spoken = signal.speechMs >= MIN_SPEECH_MS;
-  if (signal.quietMs > (spoken ? SILENT_AFTER_MS.speech : SILENT_AFTER_MS.start)) return 'silent';
+  if (signal.quietMs > (signal.spoken ? SILENT_AFTER_MS.speech : SILENT_AFTER_MS.start)) return 'silent';
   if (signal.quietMs > PAUSED_AFTER_MS) return 'paused';
   if (signal.speechMs < JUDGE_AFTER_MS) return 'listening';
   if (signal.strength < GOOD_RANGE[0] * 0.8) return 'faint';

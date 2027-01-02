@@ -324,7 +324,7 @@ test('yolda kesilen yükleme yeniden gönderilebilir bildirilir', async (t) => {
   const { provider } = createAiStack(t);
   const kesilen = new ReadableStream({ pull(controller) { controller.error(new Error('ECONNRESET')); } }, { highWaterMark: 0 });
   const yanit = await gonder(kesilen);
-  assert.deepEqual(nedeni(yanit), [400, 'AI_REQUEST_INVALID', 'BODY_INTERRUPTED']);
+  assert.deepEqual(nedeni(yanit), [408, 'AI_REQUEST_INVALID', 'BODY_INTERRUPTED']);
   assert.equal(yanit.body.error.details.retryable, true);
   assert.match(yanit.body.error.message, /tam ulaşmadı/);
   assert.equal(provider.calls.length, 0);

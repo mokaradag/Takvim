@@ -1035,6 +1035,8 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   assert.equal(await alan(page).inputValue(), '', 'Silgi yazma alanını boşaltır.');
   assert.ok(await alan(page).evaluate((el) => document.activeElement === el));
   assert.equal(await page.locator('.voice-clear').count(), 0);
+  await page.keyboard.press('Control+z');
+  assert.equal(await alan(page).inputValue(), `${SOZ} Yalnızca açık olanlar.`, 'Geri al komutu silinen yazıyı getirir.');
   await alan(page).fill(`${SOZ} Düzenlendi.`);
   assert.equal(await turSayisi(page), 0, 'Hiçbir adım ileti göndermemeli.');
   await page.evaluate((adimlar) => { window.__akis = adimlar; }, [kabul, { metin: 'Sentetik yanıt.' }, { ...bitti, kanit: null, rota: false }]);

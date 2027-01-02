@@ -54,13 +54,13 @@ function uploadTimeout() {
   });
 }
 
-/** Yolda kesilen yükleme de kaydın kusuru değildir: istek 400 kalır ama yeniden gönderilebilir olarak bildirilir. */
+/** Yolda kesilen yükleme de kaydın kusuru değildir. 408, gövdesi okunamasa bile onu kaydın reddinden (400) ayırır. */
 function uploadFailure(error) {
   if (error?.details?.reason !== 'BODY_INTERRUPTED') return error;
-  return new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, {
+  return Object.assign(new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, {
     message: 'Kayıt sunucuya tam ulaşmadı. Bağlantınızı denetleyip yeniden deneyin.',
     details: { reason: error.details.reason, retryable: true }
-  });
+  }), { status: 408 });
 }
 
 /**
