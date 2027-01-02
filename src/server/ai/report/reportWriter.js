@@ -337,6 +337,7 @@ export async function writeExecutiveReportDraft({
   let result = null;
   const writeOnce = async () => {
     // Boş yanıt da bir yanıttır (`requireText` verilmez): yetki, model kimliği ve bitiş nedeni onda da aynı yoldan denetlenir.
+    // Ağ geçidi onu sağlık izine yine sağlayıcı hatası olarak yazar.
     result = await gateway.completeChat({
       profile: request.profile,
       messages: request.messages,
@@ -347,7 +348,7 @@ export async function writeExecutiveReportDraft({
       callerInput: false,
       // Ağ hatasında sağlayıcı denemesi yinelenmez; yeniden yazım yalnızca okunamayan yanıt içindir.
       allowRetry: false,
-      // Yeniden yazım yeni bir süre hakkı açmaz: iki çağrı birlikte raporun toplam süre sınırında kalır.
+      // Yeniden yazım yeni bir süre hakkı açmaz: iki çağrı birlikte raporun toplam süre sınırında kalır (sıra beklemesinin sınırı ayrıdır).
       maxTimeoutMs: Math.max(1, REPORT_WRITER_TIMEOUT_BOUNDS[1] - (now() - startedAt)),
       // Kuyruk beklemesi sırasında yetki ya da rıza kaldırıldıysa kanıt sağlayıcıya hiç gönderilmez; asılı doğrulama yuvayı tutamaz.
       beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedRevalidationTimeoutMs),

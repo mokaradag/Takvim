@@ -456,7 +456,9 @@ export function createAiGateway({
    * kesildiğinde sıradaki istek sıradan çıkar, süren sağlayıcı çağrısı iptal
    * edilir ve kapasite hemen bırakılır. Süre dolduktan ya da iptal edildikten
    * sonra gelen yanıt UYGULANMAZ. `requireText`, metin beklenen çağrıda boş
-   * yanıtı sağlayıcı hatası sayar (sağlık izine de öyle yazılır).
+   * yanıtı sağlayıcı hatası sayar (sağlık izine de öyle yazılır). Rapor
+   * yazarının boş yanıtı her durumda böyle yazılır; `requireText` verilmezse
+   * yazarın kendi denetimleri için yine döner.
    * `callerInput: false`, iletilerin sunucunun ürettiği sabit bir istek
    * olduğunu söyler: sağlayıcının 400/413/422 yanıtı kullanıcı hatası değil,
    * yapılandırma hatasıdır. `allowRetry: false`, tek sağlayıcı denemesi
@@ -477,6 +479,7 @@ export function createAiGateway({
     const context = { profile, model: null, source: null, queueWaitMs: null, attempts: 0 };
     let lease = null;
     let deadline = null;
+    let empty = null;
     try {
       assertOutsideSqlTransaction();
       // Kimliği doğrulanmamış ya da rehberde olmayan çağıran yapılandırma durumunu öğrenemez.
@@ -509,6 +512,7 @@ export function createAiGateway({
         context,
         source: credential.source,
         healthFailure: healthFailureFor(credential.source),
+        failureCodeOf: () => empty?.code ?? null,
         invoke: async (attemptSignal) => {
           const attemptStartedAt = now();
           const watch = document ? createDocumentWatch(attemptSignal) : null;
@@ -534,7 +538,7 @@ export function createAiGateway({
             watch?.dispose();
           }
           assertCompletion(completion);
-          if (requireText && !String(completion.text ?? '').trim()) {
+          if ((requireText || document) && !String(completion.text ?? '').trim()) {
             recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
               final: completion, reasoning: completion.reasoningReceived, startedAt: attemptStartedAt, at: now(), textChars: String(completion.text ?? '').length
             }) });
@@ -547,19 +551,20 @@ export function createAiGateway({
             const safeFinishReason = ['stop', 'end_turn', 'stop_sequence', 'eos', 'eos_token', 'length', 'content_filter', 'tool_calls', 'function_call'].includes(mappedFinish)
               ? mappedFinish
               : (mappedFinish ? 'other' : null);
-            throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
+            empty = new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
               details: {
                 reason: 'EMPTY_COMPLETION',
                 ...(safeFinishReason ? { finishReason: safeFinishReason } : {})
               }
             });
+            if (requireText) throw empty;
           }
           return completion;
         }
       });
       if (deadline.failure()) throw deadline.failure();
       const durationMs = now() - startedAt;
-      recordAiRequest({ ...context, durationMs });
+      recordAiRequest({ ...context, durationMs, ...(empty && { code: empty.code, serviceFailure: isServiceFailure(empty), details: empty.details }) });
       return {
         text: result.text,
         finishReason: result.finishReason,

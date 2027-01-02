@@ -347,7 +347,7 @@ Bağlayıcı kurallar:
   bozuk yanıt çoğunlukla o çağrıya özgüdür. Yanıt onarılmaz, yanıtlar birleştirilmez; başka profile geçiş ya da sınır
   yükseltmesi yoktur. Okunan ama sözleşmeyi çiğneyen taslak (ör. izinsiz atıf) ile ağ, kota, süre, yetki ve model
   kimliği hataları yeniden yazdırmaz; ikinci çağrıdan önce yetki ve
-  rıza yeniden doğrulanır, iki çağrının toplamı 15 dakikayı aşmaz. Okunamayan her yanıt günlüğe metin olmadan yazılır (`REPORT_DRAFT_UNREADABLE`: ret kodu, belirteç sayıları, yanıtın uzunluğu ve
+  rıza yeniden doğrulanır, iki çağrının toplamı 15 dakikayı aşmaz (sıra beklemesinin sınırı ayrıdır). Okunamayan her yanıt günlüğe metin olmadan yazılır (`REPORT_DRAFT_UNREADABLE`: ret kodu, belirteç sayıları, yanıtın uzunluğu ve
   `{` ile başlayıp `}` ile bitmesi) ve ekranda yazım evresi yeniden başlar. Nitelendirme ve kıyas betikleri tek çağrıyı ölçer. `finishReason: length` kısmi
   çıktıdır ve reddedilir. Sohbet modellerinde kayıt
   takma ad (`reportedModels`) tanımlamadığından bildirilen model kimliği yapılandırılan model adıyla bire bir

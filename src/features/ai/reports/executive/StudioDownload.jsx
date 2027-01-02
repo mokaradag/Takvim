@@ -89,7 +89,7 @@ export function StudioDownload({ verified = true, draft, headingRef, onDownload,
           <div><dt>Onay</dt><dd>{draft.onay ? `Sürüm ${draft.onay.surum} · ${formatApprovalTime(draft.onay.an)}` : '—'}</dd></div>
           <div><dt>Yönetici düzenlemesi</dt><dd>{edits.join(', ') || 'Yok'}</dd></div>
           <div><dt>Kapak ve sunum</dt><dd>{STUDIO_LABELS.kapak[config.sunum.kapak]} · {STUDIO_LABELS.gorseller[config.sunum.gorseller]}</dd></div>
-          <div><dt>Model</dt><dd>{draft.model.profil}{draft.model.bildirilenModel ? ` · ${draft.model.bildirilenModel}` : ''} · yazım 1, düzeltme {draft.model.duzeltmeCagrisi}</dd></div>
+          <div><dt>Model</dt><dd>{draft.model.profil}{draft.model.bildirilenModel ? ` · ${draft.model.bildirilenModel}` : ''} · yazım {draft.model.yazimCagrisi}, düzeltme {draft.model.duzeltmeCagrisi}</dd></div>
         </dl>
         <ul className="ers-download-notes">
           <li>Belge kurumsal şablonla sunucuda üretilir; her indirmede onay, yetki ve kanıt yeniden doğrulanır.</li>

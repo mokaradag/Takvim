@@ -8,7 +8,7 @@ export const revalidate = 0;
 export const fetchCache = 'force-no-store';
 
 /**
- * Yeni rapor taslağı üretimi (4I-D): yapılandırma → yetkili kanıt → plan → tek yazım çağrısı → taslak. Gövde
+ * Yeni rapor taslağı üretimi (4I-D): yapılandırma → yetkili kanıt → plan → yazım çağrısı → taslak. Gövde
  * okunduktan sonra yanıt gerçek evre olaylarıyla akış olarak sürer; bağlantı kesilirse üretim iptal edilir.
  */
 export const POST = withRouteObservability('ai.api.report.studio.generate', async (request) => {
