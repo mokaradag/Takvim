@@ -100,18 +100,18 @@ export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {
         setOpen(menu.open);
         if (!menu.open) { menu.removeAttribute('data-detached'); end(); }
       }}>
-      <summary ref={triggerRef} className="btn ghost sm">
+      <summary ref={triggerRef} data-tour="liste.sutunlar" className="btn ghost sm">
         <Icons.Columns size={13} aria-hidden="true" /> Sütunlar
         {hiddenCount > 0 && <span className="muted">{hiddenCount} gizli</span>}
       </summary>
-      <fieldset className={`column-menu-pop${order.menu ? ' is-ordered' : ''}`}>
+      <fieldset data-tour="sutunlar" className={`column-menu-pop${order.menu ? ' is-ordered' : ''}`}>
         <legend className="sr-only">{order.menu ? 'Görünen sütunlar ve sırası' : 'Görünen sütunlar'}</legend>
         <ol ref={list}>
           {listed.map((column, index) => {
             const { id, label } = column;
             const filtered = isFilterActive(filters[id]);
             return (
-              <li key={id} data-moving={drag?.id === id || undefined} data-drop={dropSide(index)}>
+              <li key={id} data-tour="sutunlar.satir" data-tour-key={id} data-moving={drag?.id === id || undefined} data-drop={dropSide(index)}>
                 {order.menu && <span className="column-menu-grip" title="Sürükleyerek taşıyın" {...grip(id)}><Icons.Grip size={14} aria-hidden="true" /></span>}
                 {column.required ? (
                   <span className="column-menu-fixed">{label}<Icons.Lock size={12} aria-hidden="true" /><span className="sr-only"> hep görünür</span></span>

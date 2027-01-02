@@ -443,6 +443,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
     <div
       ref={ref}
       hidden={!anchor}
+      data-tour="suzgec"
       className={anchor ? 'col-filter-pop chrome-popover' : undefined}
       data-modal-owner={anchor?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
       style={{
@@ -454,7 +455,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
       }}
     >
       <ColumnFilterHead label={label} type={type} sort={sort} columnId={columnId} onSort={onSort && ((dir) => { onSort(dir); closeAndRestoreFocus(); })} />
-      <div className="col-filter-body">
+      <div className="col-filter-body" data-tour="suzgec.secenek">
         {type === 'text' && (
           <div className="row" style={{ gap: 6 }}>
             <Icons.Search size={13} className="muted" />
@@ -642,9 +643,9 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
         )}
       </div>
       <div className="col-filter-foot">
-        <button className="btn ghost sm" onClick={clear}><Icons.Close size={13} aria-hidden="true" /> Temizle</button>
+        <button className="btn ghost sm" data-tour="suzgec.temizle" onClick={clear}><Icons.Close size={13} aria-hidden="true" /> Temizle</button>
         <div style={{ flex: 1 }} />
-        <button className="btn primary sm" onClick={apply}><Icons.Check size={13} aria-hidden="true" /> Uygula</button>
+        <button className="btn primary sm" data-tour="suzgec.uygula" onClick={apply}><Icons.Check size={13} aria-hidden="true" /> Uygula</button>
       </div>
     </div>
   );
@@ -674,7 +675,7 @@ export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, 
     ? !!filter
     : Array.isArray(filter) ? filter.length > 0 : !!filter;
   return (
-    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-column={columnId} data-align={align} aria-sort={ariaSort(sortKey)}>
+    <th data-tour="sutun" className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-column={columnId} data-align={align} aria-sort={ariaSort(sortKey)}>
       <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} shortcuts={shortcuts} />
       {mounted && (
         <ColumnFilter

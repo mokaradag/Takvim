@@ -26,6 +26,8 @@ export function RowSelectionCheckbox({ task, selection }) {
       <input
         type="checkbox"
         className="tasks-select-box"
+        data-tour="satir.sec"
+        data-tour-open=""
         checked={selection.selectedIds.has(String(task.id))}
         onChange={() => selection.toggleRow(task.id)}
         aria-label={`${task.task} görevini seç`}

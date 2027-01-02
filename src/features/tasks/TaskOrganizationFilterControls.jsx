@@ -56,7 +56,7 @@ function CompactFilters({ activeCount, children }) {
   }, [activeCount]);
   return (
     <details ref={menuRef} onToggle={(event) => placePanel(event.currentTarget)} className={`task-org-overflow${activeCount ? ' is-active' : ''}`}>
-      <summary ref={triggerRef} className="btn ghost sm">
+      <summary ref={triggerRef} data-tour="kurum.ac" className="btn ghost sm">
         <Icons.Filter size={12} /> Kurumsal filtre{activeCount ? ` (${activeCount})` : ''}
       </summary>
       <div className="task-org-overflow-panel">{children}</div>
@@ -77,7 +77,7 @@ export function TaskOrganizationFilterControls({ organization, compact = false }
     .filter((level) => Boolean(organization.selection[level])).length;
 
   const controls = (variant) => (
-    <div className={`task-org-filters task-org-filters-${variant}`} aria-label="Kurumsal görev filtreleri">
+    <div data-tour="kurum" className={`task-org-filters task-org-filters-${variant}`} aria-label="Kurumsal görev filtreleri">
       <SearchableSelect
         className="task-org-select"
         value={organization.selection.directorate}

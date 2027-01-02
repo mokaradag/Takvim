@@ -230,7 +230,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
     <div className="tasks-page col" ref={pageRef} data-selecting={selecting ? placement : undefined}>
       <div className="tasks-toolbar">
         <div className="row tasks-toolbar-row">
-          <div className="topbar-search tasks-toolbar-search">
+          <div className="topbar-search tasks-toolbar-search" data-tour="liste.ara">
             <Icons.Search size={14} />
             <input ref={searchRef} aria-label="Görev ara" placeholder="Görev, proje, sorumlu, etiket..." value={search} onChange={e => setSearch(e.target.value)} />
             {search && <button className="icon-btn" style={{ width: 22, height: 22 }} onClick={() => setSearch('')}><Icons.Close size={12} /></button>}
@@ -243,7 +243,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
           )}
         </div>
         <div className="row tasks-quick-row">
-          <div className="quick-filters" role="group" aria-label="Hızlı süzgeçler">
+          <div className="quick-filters" data-tour="liste.hizli" role="group" aria-label="Hızlı süzgeçler">
             {quickFilters.map((quick) => {
               const active = isQuickFilterActive(quick, colFilter);
               return (
@@ -251,6 +251,8 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                   key={quick.id}
                   type="button"
                   className="quick-filter"
+                  data-tour="hizli"
+                  data-tour-key={quick.id}
                   aria-pressed={active}
                   disabled={!active && quick.count === 0}
                   onClick={() => setColFilter((current) => toggleQuickFilter(quick, current, restoreOpen))}
@@ -260,7 +262,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
               );
             })}
           </div>
-          <span className="muted tabular tasks-count" role="status">
+          <span className="muted tabular tasks-count" data-tour="liste.sayi" role="status">
             {filtered.length} / {tasks.length} görev
           </span>
           {hiddenSort && (
@@ -284,11 +286,11 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
       <div className="tasks-table-card" data-covered={placement === 'baslik' && selecting ? '' : undefined}>
         {placement === 'baslik' && bulkActions}
         <div className="tasks-table-scroll" onFocusCapture={selecting && placement === 'alt' ? revealAboveBar : undefined}>
-          <table className="tbl tasks-table" aria-label="Görevler">
+          <table className="tbl tasks-table" data-tour="liste.tablo" aria-label="Görevler">
             <thead>
               <PopoversSuspended.Provider value={suspended || (placement === 'baslik' && selecting)}>
               <ColumnHeadRow order={order} visible={[...columns]}>
-                <th className="tasks-select-col" data-pinned="start">
+                <th className="tasks-select-col" data-tour="liste.sec" data-pinned="start">
                   <PageSelectionCheckbox selection={taskSelection} rowCount={paged.rows.length} />
                 </th>
                 <th className="tasks-index-col" style={{ textAlign: 'center' }}>#</th>
@@ -305,7 +307,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                 const today_ = parseDate(todayKey);
                 const deleteAccess = resolveTaskDeleteAccess(taskMutationState, t.id);
                 return (
-                  <tr key={t.id} data-task-id={t.id} data-selected={taskSelection.selectedIds.has(String(t.id)) || undefined} aria-current={t.id === openTaskId ? 'true' : undefined} onClick={() => onOpenTask(t)} style={{ cursor: 'pointer' }}>
+                  <tr key={t.id} data-tour="liste.satir" data-task-id={t.id} data-selected={taskSelection.selectedIds.has(String(t.id)) || undefined} aria-current={t.id === openTaskId ? 'true' : undefined} onClick={() => onOpenTask(t)} style={{ cursor: 'pointer' }}>
                     {/* Seçim kutusu satır tıklamasını YUTAR: kutuyu işaretlemek
                         görev panelini açmaz. */}
                     <td className="tasks-select-cell" onClick={(e) => e.stopPropagation()}>
@@ -316,7 +318,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                     {/* Eylem sütunu sağa YAPIŞIKTIR: yazı tipi büyütülüp tablo
                         yatay kaydırmaya girdiğinde bile posta ve silme düğmeleri
                         görünür kalır. */}
-                    {!compact && <td className="tasks-actions-cell">
+                    {!compact && <td className="tasks-actions-cell" data-tour="satir.islem">
                       <div className="row" style={{ gap: 4 }}>
                         <TaskReminderButton task={t} />
                         <button

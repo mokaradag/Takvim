@@ -213,6 +213,7 @@ export function SearchableSelect({
     <div
       ref={panelRef}
       data-modal-owner={rootRef.current?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
+      data-tour="secim.panel"
       className={`searchable-select-panel${wrap ? ' is-wrapping' : ''}`}
       role="listbox"
       onKeyDown={onKeyDown}
@@ -229,7 +230,7 @@ export function SearchableSelect({
         ...(placement.openUp ? { bottom: placement.bottom } : { top: placement.top })
       }}
     >
-      <label className="searchable-select-search">
+      <label className="searchable-select-search" data-tour="secim.ara">
         <Icons.Search size={14} style={{ color: 'var(--text-dim)', flexShrink: 0 }} />
         {/* `onKeyDown` YALNIZCA panel kapsayıcısında durur. Arama kutusu React
             ağacında panelin torunudur ve React olayları portal sınırını aşarak
@@ -262,6 +263,7 @@ export function SearchableSelect({
       <div
         ref={listRef}
         className="searchable-select-list"
+        data-tour="secim.liste"
         // `listMaxHeight` sayı değilse (panel kaydırma yolu) sınır uygulanmaz.
         style={Number.isFinite(placement.listMaxHeight) ? { maxHeight: placement.listMaxHeight } : undefined}
       >
@@ -310,6 +312,7 @@ export function SearchableSelect({
       <button
         ref={triggerRef}
         type="button"
+        data-tour="secim"
         className="input searchable-select-trigger"
         disabled={disabled}
         onClick={() => { if (!suspended) setOpen((current) => !current); }}

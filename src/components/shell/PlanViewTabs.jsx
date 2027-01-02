@@ -30,7 +30,7 @@ export function PlanViewTabs({ active, onSelect, focusActive, onOutlook }) {
     if (focusActive) activeRef.current?.focus();
   }, [active, focusActive]);
   return (
-    <nav ref={navRef} className="plan-views" aria-label="Plan görünümleri">
+    <nav ref={navRef} data-tour="plan" className="plan-views" aria-label="Plan görünümleri">
       {PLAN_VIEWS.map((item) => {
         const Icon = Icons[item.icon];
         const current = item.id === active;
@@ -39,6 +39,8 @@ export function PlanViewTabs({ active, onSelect, focusActive, onOutlook }) {
             key={item.id}
             ref={current ? activeRef : null}
             type="button"
+            data-tour="plan.gorunum"
+            data-tour-key={item.id}
             className={`plan-view${current ? ' active' : ''}`}
             aria-current={current ? 'page' : undefined}
             onClick={() => { if (!current) onSelect(item.id); }}
@@ -47,7 +49,7 @@ export function PlanViewTabs({ active, onSelect, focusActive, onOutlook }) {
           </button>
         );
       })}
-      <button type="button" className="plan-view plan-outlook" title="Çalışma alanının öngörüsü (plan süzgeçleri uygulanmaz)" onClick={onOutlook}><Icons.Compass size={15} aria-hidden="true" /> Öngörü</button>
+      <button type="button" data-tour="plan.ongoru" className="plan-view plan-outlook" title="Çalışma alanının öngörüsü (plan süzgeçleri uygulanmaz)" onClick={onOutlook}><Icons.Compass size={15} aria-hidden="true" /> Öngörü</button>
     </nav>
   );
 }

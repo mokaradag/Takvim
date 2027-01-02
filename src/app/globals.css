@@ -63,6 +63,8 @@
   --z-modal: 500;
   /* Aranabilir seçim panelleri gövdeye taşınır; kip pencerelerinin de üstünde kalmalıdır. */
   --z-select-popover: 550;
+  /* Rehberli tur, gösterdiği pencerenin ve seçim panelinin üstündedir. */
+  --z-tour: 580;
   --z-tooltip: 600;
 
   /* Kurumsal kimlik katmanı: temadan ve kullanıcı vurgusundan BAĞIMSIZDIR.

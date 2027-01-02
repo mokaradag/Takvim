@@ -16,7 +16,7 @@ function TitleCell({ task, showProject, onOpen }) {
       <div className="row" style={{ gap: 6 }}>
         {task.milestone && <Icons.Diamond size={10} style={{ color: projectColorVar(task.proje) }} />}
         {/* Başlık odaklanabilir bir düğmedir: görev, satıra tıklamadan klavyeyle de açılır. */}
-        <button type="button" className="tasks-open" onClick={(event) => { event.stopPropagation(); onOpen(task); }}>{task.task}</button>
+        <button type="button" data-tour="satir.ad" className="tasks-open" onClick={(event) => { event.stopPropagation(); onOpen(task); }}>{task.task}</button>
         {/* Seri şablonu kuralı taşır; yinelemeler şablona bağlıdır. */}
         {task.recurrence && (
           <span className="recurrence-badge" title={describeRecurrenceRule(task.recurrence)}>
@@ -52,7 +52,7 @@ function ProgressCell({ task }) {
 
 function DueCell({ task, today }) {
   const overdue = task.status !== 'done' && task.targetFinish && diffDays(task.targetFinish, today) < 0;
-  return <td className={`tabular tasks-date-cell${overdue ? ' is-overdue' : ' muted'}`}>{fmt(task.targetFinish)}</td>;
+  return <td data-tour="satir.termin" className={`tabular tasks-date-cell${overdue ? ' is-overdue' : ' muted'}`}>{fmt(task.targetFinish)}</td>;
 }
 
 /** Liste tablosunun hücreleri; satır, sütunları kişinin sırasıyla buradan çizer. */
@@ -69,7 +69,7 @@ export const TASK_CELLS = Object.freeze({
   task: TitleCell,
   keyword: ({ task }) => <td><TaskKeyword task={task} /></td>,
   sorumlu: ({ task }) => <td><AvatarStack names={task.sorumlu || []} personIds={task.assigneeIds} people={task.assigneeAvatarIdentities} max={3} size="sm" /></td>,
-  status: ({ task, today }) => <td><StatusPill task={task} referenceDay={today} /></td>,
+  status: ({ task, today }) => <td data-tour="satir.durum"><StatusPill task={task} referenceDay={today} /></td>,
   priority: ({ task }) => <td><PriorityLabel value={task.priority} /></td>,
   progress: ProgressCell,
   plannedStart: ({ task }) => <DateCell task={task} field="plannedStart" />,
