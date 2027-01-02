@@ -60,6 +60,30 @@ test('Stüdyo parçası yüklenemezse çevre gezinme çalışır ve yeniden dene
   } finally { view.unmount(); }
 });
 
+test('Bir kez inen parça yeniden açılınca yer tutucu göstermeden çizilir', async () => {
+  let attempts = 0;
+  const load = async () => { attempts += 1; return { default: ({ name }) => React.createElement('p', null, `${name} hazır`) }; };
+  const fallback = React.createElement('p', { role: 'status' }, 'Yükleniyor…');
+  function Fixture() {
+    const [open, setOpen] = React.useState(true);
+    return React.createElement(React.Fragment, null,
+      React.createElement('button', { onClick: () => setOpen(!open) }, 'Aç'),
+      open && React.createElement(LazyPanel, { load, fallback, errorTitle: 'Yüklenemedi', panelProps: { name: 'Rehber' } })
+    );
+  }
+  const view = mountDom(Fixture);
+  try {
+    assert.match(view.host.textContent, /Yükleniyor…/u);
+    await act(async () => {});
+    assert.match(view.host.textContent, /Rehber hazır/u);
+    click(button('Aç', view.host));
+    assert.doesNotMatch(view.host.textContent, /Rehber hazır/u);
+    click(button('Aç', view.host));
+    assert.match(view.host.textContent, /Rehber hazır/u);
+    assert.equal(attempts, 1);
+  } finally { view.unmount(); }
+});
+
 test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma geçmişini doğru tutar', async () => {
   const originalGetClientRects = window.Range.prototype.getClientRects;
   const originalGetBoundingClientRect = window.Range.prototype.getBoundingClientRect;

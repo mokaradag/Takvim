@@ -1,11 +1,11 @@
 'use client';
 import { useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
-import LazyPanel from '../../components/LazyPanel.jsx';
+import LazyPanel, { prepareLazyPanel } from '../../components/LazyPanel.jsx';
 
 const loadHelpMenu = () => import('./HelpMenu.jsx');
 /** Menü, düğmeye gelinince arka planda iner; basıldığında beklenmez. Hata, basınca açılan parçada gösterilir. */
-const prepare = () => { loadHelpMenu().catch(() => {}); };
+const prepare = () => prepareLazyPanel(loadHelpMenu);
 
 /** Üst çubuktaki yardım düğmesi: bu sayfanın turunu, bölümlerini ve yazısını açar. */
 export function PageHelp({ buttonRef, onTour, onTopic, onAll, ...page }) {

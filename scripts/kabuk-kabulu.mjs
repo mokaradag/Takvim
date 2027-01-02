@@ -256,6 +256,8 @@ export async function turDavranisi(page) {
     assert.equal(await page.locator('.col-filter-pop').count(), 0, 'Küçülen tur açtığı süzgeci kapatmalı.');
     assert.equal(await odakKayboldu(page), false, 'Küçülünce odak kaybolmamalı.');
     await yerlesimSaglam(page, 'Küçülmüş tur', ['.tour-band']);
+    const serit = await page.locator('.tour-band').evaluate((oge) => oge.offsetHeight);
+    assert.ok(serit <= 90, `Küçülen tur sayfayı ince bir şerit dışında kişiye bırakmalı: ${serit} piksel.`);
     await page.locator('.tour').getByRole('button', { name: 'Sürdür' }).focus();
     await page.keyboard.press('Enter');
     await adimYerlesti(page);
@@ -269,4 +271,19 @@ export async function turDavranisi(page) {
     iz: document.body.hasAttribute('data-touring') || Boolean(document.body.style.getPropertyValue('--tour-band'))
   })), { menu: 0, secili: 0, suzgec: 0, iz: false }, 'Tur sayfada iz bırakmamalı.');
   await (await yardimMenusunuAc(page)).getByText('Turu yeniden izle').waitFor();
+  await page.keyboard.press('Escape');
+
+  // Karşılama yeniden açılınca küçülmüş tur biter; dönüşte kişi bıraktığı sayfadadır.
+  await turuAc(page);
+  await page.keyboard.press('Enter');
+  await adimYerlesti(page);
+  await page.locator('.tour').getByRole('button', { name: 'Küçült ve dene' }).press('Enter');
+  await sayfayiAc(page, 'ayarlar', 'Ayarlar');
+  await page.locator('#ayar-sekme-baslangic').click();
+  await page.locator('#ayar-karsilama').click();
+  await page.locator('.stage-skip').click();
+  await page.locator('#ayar-karsilama').waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.tour').count(), 0, 'Karşılamadan dönünce tur kendiliğinden başlamamalı.');
+  assert.equal(await page.locator('.app').getAttribute('data-view'), 'ayarlar');
 }

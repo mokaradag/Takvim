@@ -328,8 +328,8 @@ export default function AppShell() {
   const stageOpen = welcome.open || Boolean(brief);
   const arrival = useArrival(stageOpen, view);
   const screen = useScreenView({ preference: t.fullscreenView, openAtStart: t.fullscreenOnOpen, ready: !stageOpen && !signOutState.signingOut, headingRef: pageHeading });
-  // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin kendiliğinden açılmaz.
-  useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); } }, [stageOpen, signOutState.signingOut]);
+  // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin ve küçültülmüş tur kendiliğinden açılmaz.
+  useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); setLesson(null); } }, [stageOpen, signOutState.signingOut]);
 
   const openingReminder = useRef(false);
   useEffect(() => {
