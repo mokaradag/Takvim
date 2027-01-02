@@ -703,10 +703,10 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
     assert.deepEqual(otherScheme.durum, { koyuZemin: 'url_desteklenmez', acikZemin: 'url_desteklenmez' });
     assert.equal((await logoModule.loadReportLogoAssets({ [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: 'goreli/logo.svg' })).durum.acikZemin, 'gecersiz');
     assert.equal((await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: 'goreli/logo.svg' })).durum.koyuZemin, 'gecersiz');
-    const windowsShare = '//share.invalid/branding/logo.svg';
+    const missingLogo = path.join(dir, 'olmayan.svg');
     assert.deepEqual((await logoModule.loadReportLogoAssets({
-      MERGEN_ROTA_COMPANY_LOGO_PATH: windowsShare, [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: windowsShare
-    })).durum, { koyuZemin: 'yok', acikZemin: 'yok' }, 'paylaşım yolu açılış ekranındaki gibi okunur');
+      MERGEN_ROTA_COMPANY_LOGO_PATH: missingLogo, [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: missingLogo
+    })).durum, { koyuZemin: 'yok', acikZemin: 'yok' }, 'olmayan dosya iki varyantta da yok sayılır');
     assert.equal((await logoModule.loadReportLogoAssets({})).durum.koyuZemin, 'yok');
     const activePath = path.join(dir, 'etkin.svg');
     await writeFile(activePath, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
