@@ -351,7 +351,7 @@ function requireStyle(style) {
 
 function requireLogo(asset) {
   if (asset === null) return null;
-  if (!isPlainObject(asset) || !Buffer.isBuffer(asset.svg) || !asset.svg.length || !Buffer.isBuffer(asset.png) || !asset.png.length
+  if (!isPlainObject(asset) || (asset.svg !== null && !(Buffer.isBuffer(asset.svg) && asset.svg.length)) || !Buffer.isBuffer(asset.png) || !asset.png.length
     || ![asset.genislik, asset.yukseklik].every((px) => Number.isSafeInteger(px) && px > 0)) {
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'logo_varligi');
   }
@@ -1160,8 +1160,8 @@ function pictureRun({ id, name, pngRel, svgRel, extent, descr }) {
     + '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
     + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>'
     + `<pic:nvPicPr><pic:cNvPr id="${id}" name="${name}.png"/><pic:cNvPicPr/></pic:nvPicPr>`
-    + `<pic:blipFill><a:blip r:embed="${pngRel}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">`
-    + `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${svgRel}"/></a:ext></a:extLst></a:blip>`
+    + `<pic:blipFill><a:blip r:embed="${pngRel}">${svgRel ? '<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
+      + `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${svgRel}"/></a:ext></a:extLst>` : ''}</a:blip>`
     + '<a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
     + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${extent.cx}" cy="${extent.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>`
     + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
@@ -3244,12 +3244,13 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       return [`word/media/${base}.png`, `word/media/${base}.svg`];
     });
     ensureContentType(types.overrides, `/${png}`, 'image/png');
+    extraParts.push([png, logo.png]);
+    const pngRel = addRelationship(rels, `${baseId}Png`, REL_IMAGE, png.slice('word/'.length));
+    // SVG'si kullanılamayan logo yalnızca doğrulanmış PNG ile yer alır.
+    if (!logo.svg) return { pngRel };
     ensureContentType(types.overrides, `/${svg}`, 'image/svg+xml');
-    extraParts.push([png, logo.png], [svg, logo.svg]);
-    return {
-      pngRel: addRelationship(rels, `${baseId}Png`, REL_IMAGE, png.slice('word/'.length)),
-      svgRel: addRelationship(rels, `${baseId}Svg`, REL_IMAGE, svg.slice('word/'.length))
-    };
+    extraParts.push([svg, logo.svg]);
+    return { pngRel, svgRel: addRelationship(rels, `${baseId}Svg`, REL_IMAGE, svg.slice('word/'.length)) };
   };
 
   const numbering = numberingAllocator(textPart('word/styles.xml'), entries.has(NUMBERING_PART) ? textPart(NUMBERING_PART) : '', documentRels, types);

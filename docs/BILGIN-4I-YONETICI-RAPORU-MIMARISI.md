@@ -568,13 +568,14 @@ Bağlayıcı kurallar:
   ekranındaki açık renkli logoyu sunar; davranışı değişmez.
 - **İki varyant:** `koyu_zemin` (açık renkli logo; mevcut ayar; lacivert kapakta kullanılabilir) ve `acik_zemin`
   (beyaz zemin logosu; öneri ayar adı `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`; **dosya henüz sağlanmadı**).
-- **Kaynak kuralları:** yalnızca sunucu okur; mutlak yerel dosya yolu (Windows sürücü yolu veya yerel bağlama yolu); yalnızca `.svg`;
+- **Kaynak kuralları:** yalnızca sunucu okur; mutlak dosya yolu (Windows sürücü ya da paylaşım yolu, yerel bağlama yolu); yalnızca `.svg`;
   en çok 1 MiB; düzenli dosya. Rapor üreticisi **ağdan logo indirmez** (eski `NEXT_PUBLIC_…_URL` HTTPS biçimi
   belgede kullanılmaz). Yol tarayıcıya gönderilmez; kullanıcı dosya adı seçemez; genel dizin ya da CDN yoktur.
   SVG, statik çizim öğeleri ve belge içi başvurularla sınırlıdır. `script`, `foreignObject`, animasyon, olay öznitelikleri,
   DTD, varlık bildirimleri ve dış başvurular reddedilir. Biçem sayfaları yerine güvenli satır içi biçemler
-  veya sunum öznitelikleri kullanılır. Rapor için UNC yolu reddedilir. Word için PNG yedeği **aynı klasördeki aynı
-  adlı onaylı PNG dosyasıdır** (≤ 1 MiB, ≤ 4096 piksel kenar, ≤ 32 MiB açılmış görüntü satırı verisi;
+  veya sunum öznitelikleri kullanılır. Word için PNG yedeği **aynı klasördeki aynı
+  adlı onaylı PNG dosyasıdır**. Yedek yoksa logo yalnızca SVG ile gömülür (SVG göstermeyen Word'de alan boş kalır);
+  SVG denetimden geçmezse geçerli yedek tek başına gömülür (≤ 1 MiB, ≤ 4096 piksel kenar, ≤ 32 MiB açılmış görüntü satırı verisi;
   parça, sağlama toplamı ve görüntü satırları doğrulanır). SVG kökünde geçerli bir `viewBox` ya da iki pozitif,
   bağıl olmayan boyut bulunur.
   Uygulama: `src/server/branding/reportLogoAssets.js`.
@@ -583,7 +584,8 @@ Bağlayıcı kurallar:
   Uyumsuz varyant ikame edilmez, logo yeniden renklendirilmez, ters çevrilmez, kırpılmaz; oran korunur.
 - **Yeni uç yok:** logo belgeye sunucuda gömülür; 4I-0 ve 4I-C yeni logo ucu eklemez.
 - **Eksik logo:** alan boş bırakılır; yer tutucu metin, ikame görsel ya da çizilmiş benzetme kullanılmaz; belge
-  özelliklerine `BilginLogoDurumu = kapak=yok` biçiminde içeriksiz durum yazılır. Geliştirme ve gösterim
+  özelliklerine `BilginLogoDurumu = kapak=yok` biçiminde içeriksiz durum yazılır, indirmede günlüğe iki varyantın durum kodu düşer
+  (`REPORT_LOGO_MISSING`). Geliştirme ve gösterim
   belgeleri logosuzdur. Nihai markalı kabul resmî varlıklar dağıtım ortamında sağlanınca yapılır.
 
 ---

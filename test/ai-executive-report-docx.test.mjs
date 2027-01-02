@@ -684,6 +684,9 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
     await writeFile(svgPath, SYNTHETIC_SVG);
     const missingFallback = await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: svgPath });
     assert.equal(missingFallback.durum.koyuZemin, logoModule.REPORT_LOGO_STATUS.FALLBACK_MISSING);
+    const { svg, png, genislik, yukseklik } = missingFallback.koyuZemin;
+    assert.deepEqual([svg, genislik, yukseklik], [SYNTHETIC_SVG, 4096, 1024], 'PNG yedeği olmayan logo SVG ile ve kendi oranıyla gömülür');
+    assert.deepEqual(logoModule.readSafePngDimensions(png), { genislik: 1, yukseklik: 1 });
     await writeFile(path.join(dir, 'sentetik-logo.png'), syntheticPng(40, 10));
     const ready = await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: svgPath, [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: svgPath });
     assert.deepEqual(ready.durum, { koyuZemin: 'var', acikZemin: 'var' });
@@ -703,12 +706,15 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
     const windowsShare = '//share.invalid/branding/logo.svg';
     assert.deepEqual((await logoModule.loadReportLogoAssets({
       MERGEN_ROTA_COMPANY_LOGO_PATH: windowsShare, [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: windowsShare
-    })).durum, { koyuZemin: 'gecersiz', acikZemin: 'gecersiz' });
+    })).durum, { koyuZemin: 'yok', acikZemin: 'yok' }, 'paylaşım yolu açılış ekranındaki gibi okunur');
     assert.equal((await logoModule.loadReportLogoAssets({})).durum.koyuZemin, 'yok');
     const activePath = path.join(dir, 'etkin.svg');
     await writeFile(activePath, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    assert.deepEqual(await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: activePath }),
+      { koyuZemin: null, acikZemin: null, durum: { koyuZemin: 'gecersiz', acikZemin: 'yok' } });
     await writeFile(path.join(dir, 'etkin.png'), syntheticPng(4, 4));
-    assert.equal((await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: activePath })).durum.koyuZemin, 'gecersiz');
+    const yalnizPng = await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: activePath });
+    assert.deepEqual([yalnizPng.durum.koyuZemin, yalnizPng.koyuZemin], ['var', { svg: null, png: syntheticPng(4, 4), genislik: 4, yukseklik: 4 }], 'güvenli olmayan SVG belgeye girmez');
     const largePath = path.join(dir, 'buyuk.svg');
     await writeFile(largePath, Buffer.concat([SYNTHETIC_SVG, Buffer.alloc(logoModule.REPORT_LOGO_LIMITS.maxBytes)]));
     assert.equal((await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: largePath })).durum.koyuZemin, 'gecersiz');
@@ -717,6 +723,20 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('logo yükleyici: Windows yolunda sürücü ve paylaşım tamdır, o anki sürücüye bağlı yol değildir', () => {
+  const uygun = (yol) => logoModule.isReadableSvgPath(yol, path.win32);
+  for (const yol of ['\\\\sunucu\\paylasim\\kurum.svg', '//sunucu/paylasim/kurum.SVG', 'C:\\logo\\kurum.svg']) assert.equal(uygun(yol), true, yol);
+  for (const yol of ['\\kurum.svg', 'C:kurum.svg', 'kurum.svg', 'C:\\logo\\kurum.png', null]) assert.equal(uygun(yol), false, String(yol));
+});
+
+test('logo: SVG kullanılamıyorsa kapakta yalnızca PNG yer alır', () => {
+  const { parts, ozet } = render('S01', { logolar: { koyuZemin: { ...syntheticLogo(), svg: null } } });
+  assert.deepEqual(ozet.logo, { kapak: 'var' });
+  assert.deepEqual([...parts.keys()].filter((name) => name.includes('logo')), ['word/media/logo-kapak.png']);
+  assert.equal(parts.get('word/document.xml').toString('utf8').includes('rIdLogoKapakSvg'), false);
+  assert.doesNotMatch(parts.get('[Content_Types].xml').toString('utf8'), /logo-kapak\.svg/);
 });
 
 test('logo yükleyici: SVG görünüm oranı PNG yedeğiyle eşleşir ve piksel yuvarlamasını tolere eder', async () => {
