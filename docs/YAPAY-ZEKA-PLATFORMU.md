@@ -1616,9 +1616,9 @@ saklanmaz: süreç belleğinde kullanıcı başına en çok 3, süreç başına 
 süre dolduğunda ya da içlerindeki bir kayıt kullanıcıya kapandığında içerikleriyle silinir; kayıtların değişmesi yalnızca
 veri anı notunu ekler. Bu nedenle Stüdyo uçları da yukarıdaki tek süreç kuralına
 tabidir. Çok örnekli dağıtımda isteği başka bir süreç karşılarsa taslak bulunamaz. Raporu yeniden oluşturmak önceki düzenlemeleri,
-incelemeleri ve onayı geri getirmez (bkz. `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §13.5). Rapor başına model çağrısı 1'dir (yazım);
-düzeltme yalnızca yöneticinin açık isteğiyle, taslak başına en çok 12 kez ve her biri tek çağrıdır; otomatik yeniden
-deneme yoktur.
+incelemeleri ve onayı geri getirmez (bkz. `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §13.5). Rapor bir yazım çağrısıyla üretilir;
+yanıt boşsa, JSON olarak okunamıyorsa ya da kesildiyse aynı istem yalnızca bir kez daha yazdırılır. Düzeltme yalnızca yöneticinin
+açık isteğiyle, taslak başına en çok 12 kez ve her biri tek çağrıdır; başka otomatik yeniden deneme yoktur.
 
 **Ek kaynaklar (Aşama 4I-E1).** `MERGEN_ROTA_EXECUTIVE_REPORT_SOURCES_ENABLED=true` (varsayılan `false`) ve açık Stüdyo
 bayrağıyla, yönetici Yapılandır adımında rapora 8.000 karaktere kadar ek bilgi ve en çok 5 destekleyici belge (DOCX,
@@ -1852,7 +1852,7 @@ görünmez. Yeni bağımlılık, tablo, geçiş, arka plan işi ya da dış hizm
 | Ortam türü | Yalnız `audio/wav`; 16 kHz, tek kanal, 16 bit PCM, ek bölümsüz |
 | Süre | En çok 120 sn (+2 sn durdurma payı), en az 0,1 sn |
 | Gövde | 3.904.044 bayt; bildirilen boyut aşıyorsa hiç okunmaz, bildirilmemişse sınırda kesilir |
-| Gövde okuma süresi | 60 sn; dolunca `AI_TIMEOUT` (`BODY_TIMEOUT`), aynı kayıt yeniden gönderilebilir. Yolda kesilen yükleme de (`BODY_INTERRUPTED`) yeniden gönderilebilir |
+| Gövde okuma süresi | 60 sn; dolunca `AI_TIMEOUT` (`BODY_TIMEOUT`), aynı kayıt yeniden gönderilebilir. Yolda kesilen yükleme de (HTTP 408, `BODY_INTERRUPTED`) yeniden gönderilebilir |
 | Eşzamanlılık | Kullanıcı başına 1, süreç başına 24 kayıt (okuma ve gönderim kopyalarıyla en çok ~190 MB); dolunca `AI_BUSY`. Sağlayıcı çağrısı ayrıca §6 sınırlarına tabidir |
 | Model süresi | `speech.stt` profilinin `timeoutMs` değeri, yoksa `MERGEN_ROTA_AI_REQUEST_TIMEOUT_MS` |
 | Döküm | En çok 8.000 karakter; uzunu, modelin kendini yinelemesi sayılır ve reddedilir |

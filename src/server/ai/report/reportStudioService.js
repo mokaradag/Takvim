@@ -1053,7 +1053,7 @@ function draftView(entry, assets, now, deps) {
       profil: STUDIO_LABELS.model[entry.yazim.model],
       bildirilenModel: entry.meta.bildirilenModel,
       kimlikDogrulandi: entry.meta.modelKimligiDogrulandi,
-      yazimCagrisi: 1,
+      yazimCagrisi: entry.meta.cagriSayisi,
       duzeltmeCagrisi: entry.duzeltmeSayisi,
       kalanDuzeltme: Math.max(0, STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft - entry.duzeltmeSayisi)
     },
@@ -1385,8 +1385,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       onStage: (name) => {
         if (name === 'plan_hazir') stage('plan', 'tamamlandi');
         if (name === 'yazim_basladi') stage('yazim', 'basladi');
-        // Okunamayan yanıttan sonra taslak evresi beklemeye döner; yazım evresi yeni çağrıyla yeniden başlar.
-        if (name === 'yeniden_yaziliyor') stage('taslak', 'bekliyor');
+        // Okunamayan yanıttan sonra iki evre de beklemeye döner; yazım, yeni çağrı sırasını alınca yeniden başlar.
+        if (name === 'yeniden_yaziliyor') { stage('yazim', 'bekliyor'); stage('taslak', 'bekliyor'); }
         if (name === 'yanit_dogrulaniyor') { stage('yazim', 'tamamlandi'); stage('taslak', 'basladi'); }
       }
     });

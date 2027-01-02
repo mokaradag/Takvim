@@ -327,7 +327,7 @@ test('olay akışı: geçersiz taslağın nedeni günlükte kararlı kodla durur
   });
 });
 
-test('olay akışı: okunamayan ilk yanıttan sonra taslak evresi beklemeye döner, yazım yeniden başlar ve rapor üretilir', async (t) => {
+test('olay akışı: okunamayan ilk yanıttan sonra yazım ve taslak evreleri beklemeye döner, yazım yeniden başlar ve rapor üretilir', async (t) => {
   const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
   const { recordGenerationStage, generationSteps } = await import('../src/features/ai/reports/executive/studioModel.js');
   t.mock.method(console, 'warn', () => {});
@@ -344,7 +344,11 @@ test('olay akışı: okunamayan ilk yanıttan sonra taslak evresi beklemeye dön
       generation = recordGenerationStage(generation, data, data.gecenMs);
       if (data.durum === 'bekliyor') rewriting = generationSteps(generation, data.gecenMs);
     }
-    assert.deepEqual(rewriting.find(({ id }) => id === 'taslak'), { id: 'taslak', status: 'pending', label: 'Taslak hazırlanıyor', time: '' });
+    for (const evre of ['yazim', 'taslak']) {
+      const { status, time } = rewriting.find(({ id }) => id === evre);
+      assert.deepEqual([status, time], ['pending', ''], evre);
+    }
+    assert.equal(events.at(-1).data.taslak.model.yazimCagrisi, 2);
     assert.ok(generationSteps(generation, 1).every(({ status }) => status === 'done'));
   });
 });

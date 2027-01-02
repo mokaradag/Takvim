@@ -469,7 +469,7 @@ async function withScenario(respond, work, kind = 'haftalik') {
   try {
     return await harness.withStudioStack({ sicil: senaryo.leader, seed: senaryo.seed(), gateway, now: senaryo.now }, async (context) => {
       // Kıyas tek yazım çağrısını ölçer; üretimdeki yeniden yazım ham yanıtı ve bütçeyi karıştırırdı.
-      const writeDraft = (options) => writeExecutiveReportDraft({ ...options, maxCalls: 1 });
+      const writeDraft = (options) => writeExecutiveReportDraft({ ...options, rewriteUnreadable: false });
       const deps = { ...context.deps, writeDraft, sourcesFlag: () => true };
       const sourceDeps = { readConfig: deps.readConfig, studioFlag: deps.studioFlag, sourcesFlag: () => true, now: deps.now };
       return work({ ...context, deps, sourceDeps, scenario, senaryo, sources, gateway });

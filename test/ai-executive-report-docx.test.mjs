@@ -687,6 +687,10 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
     const { svg, png, genislik, yukseklik } = missingFallback.koyuZemin;
     assert.deepEqual([svg, genislik, yukseklik], [SYNTHETIC_SVG, 4096, 1024], 'PNG yedeği olmayan logo SVG ile ve kendi oranıyla gömülür');
     assert.deepEqual(logoModule.readSafePngDimensions(png), { genislik: 1, yukseklik: 1 });
+    for (const unusable of [syntheticPng(40, 12), syntheticPng(4800, 1200), Buffer.alloc(logoModule.REPORT_LOGO_LIMITS.maxBytes + 1)]) {
+      await writeFile(path.join(dir, 'sentetik-logo.png'), unusable);
+      assert.deepEqual(await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: svgPath }), missingFallback, 'kullanılamayan yedek geçerli SVG logoyu düşürmez');
+    }
     await writeFile(path.join(dir, 'sentetik-logo.png'), syntheticPng(40, 10));
     const ready = await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: svgPath, [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: svgPath });
     assert.deepEqual(ready.durum, { koyuZemin: 'var', acikZemin: 'var' });
@@ -718,8 +722,8 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
     const largePath = path.join(dir, 'buyuk.svg');
     await writeFile(largePath, Buffer.concat([SYNTHETIC_SVG, Buffer.alloc(logoModule.REPORT_LOGO_LIMITS.maxBytes)]));
     assert.equal((await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: largePath })).durum.koyuZemin, 'gecersiz');
-    await writeFile(path.join(dir, 'sentetik-logo.png'), Buffer.alloc(logoModule.REPORT_LOGO_LIMITS.maxBytes + 1));
-    assert.equal((await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: svgPath })).durum.koyuZemin, 'gecersiz');
+    await writeFile(path.join(dir, 'etkin.png'), syntheticPng(4800, 1200));
+    assert.equal((await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: activePath })).durum.koyuZemin, 'gecersiz', 'SVG de yedek de kullanılamıyorsa logo yoktur');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -739,7 +743,7 @@ test('logo: SVG kullanılamıyorsa kapakta yalnızca PNG yer alır', () => {
   assert.doesNotMatch(parts.get('[Content_Types].xml').toString('utf8'), /logo-kapak\.svg/);
 });
 
-test('logo yükleyici: SVG görünüm oranı PNG yedeğiyle eşleşir ve piksel yuvarlamasını tolere eder', async () => {
+test('logo yükleyici: oranı SVG ile eşleşmeyen PNG yedeği kullanılmaz; eşleşme piksel yuvarlamasını tolere eder', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bilgin-logo-orani-'));
   const svgPath = path.join(dir, 'sentetik.svg');
   const pngPath = path.join(dir, 'sentetik.png');
@@ -748,8 +752,8 @@ test('logo yükleyici: SVG görünüm oranı PNG yedeğiyle eşleşir ve piksel 
     await writeFile(svgPath, SYNTHETIC_SVG);
     await writeFile(pngPath, syntheticPng(10, 10));
     const mismatch = await logoModule.loadReportLogoAssets(env);
-    assert.equal(mismatch.durum.koyuZemin, 'gecersiz');
-    assert.equal(mismatch.koyuZemin, null);
+    assert.equal(mismatch.durum.koyuZemin, 'png_yedegi_yok');
+    assert.deepEqual([mismatch.koyuZemin.svg, mismatch.koyuZemin.genislik, mismatch.koyuZemin.yukseklik], [SYNTHETIC_SVG, 4096, 1024], 'oranı uymayan yedek belgeye girmez');
     const svg = (size) => `<svg xmlns="http://www.w3.org/2000/svg" ${size}><rect width="1" height="1"/></svg>`;
     await writeFile(svgPath, svg('width="1in" height="25.4mm" viewBox="0 0 40 10"'));
     assert.equal((await logoModule.loadReportLogoAssets(env)).durum.koyuZemin, 'var');

@@ -241,7 +241,7 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
    (`scripts/planner-model-adapter.mjs`, iki isteğe bağlı bayrakla).
 4. **Mimari sınırlar** — Sohbet düzyazı sözleşmesi kullanılmadı ve değişmedi; yazar araç çağırmaz, SQL görmez,
    yetki kararı vermez; sunucu paragrafları yeniden kurmaz; model adı iş kodunda geçmez (sınanır); taslak başına tek
-   yazım çağrısı, yeniden deneme yok; yeni uç, tablo, işçi, zamanlanmış iş, küresel durum ya da bağımlılık yok.
+   yazım çağrısı (02.01.2027'den beri okunamayan yanıtta bir kez daha); yeni uç, tablo, işçi, zamanlanmış iş, küresel durum ya da bağımlılık yok.
 5. **Beklenen dosya ve bileşenler** — `src/domain/ai/report/reportSectionPlan.js`, `reportWriterPrompt.js`,
    `reportDraft.js`; `src/server/ai/report/reportWriter.js`; `src/domain/ai/aiModelRegistry.js` (`AI_REPORT_PROFILES`);
    `aiGateway.js` (`completeChat` yanıtında `reportedModels`); `config/ai/bilgin_rapor_stili.yaml` (`anlati.bolum_plani`);

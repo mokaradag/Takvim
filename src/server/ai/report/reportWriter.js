@@ -1,6 +1,6 @@
 import 'server-only';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
-import { AI_REPORT_PROFILES, isReportWriterProfile } from '../../../domain/ai/aiModelRegistry.js';
+import { AI_REPORT_PROFILES, isReportWriterProfile, REPORT_WRITER_TIMEOUT_BOUNDS } from '../../../domain/ai/aiModelRegistry.js';
 import { buildReportComponentPlan, REPORT_COMPOSITION_SCHEMA_V3 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { parseReportDraft, REPORT_DRAFT_ERROR_CODES, ReportDraftError } from '../../../domain/ai/report/reportDraft.js';
 import { bindReportPlan } from '../../../domain/ai/report/reportProvenance.js';
@@ -233,16 +233,18 @@ export function finalizeReportWriterResponse({ text, finishReason = null, plan, 
   }
 }
 
-/** Yanıt geldi ama ortada okunacak bir taslak yok: JSON değil ya da çıktı sınırında kesildi. */
+const UNREADABLE_DRAFT_CODES = new Set([REPORT_DRAFT_ERROR_CODES.EMPTY, REPORT_DRAFT_ERROR_CODES.NOT_JSON]);
+
+/** Yanıt geldi ama ortada okunacak bir taslak yok: boş, JSON değil ya da çıktı sınırında kesildi. */
 function isUnreadableDraft(error) {
   return error instanceof AiError
-    && (error.details?.reason === 'REPORT_DRAFT_TRUNCATED' || error.details?.draftCode === REPORT_DRAFT_ERROR_CODES.NOT_JSON);
+    && (error.details?.reason === 'REPORT_DRAFT_TRUNCATED' || UNREADABLE_DRAFT_CODES.has(error.details?.draftCode));
 }
 
-/** Okunamayan yanıtı içeriksiz kaydeder: ret kodu, belirteç sayıları ve metnin JSON nesnesi olarak başlayıp bittiği. */
+/** Okunamayan yanıtı içeriksiz kaydeder: ret kodu, belirteç sayıları, metnin uzunluğu ve JSON nesnesi olarak başlayıp bittiği. */
 function logUnreadableDraft(error, { result, attempt, durationMs }) {
   const { reason, draftCode = null } = error.details;
-  const text = typeof result?.text === 'string' ? result.text.trim() : '';
+  const text = String(result.text ?? '').trim();
   logEvent({
     severity: EVENT_SEVERITIES.WARNING,
     component: COMPONENTS.AI,
@@ -252,7 +254,8 @@ function logUnreadableDraft(error, { result, attempt, durationMs }) {
     durationMs,
     context: {
       attempt, reason, draftCode,
-      usage: { completion: result?.usage?.completionTokens ?? null, reasoning: result?.usage?.reasoningTokens ?? null },
+      usage: { completion: result.usage?.completionTokens ?? null, reasoning: result.usage?.reasoningTokens ?? null },
+      textChars: text.length,
       startsAsObject: text.startsWith('{'),
       endsAsObject: text.endsWith('}')
     }
@@ -285,7 +288,7 @@ export function notifyReportProgress(observer, event) {
  *   `sorunluIddialar` olarak döner. Varsayılan (kapalı) davranış 4I-B nitelendirmesiyle aynıdır.
  * @param {AbortSignal|null} [input.signal] - İstemci iptali.
  * @param {number} [input.revalidationTimeoutMs] - Gönderim öncesi ve üretim sonrası yetki doğrulaması için üst süre sınırı (ms).
- * @param {number} [input.maxCalls] - Yazım çağrısı tavanı; tek çağrıyı ölçen kıyaslar 1 verir.
+ * @param {boolean} [input.rewriteUnreadable] - Okunamayan yanıt yeniden yazdırılsın mı; tek çağrıyı ölçen kıyaslar kapatır.
  * @returns {Promise<{ draft: object, plan: object, meta: object }>} Doğrulanmış taslak ve içeriksiz üstveri.
  * Belge üretimi için çağıran, yazara verdiği kanıt paketinin içeriğini değiştirmeden kullanır.
  * Kanıt anlık görüntüsü yazar sonucuna eklenmez.
@@ -305,7 +308,7 @@ export async function writeExecutiveReportDraft({
   flagClaimIssues = false,
   signal = null,
   revalidationTimeoutMs = REPORT_WRITER_REVALIDATION_TIMEOUT_MS,
-  maxCalls = REPORT_WRITER_CALLS_PER_DRAFT,
+  rewriteUnreadable = true,
   now = () => performance.now(),
   onStage = null
 }) {
@@ -333,31 +336,23 @@ export async function writeExecutiveReportDraft({
   const startedAt = now();
   let result = null;
   const writeOnce = async () => {
-    result = null;
-    try {
-      result = await gateway.completeChat({
-        profile: request.profile,
-        messages: request.messages,
-        maxOutputTokens: request.maxOutputTokens,
-        sampling: request.sampling,
-        signal,
-        requireText: true,
-        // İletiler sunucunun ürettiği sabit istektir: sağlayıcının 4xx yanıtı kullanıcı değil yapılandırma hatasıdır.
-        callerInput: false,
-        // Ağ hatasında sağlayıcı denemesi yinelenmez; yeniden yazım yalnızca okunamayan yanıt içindir.
-        allowRetry: false,
-        // Kuyruk beklemesi sırasında yetki ya da rıza kaldırıldıysa kanıt sağlayıcıya hiç gönderilmez; asılı doğrulama yuvayı tutamaz.
-        beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedRevalidationTimeoutMs),
-        onProviderAttempt: () => stage('yazim_basladi')
-      });
-    } catch (error) {
-      if (error instanceof AiError
-        && error.code === AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID
-        && error.details?.reason === 'EMPTY_COMPLETION') {
-        throwIfAbnormalFinishReason(error.details?.finishReason);
-      }
-      throw error;
-    }
+    // Boş yanıt da bir yanıttır (`requireText` verilmez): yetki, model kimliği ve bitiş nedeni onda da aynı yoldan denetlenir.
+    result = await gateway.completeChat({
+      profile: request.profile,
+      messages: request.messages,
+      maxOutputTokens: request.maxOutputTokens,
+      sampling: request.sampling,
+      signal,
+      // İletiler sunucunun ürettiği sabit istektir: sağlayıcının 4xx yanıtı kullanıcı değil yapılandırma hatasıdır.
+      callerInput: false,
+      // Ağ hatasında sağlayıcı denemesi yinelenmez; yeniden yazım yalnızca okunamayan yanıt içindir.
+      allowRetry: false,
+      // Yeniden yazım yeni bir süre hakkı açmaz: iki çağrı birlikte raporun toplam süre sınırında kalır.
+      maxTimeoutMs: Math.max(1, REPORT_WRITER_TIMEOUT_BOUNDS[1] - (now() - startedAt)),
+      // Kuyruk beklemesi sırasında yetki ya da rıza kaldırıldıysa kanıt sağlayıcıya hiç gönderilmez; asılı doğrulama yuvayı tutamaz.
+      beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedRevalidationTimeoutMs),
+      onProviderAttempt: () => stage('yazim_basladi')
+    });
     cancelled(signal);
     stage('yanit_dogrulaniyor');
     // Uzun süren yazım sırasında yetki ya da rıza değişmiş olabilir: geçersiz zaman aşımı girdisinde dahi varsayılan üst sınır korunur.
@@ -384,7 +379,7 @@ export async function writeExecutiveReportDraft({
     } catch (error) {
       if (!isUnreadableDraft(error)) throw error;
       logUnreadableDraft(error, { result, attempt, durationMs: now() - attemptStartedAt });
-      if (attempt >= maxCalls) throw error;
+      if (!rewriteUnreadable || attempt >= REPORT_WRITER_CALLS_PER_DRAFT) throw error;
       attempt += 1;
       stage('yeniden_yaziliyor');
     }

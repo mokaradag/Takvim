@@ -319,12 +319,14 @@ async function readBoundedRegularFile(filePath) {
   }
 }
 
-/** PNG yedeği olmayan logoda SVG gösteremeyen Word'e verilen 1 × 1 piksellik saydam görüntü. */
+/** Kullanılabilir PNG yedeği olmayan logoda SVG gösteremeyen Word'e verilen 1 × 1 piksellik saydam görüntü. */
 const TRANSPARENT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=', 'base64');
 /** Yalnızca SVG'den bilinen oran, tam sayı ölçüye bu kenarla çevrilir. */
 const RATIO_EDGE = 4096;
 
 const unavailable = (durum) => ({ durum, varlik: null });
+/** PNG dışa aktarımında bir kenar en yakın tam piksele yuvarlanabilir. */
+const hasRatio = ({ genislik, yukseklik }, ratio) => Math.abs(genislik - yukseklik * ratio) <= 0.5 || Math.abs(yukseklik - genislik / ratio) <= 0.5;
 
 /** Tek logo varyantını yükler; başarısızlıkta yalnızca durum kodu döner (yol ya da hata metni değil). */
 async function loadVariant(source) {
@@ -338,28 +340,20 @@ async function loadVariant(source) {
     return unavailable(error.code === 'ENOENT' ? REPORT_LOGO_STATUS.MISSING : REPORT_LOGO_STATUS.INVALID);
   }
   const ratio = readSafeSvgRatio(svg);
-  let png;
-  try {
-    png = await readBoundedRegularFile(`${source.path.slice(0, -'.svg'.length)}.png`);
-  } catch (error) {
-    if (error.code !== 'ENOENT' || ratio === null) return unavailable(REPORT_LOGO_STATUS.INVALID);
-    return {
-      durum: REPORT_LOGO_STATUS.FALLBACK_MISSING,
-      varlik: Object.freeze({
-        svg, png: TRANSPARENT_PNG,
-        genislik: Math.max(1, Math.round(RATIO_EDGE * Math.min(1, ratio))), yukseklik: Math.max(1, Math.round(RATIO_EDGE / Math.max(1, ratio)))
-      })
-    };
-  }
+  const png = await readBoundedRegularFile(`${source.path.slice(0, -'.svg'.length)}.png`).catch(() => null);
   const dimensions = png ? readSafePngDimensions(png) : null;
-  if (!dimensions) return unavailable(REPORT_LOGO_STATUS.INVALID);
-  if (ratio === null) return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg: null, png, ...dimensions }) };
-  const { genislik, yukseklik } = dimensions;
-  // PNG dışa aktarımında bir kenar en yakın tam piksele yuvarlanabilir.
-  if (Math.abs(genislik - yukseklik * ratio) > 0.5 && Math.abs(yukseklik - genislik / ratio) > 0.5) {
-    return unavailable(REPORT_LOGO_STATUS.INVALID);
+  if (dimensions && (ratio === null || hasRatio(dimensions, ratio))) {
+    return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg: ratio === null ? null : svg, png, ...dimensions }) };
   }
-  return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg, png, ...dimensions }) };
+  if (ratio === null) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  // Yedeğin olmaması da kullanılamaması da geçerli SVG'yi düşürmez.
+  return {
+    durum: REPORT_LOGO_STATUS.FALLBACK_MISSING,
+    varlik: Object.freeze({
+      svg, png: TRANSPARENT_PNG,
+      genislik: Math.max(1, Math.round(RATIO_EDGE * Math.min(1, ratio))), yukseklik: Math.max(1, Math.round(RATIO_EDGE / Math.max(1, ratio)))
+    })
+  };
 }
 
 function configuredLogoSource(raw) {

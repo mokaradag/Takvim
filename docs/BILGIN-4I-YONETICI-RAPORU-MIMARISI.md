@@ -342,13 +342,13 @@ Bağlayıcı kurallar:
   ya da prototip anahtarı, desteklenmeyen sözleşme, plan dışı/yinelenen/eksik zorunlu bölüm, pakette olmayan `E#`/`F#`,
   geçersiz paragraf göndergesi, denetim ve çift yönlü metin karakterleri reddedilir. İsteğe bağlı bölüm eksikliği, sıra
   düzeltmesi, alıntısı paragrafta bulunmayan iddia, düzyazıda kanıt kimliği, ISO tarih ve madde işareti uyarıdır.
-- **Yürütme:** Taslak bir çağrıda yazılır. Gelen yanıt JSON olarak okunamaz ya da çıktı sınırında kesilirse aynı
+- **Yürütme:** Taslak bir çağrıda yazılır. Gelen yanıt boşsa, JSON olarak okunamaz ya da çıktı sınırında kesilirse aynı
   istem aynı modele yalnızca bir kez daha yazdırılır (`REPORT_WRITER_CALLS_PER_DRAFT = 2`): model örneklemeyle yazdığından
   bozuk yanıt çoğunlukla o çağrıya özgüdür. Yanıt onarılmaz, yanıtlar birleştirilmez; başka profile geçiş ya da sınır
   yükseltmesi yoktur. Okunan ama sözleşmeyi çiğneyen taslak (ör. izinsiz atıf) ile ağ, kota, süre, yetki ve model
   kimliği hataları yeniden yazdırmaz; ikinci çağrıdan önce yetki ve
-  rıza yeniden doğrulanır. Okunamayan her yanıt günlüğe metin olmadan yazılır (`REPORT_DRAFT_UNREADABLE`: ret kodu, belirteç sayıları,
-  yanıtın `{` ile başlayıp `}` ile bitmesi) ve ekranda yazım evresi yeniden başlar. Nitelendirme ve kıyas betikleri tek çağrıyı ölçer. `finishReason: length` kısmi
+  rıza yeniden doğrulanır, iki çağrının toplamı 15 dakikayı aşmaz. Okunamayan her yanıt günlüğe metin olmadan yazılır (`REPORT_DRAFT_UNREADABLE`: ret kodu, belirteç sayıları, yanıtın uzunluğu ve
+  `{` ile başlayıp `}` ile bitmesi) ve ekranda yazım evresi yeniden başlar. Nitelendirme ve kıyas betikleri tek çağrıyı ölçer. `finishReason: length` kısmi
   çıktıdır ve reddedilir. Sohbet modellerinde kayıt
   takma ad (`reportedModels`) tanımlamadığından bildirilen model kimliği yapılandırılan model adıyla bire bir
   eşleşmelidir; farklıysa taslak reddedilir, kimlik bildirilmemişse taslak doğrulanmamış işaretlenir. Çıktı belirteci
@@ -580,7 +580,7 @@ Bağlayıcı kurallar:
   SVG, statik çizim öğeleri ve belge içi başvurularla sınırlıdır. `script`, `foreignObject`, animasyon, olay öznitelikleri,
   DTD, varlık bildirimleri ve dış başvurular reddedilir. Biçem sayfaları yerine güvenli satır içi biçemler
   veya sunum öznitelikleri kullanılır. Word için PNG yedeği **aynı klasördeki aynı
-  adlı onaylı PNG dosyasıdır**. Yedek yoksa logo yalnızca SVG ile gömülür (SVG göstermeyen Word'de alan boş kalır);
+  adlı onaylı PNG dosyasıdır**. Yedek yoksa ya da kullanılamıyorsa logo yalnızca SVG ile gömülür (SVG göstermeyen Word'de alan boş kalır);
   SVG denetimden geçmezse geçerli yedek tek başına gömülür (≤ 1 MiB, ≤ 4096 piksel kenar, ≤ 32 MiB açılmış görüntü satırı verisi;
   parça, sağlama toplamı ve görüntü satırları doğrulanır). SVG kökünde geçerli bir `viewBox` ya da iki pozitif,
   bağıl olmayan boyut bulunur.
