@@ -23,6 +23,8 @@ import { DecisionView } from '../../features/decision/DecisionView.jsx';
 import { TeamView } from '../../features/team/TeamView';
 import { GuidePanel, HelpView } from '../../features/help/HelpView';
 import { PageHelp } from '../../features/help/GuideParts.jsx';
+import dynamicDeneme from 'next/dynamic';
+const BilginDeneme = dynamicDeneme(() => import('../../features/help/deneme/BilginDeneme.jsx'), { ssr: false });
 import { resolveGuideLayout } from '../../features/help/guideLayouts.js';
 import { guideTopics, topicOfView } from '../../features/help/guideTopics.js';
 import { SettingsView } from '../../features/settings/SettingsView';
@@ -437,6 +439,7 @@ export default function AppShell() {
   const topics = useMemo(() => guideTopics(canGuide), [canGuide]);
   const [guideTarget, setGuideTarget] = useState(null);
   const [guidePanel, setGuidePanel] = useState(null);
+  const [deneme, setDeneme] = useState(null);
   const guideLayout = resolveGuideLayout(t.guideLayout);
   const pageTopic = topicOfView(assistantPage ? 'bilgin' : view);
   const bodyRef = useRef(null);
@@ -843,6 +846,7 @@ export default function AppShell() {
           {screen.active && <ScreenExitButton label={screen.focused ? 'Görünümden çık' : undefined} onExit={screen.exit} />}
           <div className="topbar-actions" hidden={screen.focused}>
             <NewTaskButton newTask={newTask} />
+            <button type="button" className="icon-btn deneme-yardim" aria-label="Bu sayfayı öğren" title="Bu sayfayı öğren" onClick={() => setDeneme(new URLSearchParams(window.location.search).get('bilgin') || 'A')}><Icons.Help size={18} aria-hidden="true" /></button>
             <ScheduleRequestCenter hidden={screen.focused} onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             {!globalPage && (
               <ProjectExportMenu
@@ -932,6 +936,7 @@ export default function AppShell() {
           </div>
       </div>
 
+      {deneme && <BilginDeneme secenek={deneme} onKapat={() => setDeneme(null)} />}
       {!stage && newTask.projectDialog}
       {!stage && cmdOpen && (
         <CommandPalette
