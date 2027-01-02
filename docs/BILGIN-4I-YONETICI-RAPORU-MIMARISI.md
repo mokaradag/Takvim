@@ -589,6 +589,8 @@ Bağlayıcı kurallar:
   logosu, açık kapakta açık zemin logosu kullanılır.
   Uyumsuz varyant ikame edilmez, logo yeniden renklendirilmez, ters çevrilmez, kırpılmaz; oran korunur.
 - **Yeni uç yok:** logo belgeye sunucuda gömülür; 4I-0 ve 4I-C yeni logo ucu eklemez.
+- **Yanıt vermeyen paylaşım:** bir logo belgeyi en çok 5 saniye bekletir; süresi dolan logo eksik sayılır (`zaman_asimi`).
+  Aynı dosyanın süren okuması indirmeler arasında paylaşılır.
 - **Eksik logo:** alan boş bırakılır; yer tutucu metin, ikame görsel ya da çizilmiş benzetme kullanılmaz; belge
   özelliklerine `BilginLogoDurumu = kapak=yok` biçiminde içeriksiz durum yazılır, indirmede günlüğe iki varyantın durum kodu düşer
   (`REPORT_LOGO_MISSING`). Geliştirme ve gösterim

@@ -408,6 +408,7 @@ export async function writeExecutiveReportDraft({
       modelKimligiDogrulandi: identity.verified,
       cagriSayisi: attempt,
       sureMs: Math.max(0, now() - startedAt),
+      // İkisi de taslağı veren çağrınındır; okunamayan çağrının belirteç sayıları `REPORT_DRAFT_UNREADABLE` günlüğündedir.
       bitisNedeni: result.finishReason ?? null,
       kullanim: result.usage ?? null,
       uyariSayisi: draft.uyarilar.length,

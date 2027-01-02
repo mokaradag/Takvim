@@ -16,8 +16,8 @@ import { companyLogoSource } from './companyLogo.js';
  * Her varyant, açılış ekranının logosu gibi sunucunun okuyabildiği mutlak `.svg` yoludur (Windows'ta sürücü ya da
  * paylaşım). Aynı klasördeki aynı adlı `.png` yedeği SVG gösteremeyen Word içindir; yoksa logo yalnızca SVG ile gömülür ve
  * o sürümlerde alan boş kalır (SVG sunucuda rasterleştirilmez). SVG güvenlik denetiminden geçmezse doğrulanmış PNG tek
- * başına gömülür. URL kaynağı ağdan indirilmez. `durum` özeti yalnızca içeriksiz kodlar taşır; yol ve hata ayrıntısı
- * döndürülmez.
+ * başına gömülür. URL kaynağı ağdan indirilmez. Yanıt vermeyen paylaşım belgeyi bekletmez: süresi dolan logo yok sayılır.
+ * `durum` özeti yalnızca içeriksiz kodlar taşır; yol ve hata ayrıntısı döndürülmez.
  */
 
 export const LIGHT_BACKGROUND_LOGO_ENV = 'MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH';
@@ -35,7 +35,8 @@ export const REPORT_LOGO_STATUS = Object.freeze({
   MISSING: 'yok',
   URL_UNSUPPORTED: 'url_desteklenmez',
   INVALID: 'gecersiz',
-  FALLBACK_MISSING: 'png_yedegi_yok'
+  FALLBACK_MISSING: 'png_yedegi_yok',
+  TIMED_OUT: 'zaman_asimi'
 });
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -324,23 +325,24 @@ const TRANSPARENT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 /** Yalnızca SVG'den bilinen oran, tam sayı ölçüye bu kenarla çevrilir. */
 const RATIO_EDGE = 4096;
 
+/** Bir varyantın belgeyi en çok bekletebileceği süre. */
+const LOAD_TIMEOUT_MS = 5_000;
+/** Süren okumalar. Askıdaki dosya okuması iptal edilemez; paylaşılmasaydı her indirme sunucuda bir okumayı daha askıda bırakırdı. */
+const reading = new Map();
+
 const unavailable = (durum) => ({ durum, varlik: null });
 /** PNG dışa aktarımında bir kenar en yakın tam piksele yuvarlanabilir. */
 const hasRatio = ({ genislik, yukseklik }, ratio) => Math.abs(genislik - yukseklik * ratio) <= 0.5 || Math.abs(yukseklik - genislik / ratio) <= 0.5;
 
-/** Tek logo varyantını yükler; başarısızlıkta yalnızca durum kodu döner (yol ya da hata metni değil). */
-async function loadVariant(source) {
-  if (!source) return unavailable(REPORT_LOGO_STATUS.MISSING);
-  if (source.url) return unavailable(REPORT_LOGO_STATUS.URL_UNSUPPORTED);
-  if (!isReadableSvgPath(source.path)) return unavailable(REPORT_LOGO_STATUS.INVALID);
+async function readVariant(svgPath) {
   let svg;
   try {
-    svg = await readBoundedRegularFile(source.path);
+    svg = await readBoundedRegularFile(svgPath);
   } catch (error) {
     return unavailable(error.code === 'ENOENT' ? REPORT_LOGO_STATUS.MISSING : REPORT_LOGO_STATUS.INVALID);
   }
   const ratio = readSafeSvgRatio(svg);
-  const png = await readBoundedRegularFile(`${source.path.slice(0, -'.svg'.length)}.png`).catch(() => null);
+  const png = await readBoundedRegularFile(`${svgPath.slice(0, -'.svg'.length)}.png`).catch(() => null);
   const dimensions = png ? readSafePngDimensions(png) : null;
   if (dimensions && (ratio === null || hasRatio(dimensions, ratio))) {
     return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg: ratio === null ? null : svg, png, ...dimensions }) };
@@ -354,6 +356,18 @@ async function loadVariant(source) {
       genislik: Math.max(1, Math.round(RATIO_EDGE * Math.min(1, ratio))), yukseklik: Math.max(1, Math.round(RATIO_EDGE / Math.max(1, ratio)))
     })
   };
+}
+
+/** Tek logo varyantını süre sınırıyla yükler; başarısızlıkta yalnızca durum kodu döner (yol ya da hata metni değil). */
+async function loadVariant(source) {
+  if (!source) return unavailable(REPORT_LOGO_STATUS.MISSING);
+  if (source.url) return unavailable(REPORT_LOGO_STATUS.URL_UNSUPPORTED);
+  if (!isReadableSvgPath(source.path)) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  const svgPath = source.path;
+  if (!reading.has(svgPath)) reading.set(svgPath, readVariant(svgPath).finally(() => reading.delete(svgPath)));
+  let timer;
+  const expired = new Promise((resolve) => { timer = setTimeout(resolve, LOAD_TIMEOUT_MS, unavailable(REPORT_LOGO_STATUS.TIMED_OUT)); });
+  return Promise.race([reading.get(svgPath), expired]).finally(() => clearTimeout(timer));
 }
 
 function configuredLogoSource(raw) {
