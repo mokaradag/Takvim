@@ -1035,7 +1035,7 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   assert.equal(await alan(page).inputValue(), '', 'Silgi yazma alanını boşaltır.');
   assert.ok(await alan(page).evaluate((el) => document.activeElement === el));
   assert.equal(await page.locator('.voice-clear').count(), 0);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   assert.equal(await alan(page).inputValue(), `${SOZ} Yalnızca açık olanlar.`, 'Geri al komutu silinen yazıyı getirir.');
   await alan(page).fill(`${SOZ} Düzenlendi.`);
   assert.equal(await turSayisi(page), 0, 'Hiçbir adım ileti göndermemeli.');
@@ -1044,6 +1044,14 @@ export async function bilginSesleYazma(page, { senaryo: { tweaks = {} } }) {
   await page.waitForFunction(() => window.__turlar.length === 1);
   assert.deepEqual(await page.evaluate(() => window.__turlar.map((tur) => tur.message)), [`${SOZ} Düzenlendi.`]);
   await bitsin(page);
+  // Geri alma geçmişi konuşmaya özgüdür: birinde silinen yazı, yeni konuşmada belirmez.
+  await alan(page).fill('Bu konuşmada kalsın');
+  await page.locator('.voice-clear').click();
+  await yeniKonusma(page);
+  await page.locator('.rota-assistant-turn').waitFor({ state: 'detached' });
+  await alan(page).focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await alan(page).inputValue(), '');
   // Mikrofon gönderin yerindeyken yazı varsa gönder, alan boşken mikrofon görünür.
   await page.locator('.rota-assistant-send').waitFor({ state: tweaks.assistantVoiceEntry === 'yuva' ? 'hidden' : 'visible' });
   bitir();

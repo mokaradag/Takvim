@@ -203,6 +203,18 @@ test('silgi yazma alanının tümünü boşaltır; çift tıklama ardından mikr
   assert.equal(silgi(ev), null, 'sesle yazma kapalıyken yazma alanı değişmez');
 });
 
+test('her konuşmanın yazma alanı ayrıdır: tarayıcının geri alma geçmişi ötekine taşınmaz, imleç taslağın sonundadır', async (t) => {
+  sahteMikrofon(t);
+  const ev = kur(t, { taslak: 'Aynı taslak' });
+  const ilk = ev.alan();
+  ev.view.render({ voice: ev.voice, askida: false, draftKey: 'baska' });
+  assert.notEqual(ev.alan(), ilk);
+  assert.deepEqual([ev.alan().value, ev.alan().selectionStart], ['Aynı taslak', 'Aynı taslak'.length]);
+  const ikinci = ev.alan();
+  enter(ikinci, 'Düzenlendi');
+  assert.equal(ev.alan(), ikinci, 'yazarken alan değişmez');
+});
+
 test('eklemeden sonra odak, üstte açılan pencereden ve kapanan alandan alınmaz', async (t) => {
   sahteMikrofon(t);
   const ev = kur(t);

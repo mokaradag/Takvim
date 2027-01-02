@@ -200,18 +200,19 @@ export function AssistantComposer({
   const canSubmit = submissionEnabled && !blank && !overLimit;
   const counter = characterCountLabel(normalizedLength, maxChars);
 
+  // Her konuşmanın alanı ayrıdır (`key`): birinde silinen yazı, ötekinde geri al komutuyla belirmez.
   // Yeniden açılan alan taslağıyla doğar ve tarayıcı imleci başa koyar; yazmak da konuşmak da taslağın sonundan sürer.
   useLayoutEffect(() => {
     const node = inputRef?.current;
     node?.setSelectionRange?.(node.value.length, node.value.length);
-  }, [inputRef]);
+  }, [draftKey, inputRef]);
   useLayoutEffect(() => {
     const caret = caretRef.current;
     caretRef.current = null;
     if (caret?.draft === value) inputRef?.current?.setSelectionRange?.(caret.at, caret.at);
   }, [value, inputRef]);
   // Alan içeriğe göre büyür; üst sınır CSS'tedir (sonrası kendi içinde kayar).
-  useEffect(() => { fitDraft(inputRef?.current); }, [value, inputRef]);
+  useEffect(() => { fitDraft(inputRef?.current); }, [draftKey, value, inputRef]);
   useEffect(() => {
     const node = inputRef?.current;
     if (!node?.style || typeof ResizeObserver !== 'function') return;
@@ -223,7 +224,7 @@ export function AssistantComposer({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [inputRef]);
+  }, [draftKey, inputRef]);
 
   const submit = () => {
     if (generating) {
@@ -311,6 +312,7 @@ export function AssistantComposer({
       <div ref={boxRef} className={`rota-assistant-composer-box${disabled ? ' is-disabled' : ''}`} onPointerDown={focusFromBox}>
         <label className="sr-only" htmlFor={inputId}>Bilgin’e iletiniz</label>
         <textarea
+          key={draftKey}
           id={inputId}
           ref={inputRef}
           className="rota-assistant-input"
