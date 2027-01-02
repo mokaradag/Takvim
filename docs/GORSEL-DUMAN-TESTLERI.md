@@ -144,7 +144,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - Girişten sonra kenar çubuğu sabit örnek kullanıcı/rol yerine doğrulanmış kullanıcının fotoğrafını, tam adını ve Keycloak bölümünü gösterir.
 - Uzun bölüm adı küçük yazıyla birden çok satıra bölünür; kenar çubuğundan taşmaz.
 - Uzun tam ad `MEHMET O…` diye kesilmek yerine ikinci satıra geçer.
-- Altlıkta `Kullanım rehberi` kısayolu yoktur; Yardım gezinme öğesi yardım sayfasını açar.
+- Altlıkta `Kullanım rehberi` kısayolu yoktur; Kullanım Rehberi hesap menüsünden açılır.
 - Altlık tek denetim satırında tema düğmesini ve çıkışı sıralar; üst çubukta yinelenmez.
 - Kenar çubuğu sabitlenmiş ve açık başlar. Sabitlemeyi kaldırmak ana içeriği 72 px şeride göre boyutlandırır. Üzerine gelme ve klavye gezinmesi genişletir. Sayfaya tıklayıp görüntülenen kenar çubuğunun dışına çıkın: tıklanan düğme odaklı kalsa da kapanır. Tab gezinmesi çalışır; sabitleme ve yeniden yükleme tercihi korur.
 - Altlık sürüm satırı yalnızca `MERGEN Rota · Sürüm 1.0` yazar.
@@ -352,6 +352,31 @@ Gerçek mikrofon, HTTPS adresi ve kurum içi konuşma modeliyle yapın.
 - 2 dakika konuşun: son 20 saniyede kalan süre yazmalı, kayıt kendiliğinden bitmeli ve metnin sonu da gelmeli.
 - Görev kodu, tarih, kişi adı, kısaltma ve İngilizce terim söyleyin; yanlış yazılanları not edin.
 - Ayarlar › Yapay zekâ'da üç satırın her seçeneğini iki temada ve telefonda deneyin.
+
+## Kullanım Rehberi, yardım düğmesi ve rehberli turlar
+
+Önce betikli tarayıcı kabulünü koşun: `node scripts/kurumsal-arayuz-kabul.mjs <dizin> kabuk [süzgeç]`. Üretim derlemesi ister, veriler
+yapaydır.
+
+| Süzgeç | Ne denetler? |
+| --- | --- |
+| `kabuk-renk` | Yardım menüsü, rehber, içerik önizlemesi, Liste turunun yedi adımı ve küçülmüş tur: iki temada, yedi vurguda ve yüksek karşıtlıkta boyanan renkler |
+| `kabuk-rehber` | Yardım menüsü ve yazı, iki yerleşimde (`konular`, `yanda`) sekiz görünümde sığar; arama seçilen bölümü açar, odak kaybolmaz |
+| `kabuk-tur-` | Liste turu yalnız klavyeyle baştan sona: her adımda sahne ölçülür, tur küçülür ve sürer, kapanınca açık menü, seçim ya da süzgeç bırakmaz |
+| `kabuk-tur-studyo` | Yönetici Raporu turu gerçek hizmet akışıyla açılan stüdyoda gezilir ve rapor oluşturmaz |
+
+Ardından elle, iki temada, 1440×900, 1280×720 ve 390×844 boyutlarında:
+
+- Her sayfada üst çubuktaki soru işaretini açın: o sayfanın turu, bölümleri ve yazısı gelir. Kullanım Rehberi'nde ve Sistem Yönetimi'nde düğme yoktur.
+- Bir turu baştan sona izleyin: aydınlık bölge anlatılan yeri gösterir, adlar birbirine ve alttaki banda binmez, yazı kesilmez.
+- Açık bir menüyü anlatan adımda **Küçült ve dene**'ye basın: menü kapanır, sayfa kullanılır, **Sürdür** aynı adıma döner.
+- Turu yarıda kapatıp yardım menüsünü açın: **Turu sürdür** kaldığınız bölümü yazar. Bitirince **Turu yeniden izle** olur.
+- Tur açıkken ve küçükken tema değiştirin, küçükken başka sayfaya geçip sürdürün: tur kendi sayfasına döner.
+- Tur bitince açık pencere, seçili satır, süzgeç ya da değişmiş görünüm tercihi kalmaz. Kayıt, talep ve taslak oluşmaz.
+- Çalışan, takım lideri, müdür, direktör, sektör başkanı ve proje sorumlusu hesaplarında **Sizin rotanız** düzeye uyar; açılamayan sayfanın turu görünmez.
+- Sistem yöneticisiyle altı kitleyi önizleyin: sıra ve adımlar değişir, sayfalardaki veriler ve ilerleme değişmez.
+- Tarayıcı kaydını temizleyip karşılamayı açın: üç sayfa düzeye uyar, yenileyince aynı adımdan sürer, son adımdaki tur önerisi çalışır.
+- **Animasyonlar** kapalıyken, işletim sistemi hareketi azaltırken ve zorunlu renklerde turun her adımı okunur ve tamamlanır.
 
 ## Kanban sorumlu süzgeci ve hedef sıralaması
 

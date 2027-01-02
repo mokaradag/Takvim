@@ -23,9 +23,11 @@ Mevcut kök yükleme sırası:
 13. `src/app/styles/team.css` ve `requests.css` — Ekip ve Talepler.
 14. `src/app/styles/settings.css` — Ayarlar yüzeyi, bölüm listesi ve ayar satırları.
 15. `src/app/styles/stage.css` — tam ekran sahne: açılış perdesi, karşılama, veri kaynağı seçimi ve günün özeti.
-16. `src/app/styles/experience.css` — veri kipi anahtarı, yapay zekâ erişimi ve yardım yüzeyleri.
+16. `src/app/styles/experience.css` — veri kipi anahtarı ve yapay zekâ erişimi.
 
 `src/app/styles/assistant.css` Rota AI bileşeniyle (kullanıcıya “Bilgin” olarak gösterilir) birlikte yüklenir: tam sayfa ve dok, karşılama, konuşma geçmişi, yazma alanı, güvenli Markdown yanıt sunumu, grafikler ve kaynak kartları. Kenar çubuğundaki düğmenin biçimi `shell.css`, işaretin biçimi `components.css` içindedir; Bilgin modülü yüklenmeden de çizilirler. Sesle yazmanın penceresi, çizimleri ve mikrofon düğmesi `src/app/styles/voice-input.css` içindedir ve aynı modülle yüklenir.
+
+Kullanım Rehberi ve rehberli tur iki dosyayla gelir, ikisi de kök yerleşime girmez. `src/app/styles/learning-center.css` rehberin sayfasını, yandaki yazı panelini ve yardım menüsünü taşır; bu üçünden biri ilk açıldığında yüklenir. `src/app/styles/guided-tour.css` turun sahnesini ve karşılamadaki taşın çizimini taşır. Yardım düğmesi ile yüklenemeyen parçanın hatası `shell.css` içindedir, çünkü bu dosyalar inmeden de çizilirler.
 
 Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosyası şunları kapsar. Aşama çizgisi, belge ve panel yerleşimi, büyüyen belge geçişi, zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
 
@@ -55,7 +57,10 @@ Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosya
 | Yeni görev penceresi (`.task-composer`, `.composer-*`) | `src/app/styles/task-editor.css` |
 | Karşılama, veri kaynağı seçimi, günün özeti (`.stage*`, `.brief-*`) | `src/app/styles/stage.css` |
 | Ortak bileşen çerçeveleri | `src/app/styles/components.css` |
-| AI erişim kartı (`.ai-*`) dahil ayarlar/yardım sunumu | `src/app/styles/experience.css` |
+| Yapay zekâ erişim kartı (`.ai-*`) | `src/app/styles/experience.css` |
+| Rehberli tur (`.tour-*`, tur sürerken `body[data-touring]`) | `src/app/styles/guided-tour.css` |
+| Kullanım Rehberi (`.learning-*`, `.page-sketches`), sayfanın yanındaki yazı (`.guide-*`) ve yardım menüsü (`.help-menu*`) | `src/app/styles/learning-center.css` |
+| Karşılamanın sayfa listesi, taşı ve tur önerisi (`.welcome-*`) | `src/app/styles/stage.css` |
 | Yükleme göstergeleri (`.app-spinner`) | `src/app/styles/components.css` |
 | Tek seçim (`.seg`), aç/kapa anahtarı (`.switch-track`, `.toggle-field`) ve seçili süzgeç düğmeleri | `src/app/styles/components.css` |
 | Kenar çubuğunun fare/klavye ile genişlemesi, sabitleme | `src/app/styles/shell.css` |
@@ -237,6 +242,7 @@ Genel katman değişkenleri `globals.css` içindedir:
 - `--z-drawer`: Görev Ayrıntısı çekmecesi.
 - `--z-command`: komut paleti katmanı.
 - `--z-modal`: etkileşimi engelleyen modal/ilk kullanım yüzeyleri.
+- `--z-tour`: rehberli tur; gösterdiği pencerenin ve seçim panelinin üstünde, bilgi kutusunun altında.
 - `--z-tooltip`: en üstteki etkileşimsiz bilgi kutusu katmanı.
 
 `document.body` üzerine taşınan modal olmayan paneller (ör. Takvim'in "Tarihe git" paneli) `--z-popover` katmanını açıkça alır: yapışkan araç çubuğunun üstünde, kendi tarih seçicisinin (`--z-select-popover`) ve kipli pencerelerin altında kalır. Dar görünümdeki yenileme durum balonu yalnız görünürken ve yalnız ≤ 760 px'de üst çubuğu `--z-popover` düzeyine yükseltir; geniş görünümde durum bölgesi görsel olarak gizli olduğundan üst çubuk Bilgin'i örtmez.
@@ -367,5 +373,9 @@ Raporlar iki küçük sekmeyle aynı modül içinde kalır. Hareket filtreleri o
 
 - **Odak görünümü** `.app.is-focus-view` sınıfıyla kurulur (`shell.css`). Üst çubuk aynı öğedir; mavi adanın belirteçleri bu
   sınıfta uygulanmaz, tema yüzeyi kullanılır. Kenar çubuğu sökülmez, gizlenir; çıkışta açılış hareketi yinelenmez.
-- **Rehber** stilleri `experience.css` içindeki `.guide*` ve `.page-help-card` kurallarıdır. Ayarlar gibi tek yüzeydir: solda
-  yerinde duran konular, sağda kayan yazı.
+- **Rehber** Ayarlar gibi tek yüzeydir: solda yerinde duran dizin, sağda kayan yazı (`learning-center.css`).
+- **Rehberli tur** gövdeye çizilir ve iki temada da koyu, kendi belirteç adasını taşır (`.tour`): yazı, çizgi, odak ve düğme renkleri bu
+  adadan gelir, sayfanın vurgusundan etkilenmez. Aydınlık bölge örtünün `clip-path` deliğidir; gösterilen öğeye stil eklenmez.
+- Tur sürerken `body[data-touring]` ve `--tour-band`, sayfayı ve açık pencereyi anlatım bandı kadar kısaltır. Açılan paneller
+  sığacakları alanı `overlayViewport` ile sorar, bandın arkasına açılmaz. Tur küçülünce ya da kapanınca ikisi de kalkar.
+- Hareketler yalnız tur açıkken sürer; bitince döngüde kalan bir hareket yoktur.

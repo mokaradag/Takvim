@@ -271,7 +271,7 @@ kayıt davranışı değişmez.
 | Toplu işlem çubuğu | Başlık satırında | Süzgeç satırında, Altta |
 | Sütun sırası | Başlık ve menü | Yalnız başlık, Yalnız menü |
 | Tam ekran | Tarayıcı tam ekranı | Odak görünümü, İkisi birlikte |
-| Kullanım Rehberi | Konu listesi | Soru listesi, Sayfanın yanında |
+| Kullanım Rehberi · sayfa yazısı | Kendi sayfasında | Sayfanın yanında |
 | Yönetici Raporu | Belge | Atölye |
 | Rapor hazırlanırken | Yanda zaman çizgisi | Üstte ince şerit, Sade kapak |
 | Bölüm onayı | Metin ve kanıt yan yana | Belge üzerinde, Tek bölüm |
@@ -296,11 +296,45 @@ yalnızca sayfayı ve ince bir şeridi bırakan odak görünümü ya da ikisi bi
   Hiç tıklamadan açılması için kurum, Edge ve Chrome'da `AutomaticFullscreenAllowedForUrls` ilkesine sitenin adresini ekler.
 - Yalnız odak görünümü seçiliyse veya tam ekran desteklenmiyorsa kabuk hazır olduğunda odak görünümü açılır.
 
-## Kullanım Rehberi
+## Kullanım Rehberi ve rehberli turlar
 
-Bütün konular `guideTopics.js` dosyasındadır. Konu listesi, soru listesi, sayfanın yanındaki panel (`guideLayout`) ve sayfa
-başlığının yanındaki amaç açıklaması aynı içerikten çizilir. Açılamayan sayfanın konusu gösterilmez. Dar ekranda rehber
-her zaman kendi sayfasındadır.
+Uygulamayı öğreten tek yer **Kullanım Rehberi**'dir; hesap menüsünden açılır. Turlar, yardım düğmesi ve karşılama ona bağlanır,
+ayrı bir yardım düzeni yoktur. Tur eklemek ve değiştirmek için [Rehberli Turlar](REHBERLI-TURLAR.md) belgesine bakın.
+
+**Rehber.** Solda dizin, sağda seçilenin ayrıntısı durur. Dar ekranda ikisi sırayla görünür.
+
+- **Sizin rotanız** kişiye önerilen turları sırasıyla verir. Sıra, uygulamanın var olan düzey kaydından (`managementLevels`) gelir:
+  Çalışan, Takım Lideri, Müdür, Direktör, Sektör Başkanı. Projede sorumlu olan kişiye Proje Sorumlusu turları **eklenir**.
+- Kalan turlar **İş akışları** ve **Sayfalar** altındadır. Oturumun açamadığı sayfadan geçen tur ve o sayfanın yazısı listelenmez.
+- Tur baştan, kaldığı adımdan ya da seçilen bölümden başlar. Yarım kalan, tamamlanan ve içeriği yenilenen tur işaretlidir.
+- Yazılı anlatımlar (`guideTopics.js`) ilgili turun altındadır. Arama turları ve soruları birlikte getirir.
+- Ayarlar · Düzen'deki `guideLayout` yalnız sayfa yazısının yerini seçer: kendi sayfasında ya da çalışılan sayfanın yanında.
+  Dar ekranda her zaman rehberde açılır. Kaldırılan "Soru listesi" seçimi kayıtlıysa yazı kendi sayfasında açılır.
+
+**Yardım düğmesi.** Üst çubuktaki soru işareti bulunulan sayfanın turunu, bölümlerini, yazısını ve bütün turları sunar. Turu olan
+her sayfada vardır; Kullanım Rehberi'nde ve Sistem Yönetimi'nde yoktur.
+
+**Tur.** Sayfa kararır, anlatılan bölge aydınlık kalır, Bilgin'in taşından çıkan noktalar yerleri adlandırır. Anlatım hep altta durur.
+
+- **Sonraki**, **Geri** ve bölüm adları adımlar arasında gezdirir. `Esc` ve **Kapat** turu bırakır, kalınan adım saklanır.
+- Tur gerçek menüyü, süzgeci ya da pencereyi kendisi açar ve adımdan çıkınca kapatır. Kaydeden, silen, gönderen, atayan ya da
+  mikrofonu açan düğmeye basmaz; saklanan görünüm tercihini değiştirmez ve talebi okunmuş yapmaz. Tur sürerken sayfa tıklanamaz.
+- **Küçült ve dene** sayfayı kişiye bırakır, Bilgin altta ince bir şeritte bekler. **Sürdür** aynı adıma döner; başka sayfaya
+  geçilmişse tur kendi sayfasına geri gider.
+- Sayfada bulunmayan denetimin adımı atlanır. Hiçbir şey yoksa tur nedeni yazar; örneğin Bilgin, sesle yazma, Görev
+  Hareketleri ve Yönetici Raporu turları Demo verisinde böyle biter.
+- Sonraki bir bölümden başlatılan tur tamamlanmış sayılmaz; **Baştan izle** önerilir.
+- Kapanınca odak yardım düğmesine döner. Hareketi azaltma tercihi olan kişide taş yürümez, geçişler anında biter.
+
+**İlerleme** kişi ve tur sürümü başına, tarayıcıdaki görünüm tercihlerinin içinde (`tourProgress`) saklanır. Aynı tarayıcıyı kullanan iki
+kişinin kaydı karışmaz. **Varsayılanlara dön** ilerlemeyi silmez. Sunucuya yazılmaz, başka tarayıcıya taşınmaz.
+
+**İçerik önizlemesi.** Sistem yöneticisi rehberde altı kitleden birini seçip o kitlenin sırasını ve adımlarını okuyabilir, turu oynatabilir.
+Yalnız içerik değişir: kimlik, yetki ve sayfalardaki veriler yöneticinin kendisininkidir, ilerleme yazılmaz. Yöneticiye özel tur ve
+Sistem Yönetimi turu yoktur.
+
+Turlar yapay zekâ kullanmaz ve ağ isteği yapmaz; Bilgin kapalıyken yalnız onun kendi turları listeden düşer. Rehber, menü ve tur
+ilk kullanımda yüklenir.
 
 ## Tarih biçimi düzenlenebilir alanlarda da geçerlidir
 
@@ -320,6 +354,11 @@ Taslak durumu değerin yanı sıra biçim tercihine de bağlıdır: aksi hâlde 
 İlk açılışta veri kaynağı seçilir, ardından dört kısa adım gelir: selamlama, ana sayfa odağı, görünüm (tema, renk,
 yazı boyutu, yoğunluk) ve ilk görev. Akış her adımda atlanabilir; seçimler anında tercihlere yazılır ve yarıda
 bırakılsa da korunur. İlk görev burada kaydedilmez, başlığı yeni görev penceresine taşınır.
+
+İlk adımda yedigen çizilir, Bilgin'in taşına dönüşür ve kişinin düzeyine göre öne çıkan üç sayfayı gösterir
+(`welcomeAreas.js`); açamadığı sayfa gösterilmez. Son adım, isteğe bağlı bir dakikalık tanışma turunu önerir ve yardım
+düğmesinin yerini söyler. Görev başlığı yazıldıysa tur önerilmez, çünkü görev penceresi açılacaktır. İlk karşılama yarıda kalırsa
+sayfa yenilendiğinde aynı adımdan sürer.
 
 Bütün açılış ekranlarında kurum logosu, uygulamanın üst çubuğundaki gibi sağ üst köşededir. **Atla** ve **Bir daha
 gösterme** o köşede değil, ana düğmenin yanındadır.
@@ -618,8 +657,7 @@ Kenar çubuğunun altındaki kullanıcı bloğu artık sabit bir örnek kişi de
   tipi, sıkı satır yüksekliği ve çok satıra sarma kullanılır, taşma engellenir.
 
 Eski **Kullanım rehberi** kısayol düğmesi bu satırdan kaldırılmıştır; boşalan
-yatay alan kimlik bloğuna verilmiştir. Yardım sayfası ve gezinme öğesi
-yerindedir. Tema ve Gerçek Sistem'de **Oturumu kapat** aynı bloktan açılan hesap
+yatay alan kimlik bloğuna verilmiştir. Rehber hesap menüsündedir. Tema ve Gerçek Sistem'de **Oturumu kapat** aynı bloktan açılan hesap
 menüsündedir.
 
 Avatar boyutları fotoğrafın okunabilir olması için ölçülü biçimde büyütülmüştür:
